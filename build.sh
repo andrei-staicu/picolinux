@@ -7,7 +7,7 @@ mkdir -p build
 export LOCALVERSION= KBUILD_BUILD_USER=picolinux KBUILD_BUILD_HOST=pico
 export ARCH=arm CROSS_COMPILE=arm-none-eabi-
 make -s -C "$LINUX" KCONFIG_ALLCONFIG="$P/kernel/config" allnoconfig
-make -s -C "$LINUX" -j"$(nproc)" xipImage 2>&1 | grep -v 'norelro' || true
+make -s -C "$LINUX" -j"$(nproc)" xipImage > build/kernel.log 2>&1 || { grep -E "error|Error|undefined" build/kernel.log | head -20; exit 1; }
 cp "$LINUX/arch/arm/boot/xipImage" build/
 user/build.sh
 sed "s/RAMSZ/$RAM/; s/ROOTADDR/10180000/; s/ROOTFS_REG/$ROOT 0x80000/" kernel/pico2w.dts | dtc -q -O dtb -o build/pico2w.dtb

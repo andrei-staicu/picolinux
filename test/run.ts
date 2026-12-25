@@ -24,12 +24,24 @@ let lastw = 0, last = 0, idleAt = 0;
 const trc = new Uint32Array(1 << 23); let ti = 0;
 const km = process.env.KM ? new Map(process.env.KM.split(',').map((x) => { const [a, n] = x.split(':'); return [parseInt(a, 16), n] as [number, string]; })) : null;
 const kml: string[] = [];
+// Live kernel allocations by call site (test/live.sh)
+const E_LIVE = process.env.LIVE; const hook = new Map<number, string>(), live = new Map<number, string>(), pend = new Map<number, string>();
+if (E_LIVE) for (const x of E_LIVE.split(',')) { const [a, n] = x.split(':'); hook.set(parseInt(a, 16), n); }
+function liveStep() {
+  const c = mcu.core[0], pc = c.PC >>> 0, r = (c.registers ?? c.regs).r;
+  const pe = pend.get(pc); if (pe !== undefined) { const [sp, rest] = pe.split('|'); if (+sp === r[13] >>> 0) { pend.delete(pc); if (r[0]) live.set(r[0] >>> 0, rest); } }
+  const n = hook.get(pc); if (!n) return;
+  if (n === 'kfree') live.delete(r[0] >>> 0); else if (n === 'kmem_cache_free') live.delete(r[1] >>> 0);
+  else { let sz = n.startsWith('__kmalloc_cache') ? (n.includes('node') ? mcu.readUint32(r[13] >>> 0) : r[2]) : n.startsWith('kmem_cache_alloc') ? mcu.readUint32((r[0] >>> 0) + +(process.env.SZOFF || 0)) : r[0];
+    let st = ''; for (let i = 0, k = 0; i < 60 && k < 5; i++) { const w = mcu.readUint32(((r[13] >>> 0) & ~3) + i * 4); if ((w & 1) && w > 0x10080060 && w < 0x10140000) { st += ' ' + (w - 1).toString(16); k++; } }
+    pend.set((r[14] & ~1) >>> 0, `${r[13] >>> 0}|${n} ${sz} ${((r[14] & ~1) >>> 0).toString(16)}${st}`); }
+}
 let ub = +(process.env.UBRK || 0);
-const E_STK = !!process.env.STK, E_TRACE = !!process.env.TRACE, FAST = !E_STK && !E_TRACE && !process.env.KM && !process.env.UBRK;
+const E_STK = !!process.env.STK, E_TRACE = !!process.env.TRACE, FAST = !E_STK && !E_TRACE && !process.env.KM && !process.env.UBRK && !process.env.LIVE;
 const lowpc = new Map<number, number>(), lowst = new Map<number, string>(), ulow = new Map<number, number>();
 const lows = new Uint16Array(128).fill(4096);
 let c1low = 1e9;
-function step1() { if (E_STK) { const q = (mcu.core[1].registers ?? mcu.core[1].regs).r[13] >>> 0; if (q >= 0x20081000 && q < 0x20082000 && q < c1low) c1low = q; const c = mcu.core[0]; const r = c.registers ?? c.regs; if (r.ipsr) { const sp = r.r[13] >>> 0; if (sp >= 0x20000000 && sp < 0x2007b000) { const p = (sp - 0x20000000) >>> 12; if ((sp & 4095) < lows[p] && (sp & 4095)) { lows[p] = sp & 4095; if ((sp & 4095) < 2300) { lowpc.set(p, c.PC); if (c.PC !== 0) lowst.set(p, [...Array(300)].map((_, i) => mcu.readUint32((sp & ~3) + 4 * i)).filter((w: number) => (w & 1) && w > 0x10080000 && w < 0x10140000).slice(0, 60).map((w: number) => (w - 1).toString(16)).join(' ')); } } } } else { const sp = r.r[13] >>> 0; if (sp >= 0x20028000 && sp < 0x2007b000) { const t = mcu.sram; ulow.set(sp >>> 13, Math.min(ulow.get(sp >>> 13) ?? 1e9, sp & 8191)); } } } if (km) { const n = km.get(mcu.core[0].PC); if (n) { const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; kml.push([n, r[0] >>> 0, r[1] >>> 0, r[2] >>> 0, (r[14] >>> 0).toString(16)].join(' ')); } }
+function step1() { if (E_LIVE) liveStep(); if (E_STK) { const q = (mcu.core[1].registers ?? mcu.core[1].regs).r[13] >>> 0; if (q >= 0x20081000 && q < 0x20082000 && q < c1low) c1low = q; const c = mcu.core[0]; const r = c.registers ?? c.regs; if (r.ipsr) { const sp = r.r[13] >>> 0; if (sp >= 0x20000000 && sp < 0x2007b000) { const p = (sp - 0x20000000) >>> 12; if ((sp & 4095) < lows[p] && (sp & 4095)) { lows[p] = sp & 4095; if ((sp & 4095) < 2300) { lowpc.set(p, c.PC); if (c.PC !== 0) lowst.set(p, [...Array(300)].map((_, i) => mcu.readUint32((sp & ~3) + 4 * i)).filter((w: number) => (w & 1) && w > 0x10080000 && w < 0x10140000).slice(0, 60).map((w: number) => (w - 1).toString(16)).join(' ')); } } } } else { const sp = r.r[13] >>> 0; if (sp >= 0x20028000 && sp < 0x2007b000) { const t = mcu.sram; ulow.set(sp >>> 13, Math.min(ulow.get(sp >>> 13) ?? 1e9, sp & 8191)); } } } if (km) { const n = km.get(mcu.core[0].PC); if (n) { const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; kml.push([n, r[0] >>> 0, r[1] >>> 0, r[2] >>> 0, (r[14] >>> 0).toString(16)].join(' ')); } }
   if (ub && mcu.core[0].PC >= +(process.env.UB0 || 0x10180000) && mcu.core[0].PC < +(process.env.UB1 || 0x10200000)) { ub--; if (process.env.UMEM) { const sp = (mcu.core[0].registers ?? mcu.core[0].regs).r[13]; process.stderr.write('mem ' + sp.toString(16) + ': ' + Array.from({ length: 20 }, (_, i) => mcu.readUint32(sp + i * 4).toString(16)).join(' ') + '\n'); } const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; process.stderr.write(mcu.core[0].PC.toString(16) + ' ' + [...r].map((x: number, i: number) => `r${i}=${(x >>> 0).toString(16)}`).join(' ') + '\n'); }
   try { mcu.step(); } catch (e: any) {
   process.stderr.write('\nEMU: ' + e.message + '\n'); const r = mcu.core[0].registers ?? mcu.core[0].regs;
@@ -75,6 +87,7 @@ function done(why: string) {
   if (process.env.STK) process.stderr.write('kernel stack free (bytes): ' + [...lows].filter((x) => x < 4096).sort((a, b) => a - b).slice(0, 12).join(' ') + '\n');
   if (E_STK) process.stderr.write('core1 stack free: ' + (c1low - 0x20081000) + ' of 4096\n');
   if (process.env.STK) { for (const [p, pc] of lowpc) process.stderr.write(`low page ${p} free ${lows[p]} pc ${pc.toString(16)} : ${lowst.get(p)}\n`); process.stderr.write('user sp low offsets: ' + [...ulow].map(([k, v]) => v).sort((a, b) => a - b).slice(0, 8).join(' ') + '\n'); }
+  if (E_LIVE) fs.writeFileSync('/tmp/live.txt', [...live].map(([a, v]) => a.toString(16) + ' ' + v).join('\n'));
   if (km) fs.writeFileSync('/tmp/km.txt', kml.join('\n'));
   if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, Buffer.from(mcu.sram));
   try { for (const x of c) process.stderr.write(`pc=${(x.PC ?? x.registers?.pc ?? x.regs?.pc)?.toString(16)} `); } catch {}
