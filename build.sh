@@ -1,0 +1,17 @@
+#!/bin/sh
+# Rebuilds everything. Needs: LINUX (6.12 tree with apply.sh run) and PICO_SDK_PATH.
+set -e
+cd "$(dirname "$0")"; P=$PWD; : "${LINUX:=$P/../src/linux}" "${PICO_SDK_PATH:=$P/../src/pico-sdk}"; export PICO_SDK_PATH
+RAM=0x76000 ROOT=0x10180000
+mkdir -p build
+export LOCALVERSION= KBUILD_BUILD_USER=picolinux KBUILD_BUILD_HOST=pico
+export ARCH=arm CROSS_COMPILE=arm-none-eabi-
+make -s -C "$LINUX" KCONFIG_ALLCONFIG="$P/kernel/config" allnoconfig
+make -s -C "$LINUX" -j"$(nproc)" xipImage 2>&1 | grep -v 'norelro' || true
+cp "$LINUX/arch/arm/boot/xipImage" build/
+user/build.sh
+sed "s/RAMSZ/$RAM/; s/ROOTADDR/10180000/; s/ROOTFS_REG/$ROOT 0x80000/" kernel/pico2w.dts | dtc -q -O dtb -o build/pico2w.dtb
+cmake -S boot -B build/boot -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DPICO_NO_PICOTOOL=1 -DCORE1_RAM=0x20076000 -DCORE1_LEN=0xa000 -DNETSIM=${NETSIM:-0} > build/cmake.log 2>&1
+ninja -C build/boot > build/ninja.log || { cat build/ninja.log; exit 1; }
+arm-none-eabi-objcopy -O binary build/boot/picoboot.elf build/boot.bin
+python3 tools/mkimage.py build/boot.bin build/pico2w.dtb build/xipImage build/root.romfs build/picolinux

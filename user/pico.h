@@ -1,0 +1,85 @@
+/* PicoLinux userspace: tiny libc-free runtime. */
+#ifndef PICO_H
+#define PICO_H
+typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8;
+typedef unsigned long long u64; typedef long long s64;
+typedef unsigned long size_t; typedef long ssize_t;
+#define NULL ((void *)0)
+#include <stdarg.h>
+/* syscalls */
+long sys(long nr, ...);
+#define NR_exit 1
+#define NR_read 3
+#define NR_write 4
+#define NR_open 5
+#define NR_close 6
+#define NR_link 9
+#define NR_unlink 10
+#define NR_execve 11
+#define NR_chdir 12
+#define NR_lseek 19
+#define NR_getpid 20
+#define NR_mount 21
+#define NR_sync 36
+#define NR_kill 37
+#define NR_rename 38
+#define NR_mkdir 39
+#define NR_rmdir 40
+#define NR_umount2 52
+#define NR_ioctl 54
+#define NR_setpgid 57
+#define NR_dup2 63
+#define NR_setsid 66
+#define NR_sethostname 74
+#define NR_symlink 83
+#define NR_reboot 88
+#define NR_syslog 103
+#define NR_wait4 114
+#define NR_sysinfo 116
+#define NR_uname 122
+#define NR_nanosleep 407
+#define NR_poll 168
+#define NR_sigaction 174
+#define NR_getcwd 183
+#define NR_vfork 190
+#define NR_mmap2 192
+#define NR_stat64 195
+#define NR_lstat64 196
+#define NR_getdents64 217
+#define NR_clock_gettime 403
+#define NR_pipe2 359
+#define NR_sigprocmask 175
+#define NR_sigtimedwait 421
+#define NR_clock_settime 404
+int vfork(void) __attribute__((returns_twice));
+extern char **environ;
+extern char scratch[1920];
+/* strings */
+size_t strlen(const char *s); int strcmp(const char *a, const char *b);
+int strncmp(const char *a, const char *b, size_t n); char *strchr(const char *s, int c);
+char *strstr(const char *a, const char *b); void *memcpy(void *d, const void *s, size_t n);
+void *memmove(void *d, const void *s, size_t n); void *memset(void *d, int c, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
+u32 num(const char *s, const char **end);	/* 123, 0x7b */
+/* buffered output */
+void pc(int c); void ps(const char *s); void flush(void);
+void pf(const char *fmt, ...);	/* %s %c %d %u %x %% with width, '-', '0' */
+int fail(const char *what, long err);
+/* control device and small files */
+long pico(const char *req, char *reply, u32 max);
+long load(const char *path, char *b, u32 n); int store(const char *path, const char *b, u32 n);
+/* applets */
+typedef int (*main_fn)(int, char **);
+struct applet { const char *name; main_fn fn; const char *help; };
+extern const struct applet applets[];
+int sh_main(int, char **); int init_main(int, char **);
+struct stat64 { u64 dev; u8 p0[4]; u32 ino_; u32 mode, nlink, uid, gid; u64 rdev; u8 p3[4];
+	s64 size; u32 blksize; u64 blocks; u32 at, atn, mt, mtn, ct, ctn; u64 ino; };
+struct dirent64 { u64 ino; s64 off; u16 reclen; u8 type; char name[]; };
+struct ts { s64 s, ns; };
+#define S_IFMT 0170000
+#define ISDIR(m) (((m) & S_IFMT) == 0040000)
+#define ISLNK(m) (((m) & S_IFMT) == 0120000)
+#define ISCHR(m) (((m) & S_IFMT) == 0020000)
+#define R32(a) (*(volatile u32 *)(a))
+#endif

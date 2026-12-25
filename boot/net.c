@@ -1,0 +1,289 @@
+/* Wi-Fi, IP services and SSH sessions. Everything runs from core 1's main loop. */
+#include <stdio.h>
+#include <string.h>
+#include "pico/stdlib.h"
+#include "pico/rand.h"
+#include "pico/cyw43_arch.h"
+#include "hardware/sync.h"
+#include "lwip/tcp.h"
+#include "lwip/dhcp.h"
+#include "lwip/timeouts.h"
+#include "lwip/apps/sntp.h"
+#include "lwip/apps/mdns.h"
+#include "netif/ethernet.h"
+#include "lwip/etharp.h"
+#include "lwip/init.h"
+#include "crypto/monocypher.h"
+#include "crypto/monocypher-ed25519.h"
+#include "ssh.h"
+#include "net.h"
+#include "shm.h"
+#define mbx ((struct shm *)SHM_ADDR)
+#define HOST "pico"
+
+uint8_t ssh_host_key[64], ssh_host_pub[32];
+static uint8_t pw_salt[16], pw_want[32];
+static bool have_key, have_pw, listening, lwip_up, radio, want_wifi, services;
+static char wifi_ssid[33], wifi_pass[64];
+static uint32_t next_try;
+static struct netif *nif;
+
+struct conn {
+	struct tcp_pcb *pcb;
+	struct pbuf *q;			/* received, not yet consumed */
+	bool peer_gone, run_hold;
+	uint32_t held;			/* input written to the ring but not shown to Linux yet */
+	struct ssh s;
+	uint8_t out[1024], in[512];
+};
+static struct conn conn[NSSH];
+
+/* ---- environment for ssh.c ---- */
+size_t ssh_room(struct ssh *s)
+{ struct conn *c = &conn[s->slot]; return c->pcb && tcp_sndqueuelen(c->pcb) < TCP_SND_QUEUELEN - 4 ? tcp_sndbuf(c->pcb) : 0; }
+void ssh_out(struct ssh *s, const void *d, size_t n)
+{
+	struct conn *c = &conn[s->slot];
+	if (c->pcb && tcp_write(c->pcb, d, n, TCP_WRITE_FLAG_COPY) != ERR_OK) s->dead = true;
+}
+static struct port *port_of(struct ssh *s) { return &mbx->port[1 + s->slot]; }
+size_t ch_room(struct ssh *s) { struct port *p = port_of(s); struct conn *c = &conn[s->slot]; return p->isz - (p->in_w + c->held - p->in_r); }
+void ch_put(struct ssh *s, const uint8_t *d, size_t n)
+{
+	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t w = p->in_w + c->held;
+	for (size_t i = 0; i < n; i++) p->in[(w + i) % p->isz] = d[i];
+	c->held += n;
+}
+size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
+{
+	struct port *p = port_of(s); uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
+	__dmb();
+	for (uint32_t i = 0; i < n; i++) d[i] = p->out[(r + i) % p->osz];
+	__dmb(); p->out_r = r + n;
+	return n;
+}
+void ch_start(struct ssh *s, const char *cmd, size_t n)
+{
+	struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s);
+	p->out_r = p->out_w; p->open = 1;
+	memset(e->cmd, 0, sizeof e->cmd); if (cmd) memcpy(e->cmd, cmd, n);
+	e->tty = s->pty; e->hup = 0; e->status = 0; __dmb(); e->st = 1;
+	mbx->wake = 1; net_bell();
+}
+int ch_exit(struct ssh *s)
+{ struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s); return e->st == 3 && p->out_r == p->out_w ? e->status : -1; }
+bool ssh_check_pw(const uint8_t *pw, size_t n)
+{ uint8_t h[32]; if (!have_pw || !n) return false; pw_hash(h, (const char *)pw, n, pw_salt); return !crypto_verify32(h, pw_want); }
+void ssh_rand(void *d, size_t n) { uint8_t *p = d; while (n) { uint32_t r = get_rand_32(); size_t k = MIN(n, 4u); memcpy(p, &r, k); p += k; n -= k; } }
+uint32_t ssh_ms(void) { return to_ms_since_boot(get_absolute_time()); }
+
+/* ---- TCP glue ---- */
+static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
+{
+	struct conn *c = arg;
+	if (!c) { if (p) tcp_recved(pcb, p->tot_len), pbuf_free(p); return ERR_OK; }
+	if (!p) { c->peer_gone = true; return ERR_OK; }
+	if (c->q) pbuf_cat(c->q, p); else c->q = p;
+	return ERR_OK;
+}
+static void on_err(void *arg, err_t err) { struct conn *c = arg; if (c) c->pcb = NULL, c->peer_gone = true; }
+static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
+{
+	if (err != ERR_OK || !pcb) return ERR_VAL;
+	for (int i = 0; i < NSSH; i++) {
+		struct conn *c = &conn[i];
+		if (c->pcb || c->q || mbx->sess[i].st) continue;
+		c->pcb = pcb; c->peer_gone = false; c->held = 0;
+		tcp_arg(pcb, c); tcp_recv(pcb, on_recv); tcp_err(pcb, on_err); tcp_nagle_disable(pcb);
+		ip_set_option(pcb, SOF_KEEPALIVE); pcb->keep_idle = 60000; pcb->keep_intvl = 10000; pcb->keep_cnt = 4;
+		ssh_open(&c->s, i);
+		return ERR_OK;
+	}
+	tcp_abort(pcb);		/* all sessions taken */
+	return ERR_ABRT;
+}
+static void ssh_service(struct conn *c, int i)
+{
+	struct sess *e = &mbx->sess[i]; struct port *p = &mbx->port[1 + i];
+	if (c->pcb || c->q) {
+		while (c->q && !c->s.dead) {
+			size_t u = ssh_input(&c->s, c->q->payload, c->q->len);
+			if (!u) break;
+			if (c->pcb) tcp_recved(c->pcb, u);
+			c->q = pbuf_free_header(c->q, u);
+		}
+		ssh_poll(&c->s);
+		if (c->pcb) tcp_output(c->pcb);
+		if (c->s.dead || c->peer_gone) {
+			struct tcp_pcb *pcb = c->pcb;
+			if (c->q) pbuf_free(c->q), c->q = NULL;
+			c->pcb = NULL;
+			if (pcb) { tcp_arg(pcb, NULL); tcp_err(pcb, NULL); if (tcp_close(pcb) != ERR_OK) tcp_abort(pcb); }
+			crypto_wipe(&c->s, sizeof c->s);
+			p->open = 0;
+			if (e->st == 1 || e->st == 2) { e->hup = 1; __dmb(); mbx->wake = 1; net_bell(); }
+		}
+	}
+	/* a command's input waits until init has set its terminal up */
+	if (e->st == 2 && c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
+	if (e->st == 3 && !c->pcb) { p->open = 0; p->in_r = p->in_w; c->held = 0; __dmb(); e->st = 0; }
+}
+static void ssh_listen(void)
+{
+	struct tcp_pcb *l;
+	if (listening || !lwip_up || !have_key || !have_pw) return;
+	l = tcp_new_ip_type(IPADDR_TYPE_ANY);
+	if (!l || tcp_bind(l, IP_ANY_TYPE, 22) != ERR_OK) return;
+	l = tcp_listen_with_backlog(l, 2);
+	if (l) tcp_accept(l, on_accept), listening = true;
+}
+
+/* ---- interface ---- */
+void net_set_time(unsigned int sec) { mbx->epoch = sec; __dmb(); mbx->wake = 1; net_bell(); }
+
+#ifdef NETSIM	/* test build: Ethernet frames are passed through RAM by the emulator */
+volatile struct { uint32_t len; uint8_t d[1520]; } sim_tx, sim_rx;
+static struct netif simif;
+static err_t sim_out(struct netif *n, struct pbuf *p)
+{ for (int i = 0; sim_tx.len && i < 20000; i++) busy_wait_us(1); if (sim_tx.len) return ERR_IF; pbuf_copy_partial(p, (void *)sim_tx.d, p->tot_len, 0); __dmb(); sim_tx.len = p->tot_len; return ERR_OK; }
+static err_t sim_init(struct netif *n)
+{
+	static const uint8_t mac[6] = { 2, 0x50, 0x4c, 1, 2, 3 };
+	n->name[0] = 's'; n->output = etharp_output; n->linkoutput = sim_out; n->mtu = 1500; n->hwaddr_len = 6; memcpy(n->hwaddr, mac, 6);
+	n->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET | NETIF_FLAG_IGMP; return ERR_OK;
+}
+static int radio_on(void)
+{
+	if (radio) return 0;
+	lwip_init(); netif_add_noaddr(&simif, NULL, sim_init, ethernet_input); netif_set_hostname(&simif, HOST); netif_set_default(&simif);
+	netif_set_up(&simif); nif = &simif; radio = lwip_up = true; return 0;
+}
+static void radio_poll(void)
+{
+	if (sim_rx.len) {
+		struct pbuf *p = pbuf_alloc(PBUF_RAW, sim_rx.len, PBUF_POOL);
+		if (p) { pbuf_take(p, (void *)sim_rx.d, sim_rx.len); if (simif.input(p, &simif) != ERR_OK) pbuf_free(p); }
+		__dmb(); sim_rx.len = 0;
+	}
+	sys_check_timeouts();
+}
+static int link_state(void) { return netif_is_link_up(nif) ? (dhcp_supplied_address(nif) ? CYW43_LINK_UP : CYW43_LINK_NOIP) : CYW43_LINK_DOWN; }
+static int join(void) { netif_set_link_up(nif); return dhcp_start(nif); }
+static void leave(void) { dhcp_release_and_stop(nif); netif_set_link_down(nif); }
+static int rssi(void) { return -50; }
+static int led(bool on) { return 0; }
+static int scan(char *r, unsigned max, bool start) { return snprintf(r, max, "done\n-50 1 Retea Test\n"), 0; }
+#else
+static int radio_on(void)
+{
+	int ret;
+	if (radio) return 0;
+	if ((ret = cyw43_arch_init())) return ret;
+	radio = lwip_up = true;
+	cyw43_arch_enable_sta_mode();
+	nif = &cyw43_state.netif[CYW43_ITF_STA];
+	netif_set_hostname(nif, HOST);
+	cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM);
+	return 0;
+}
+static void radio_poll(void) { cyw43_arch_poll(); }
+static int link_state(void) { return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA); }
+static int join(void) { return cyw43_arch_wifi_connect_async(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, wifi_pass[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN); }
+static void leave(void) { cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); }
+static int rssi(void) { int32_t r = 0; cyw43_wifi_get_rssi(&cyw43_state, &r); return r; }
+static int led(bool on) { return cyw43_gpio_set(&cyw43_state, CYW43_WL_GPIO_LED_PIN, on); }
+#define NSCAN 12
+static struct { int8_t rssi; uint8_t auth; char ssid[33]; } found[NSCAN];
+static int nfound;
+static int on_scan(void *env, const cyw43_ev_scan_result_t *r)
+{
+	int i, n = MIN(r->ssid_len, 32);
+	if (!n) return 0;
+	for (i = 0; i < nfound; i++) if (!memcmp(found[i].ssid, r->ssid, n) && !found[i].ssid[n]) { found[i].rssi = MAX(found[i].rssi, r->rssi); return 0; }
+	if (nfound == NSCAN) { int w = 0; for (i = 1; i < NSCAN; i++) if (found[i].rssi < found[w].rssi) w = i; if (found[w].rssi >= r->rssi) return 0; i = w; }
+	else i = nfound++;
+	found[i].rssi = r->rssi; found[i].auth = r->auth_mode; memset(found[i].ssid, 0, 33); memcpy(found[i].ssid, r->ssid, n);
+	return 0;
+}
+static int scan(char *r, unsigned max, bool start)
+{
+	unsigned k = 0; cyw43_wifi_scan_options_t o = { 0 };
+	if (start) { nfound = 0; return cyw43_wifi_scan(&cyw43_state, &o, NULL, on_scan); }
+	k += snprintf(r, max, cyw43_wifi_scan_active(&cyw43_state) ? "busy\n" : "done\n");
+	for (int i = 0; i < nfound && k + 44 < max; i++) k += snprintf(r + k, max - k, "%d %d %s\n", found[i].rssi, found[i].auth != 0, found[i].ssid);
+	return 0;
+}
+#endif
+
+void net_poll(void)
+{
+	uint32_t now = ssh_ms(); int st;
+	if (!radio) return;
+	radio_poll();
+	for (int i = 0; i < NSSH; i++) ssh_service(&conn[i], i);
+	if (!want_wifi) return;
+	st = link_state();
+	if (st == CYW43_LINK_UP && !services) {
+		services = true;
+		mdns_resp_init(); mdns_resp_add_netif(nif, HOST);
+		mdns_resp_add_service(nif, HOST, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
+		sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init();
+	}
+	/* down, failed, wrong password or not found: try again every 15 s, for ever */
+	if ((st <= CYW43_LINK_DOWN) && (int32_t)(now - next_try) >= 0) { next_try = now + 15000; join(); }
+}
+
+/* ---- requests from Linux programs ---- */
+static void hex(char *o, const uint8_t *d, int n) { while (n--) o += sprintf(o, "%02x", *d++); }
+static bool unhex(uint8_t *o, const char *s, int n)
+{ for (; n--; s += 2) { unsigned v = 0; for (int i = 0; i < 2; i++) { int c = s[i] | 32; if (c >= '0' && c <= '9') v = v * 16 + c - '0'; else if (c >= 'a' && c <= 'f') v = v * 16 + c - 'a' + 10; else return false; } *o++ = v; } return true; }
+
+int net_request(const char *q, char *r, unsigned max)
+{
+	uint8_t seed[32]; int ret;
+	if (!strncmp(q, "led ", 4)) return (ret = radio_on()) ? ret : led(q[4] == '1');
+	if (!strncmp(q, "join\n", 5)) {		/* join \n ssid \n password */
+		const char *s = q + 5, *p = strchr(s, '\n');
+		if (!p || p == s || p - s > 32 || strlen(p + 1) > 63) return -22;
+		if ((ret = radio_on())) return ret;
+		if (want_wifi) leave();
+		memset(wifi_ssid, 0, sizeof wifi_ssid); memcpy(wifi_ssid, s, p - s); strcpy(wifi_pass, p + 1);
+		want_wifi = true; next_try = ssh_ms() + 15000; ssh_listen();
+		if (join()) { want_wifi = false; return -5; }
+		return 0;
+	}
+	if (!strcmp(q, "leave")) { if (want_wifi) want_wifi = false, leave(); return 0; }
+	if (!strcmp(q, "scan")) return (ret = radio_on()) ? ret : scan(r, max, true);
+	if (!strcmp(q, "scanned")) return radio ? scan(r, max, false) : -19;
+	if (!strcmp(q, "net")) {
+		static const char *const st[] = { "wrong password", "network not found", "failed", "down", "joining", "getting an address", "connected" };
+		int s = want_wifi && radio ? link_state() : 9, n = 0;
+		if (s == 9) { snprintf(r, max, "Wi-Fi: off\n"); return 0; }
+		r += snprintf(r, max, "Wi-Fi: %s, %s\n", wifi_ssid, s >= -3 && s <= 3 ? st[s + 3] : "?");
+		if (s == CYW43_LINK_UP) {
+			r += sprintf(r, "signal: %d dBm\n", rssi());
+			r += sprintf(r, "address: %s\n", ip4addr_ntoa(netif_ip4_addr(nif)));
+			r += sprintf(r, "gateway: %s\n", ip4addr_ntoa(netif_ip4_gw(nif)));
+		}
+		for (int i = 0; i < NSSH; i++) n += mbx->sess[i].st != 0;
+		sprintf(r, "ssh: %s, %d of %d sessions\n", listening ? "ssh " HOST ".local" : have_pw ? "waiting" : "off, set a password with passwd", n, NSSH);
+		return 0;
+	}
+	if (!strcmp(q, "newkey")) { ssh_rand(seed, 32); hex(r, seed, 32); crypto_wipe(seed, 32); return 0; }
+	if (!strncmp(q, "key ", 4)) {
+		if (strlen(q) < 68 || !unhex(seed, q + 4, 32)) return -22;
+		crypto_ed25519_key_pair(ssh_host_key, ssh_host_pub, seed); have_key = true; ssh_listen(); return 0;
+	}
+	if (!strncmp(q, "passwd ", 7)) {
+		if (strlen(q + 7) < 6) return -22;
+		ssh_rand(pw_salt, 16); pw_hash(pw_want, q + 7, strlen(q + 7), pw_salt); have_pw = true;
+		hex(r, pw_salt, 16); hex(r + 32, pw_want, 32); ssh_listen(); return 0;
+	}
+	if (!strncmp(q, "pwhash ", 7)) {
+		if (strlen(q) < 103 || !unhex(pw_salt, q + 7, 16) || !unhex(pw_want, q + 39, 32)) return -22;
+		have_pw = true; ssh_listen(); return 0;
+	}
+	return -22;
+}
+void net_init_ports(void)
+{ for (int i = 0; i < NSSH; i++) { struct port *p = &mbx->port[1 + i]; p->out = conn[i].out; p->in = conn[i].in; p->osz = sizeof conn[i].out; p->isz = sizeof conn[i].in; } }

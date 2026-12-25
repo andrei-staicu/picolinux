@@ -1,0 +1,123 @@
+diff --git a/src/cortex-m33/core.ts b/src/cortex-m33/core.ts
+index 0a503fc..0bb33a3 100644
+--- a/src/cortex-m33/core.ts
++++ b/src/cortex-m33/core.ts
+@@ -126,6 +126,8 @@ export class CortexM33Core implements ICpuCore {
+ 
+   // System exception pending flags.
+   pendingSVCall = false;
++  /** Number of active exceptions, for ICSR.RETTOBASE. */
++  excDepth = 0;
+   pendingFault: number = NO_PENDING_FAULT;
+   /** Local exclusive monitor: set by LDREX*, cleared by STREX*, CLREX and exception entry. */
+   exclusiveOpen = false;
+@@ -499,6 +501,7 @@ export class CortexM33Core implements ICpuCore {
+ 
+     if (usePsp) regs.psp = frameSp;
+     else regs.msp = frameSp;
++    this.excDepth++;
+ 
+     // EXC_RETURN: FType[4]=0 when FP frame present.
+     let excReturn = hadFp ? 0xffffffe0 : 0xfffffff0;
+@@ -586,6 +589,7 @@ export class CortexM33Core implements ICpuCore {
+     }
+     regs.syncSpFromBanked();
+ 
++    if (this.excDepth > 0) this.excDepth--;
+     const wasActiveVector = regs.ipsr;
+     if (wasActiveVector >= EXC_EXTERNAL) {
+       const irq = wasActiveVector - EXC_EXTERNAL;
+diff --git a/src/cortex-m33/execute-thumb16.ts b/src/cortex-m33/execute-thumb16.ts
+index 7052f3b..df4d551 100644
+--- a/src/cortex-m33/execute-thumb16.ts
++++ b/src/cortex-m33/execute-thumb16.ts
+@@ -199,8 +199,8 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+     // ADD (register): 01000100 Rm(3) DN(1) Rdn(3)
+     const Rm = (opcode >> 3) & 0xf;
+     const Rdn = ((opcode & 0x80) >> 4) | (opcode & 0x7);
+-    const leftValue = Rdn === pcRegister ? ((regs.pc + 2) & ~3) >>> 0 : regs.r[Rdn]; // Align(PC,4)
+-    const rightValue = regs.r[Rm];
++    const leftValue = Rdn === pcRegister ? (regs.pc + 2) >>> 0 : regs.r[Rdn];
++    const rightValue = Rm === pcRegister ? (regs.pc + 2) >>> 0 : regs.r[Rm];
+     const result = leftValue + rightValue;
+     if (Rdn !== spRegister && Rdn !== pcRegister) {
+       regs.r[Rdn] = result >>> 0;
+@@ -614,7 +614,7 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+   else if (opcode >> 8 === 0b01000110) {
+     const Rm = (opcode >> 3) & 0xf;
+     const Rd = ((opcode >> 4) & 0x8) | (opcode & 0x7);
+-    const value = Rm === pcRegister ? ((regs.pc + 2) & ~3) >>> 0 : regs.r[Rm]; // Align(PC,4)
++    const value = Rm === pcRegister ? (regs.pc + 2) >>> 0 : regs.r[Rm];
+     if (Rd === pcRegister) {
+       // MOV PC must handle EXC_RETURN (same as BX/POP) per ARMv8-M §B1.5.2.
+       bxWritePC(core, value >>> 0);
+diff --git a/src/cortex-m33/execute-thumb32.ts b/src/cortex-m33/execute-thumb32.ts
+index f38a3d9..c037168 100644
+--- a/src/cortex-m33/execute-thumb32.ts
++++ b/src/cortex-m33/execute-thumb32.ts
+@@ -1086,6 +1086,16 @@ function dispatchLoadStoreSingle(
+     }
+   }
+ 
++  // PLD/PLDW/PLI: byte/halfword loads to PC are hints.
++  if (isLoad && rt === 15 && sizeBits !== 2) return 1;
++  // LDR PC: interworking branch, may be an exception return.
++  if (isLoad && rt === 15) {
++    const target = core.readUint32Unaligned(addr);
++    if (wbAddr >= 0 && rn !== 15) regs.r[rn] = wbAddr >>> 0;
++    core.bxWritePC(target);
++    return 4;
++  }
++
+   // Perform the access.
+   if (isLoad) {
+     switch (size) {
+@@ -1518,13 +1528,13 @@ function readSpecialRegister(core: CortexM33Core, sysm: number): number {
+     case 1: // IAPSR
+       return regs.xpsr & 0x07000000;
+     case 3: // XPSR
+-      return (regs.xpsr & 0xff000000) >>> 0;
++      return ((regs.xpsr & 0xf8000000) | regs.ipsr) >>> 0;
+     case 5: // IPSR
+       return regs.ipsr;
+     case 8: // MSP
+-      return regs.msp;
++      return regs.activeSpIsPsp() ? regs.msp : regs.r[13];
+     case 9: // PSP
+-      return regs.psp;
++      return regs.activeSpIsPsp() ? regs.r[13] : regs.psp;
+     // SP limit registers: SYSm 0x0A / 0x0B (not 0x84/0x85).
+     case 0x0a: // MSPLIM
+       return regs.msplim;
+@@ -1588,7 +1598,7 @@ function writeSpecialRegister(core: CortexM33Core, sysm: number, value: number,
+       break;
+     case 9:
+       regs.psp = value & ~3;
+-      regs.syncSpFromBanked();
++      if (regs.activeSpIsPsp()) regs.r[13] = regs.psp;
+       break;
+     case 16:
+       regs.primask = value & 1;
+diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
+index cde4169..eeb0671 100644
+--- a/src/peripherals/ppb_rp2350.ts
++++ b/src/peripherals/ppb_rp2350.ts
+@@ -446,6 +446,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+       const coreRegs = this.coreRegs(core);
+       const vectActive = coreRegs.ipsr;
+       return (
++        (this.excDepthOf(core) <= 1 ? 1 << 11 : 0) | // RETTOBASE
+         (st.pendingNMI ? ICSR_NMIPENDSET : 0) |
+         (st.pendingPendSV ? ICSR_PENDSVSET : 0) |
+         (st.pendingSystick ? ICSR_PENDSTSET : 0) |
+@@ -805,6 +806,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+   }
+ 
+   /** Helper to fetch the M33Registers for a given core index. */
++  private excDepthOf(core: number): number {
++    return (this.rpchip as any).core[core].excDepth;
++  }
++
+   private coreRegs(core: number) {
+     // Cast to CortexM33Core directly (RP2350's cores are always that concrete type)
+     // rather than an anonymous shape — cts2c needs a real, known class to resolve

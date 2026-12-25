@@ -1,0 +1,205 @@
+/*
+ * PicoLinux boot stage. Core 0 starts Linux in place from flash; core 1 stays
+ * here for good: USB console, Wi-Fi, SSH and flash writes.
+ */
+#include <string.h>
+#include "pico/stdlib.h"
+#include "pico/multicore.h"
+#include "pico/stdio_usb.h"
+#include "pico/stdio/driver.h"
+#include "pico/bootrom.h"
+#include "hardware/flash.h"
+#include "hardware/sync.h"
+#include "hardware/watchdog.h"
+#include "hardware/structs/nvic.h"
+#include "hardware/structs/mpu.h"
+#include "hardware/structs/systick.h"
+#include "hardware/structs/sio.h"
+#include "shm.h"
+#include "net.h"
+
+#define KERNEL	0x10080000u
+#define DTB	0x1007f000u
+#define mbx	((struct shm *)SHM_ADDR)
+#define usb	(&mbx->port[0])
+#define BACKLOG	3072u
+_Static_assert(sizeof(struct shm) <= 4096, "mailbox must fit SCRATCH_X");
+void net_init_ports(void);
+
+#define core1_stack ((uint32_t *)SRAM_SCRATCH_Y_BASE)	/* all 4 KB */
+static char backlog[BACKLOG];
+static uint32_t bl_w, bl_r;
+
+/* Linux sits here, in RAM and with interrupts off, while flash cannot be executed. */
+static void __no_inline_not_in_flash_func(park)(void)
+{
+	mbx->parked = 1;
+	while (mbx->cmd != CMD_NONE) ;
+	mbx->parked = 0;
+	__dsb(); __isb();
+}
+
+static int flash_job(uint32_t cmd)
+{
+	static uint8_t page[FLASH_PAGE_SIZE];
+	uint32_t off = mbx->a0, irq, i, base = off & ~(FLASH_PAGE_SIZE - 1);
+
+	if (off < 0x200000u || off >= 0x400000u)
+		return -22;		/* never touch the system itself */
+	while (!mbx->parked) tight_loop_contents();
+	if (cmd == CMD_PROG) {
+		memset(page, 0xff, sizeof page);
+		memcpy(page + off - base, (void *)mbx->a1, mbx->a2);
+	}
+	irq = save_and_disable_interrupts();
+	if (cmd == CMD_ERASE)
+		flash_range_erase(off, FLASH_SECTOR_SIZE);
+	else
+		flash_range_program(base, page, FLASH_PAGE_SIZE);
+	restore_interrupts(irq);
+	if (cmd == CMD_ERASE) {
+		for (i = 0; i < FLASH_SECTOR_SIZE; i += 4)
+			if (*(uint32_t *)(XIP_BASE + off + i) != ~0u)
+				return -5;
+		return 0;
+	}
+	return memcmp((void *)(XIP_BASE + off), page + off - base, mbx->a2) ? -5 : 0;
+}
+
+static void command(uint32_t cmd)
+{
+	int ret = -22;
+
+	if (cmd == CMD_REBOOT) {
+		sleep_ms(100);
+		watchdog_reboot(0, 0, 10);
+		while (true) tight_loop_contents();
+	}
+	if (cmd == CMD_BOOTSEL) {
+		sleep_ms(100);
+		reset_usb_boot(0, 0);
+	}
+	if (cmd == CMD_REQ)
+		ret = net_request(mbx->req, mbx->reply, sizeof mbx->reply);
+	if (cmd == CMD_ERASE || cmd == CMD_PROG)
+		ret = flash_job(cmd);
+	mbx->cmd_ret = ret;
+	__dmb();
+	mbx->cmd = CMD_NONE;
+}
+
+void net_bell(void) { sio_hw->doorbell_out_set = 1; }
+
+/* Until a terminal opens the port, keep only the newest output. */
+static void output(void)
+{
+	bool up = stdio_usb_connected();
+	uint32_t r = usb->out_r, n = usb->out_w - r;
+
+	if (up != mbx->attached) {		/* init starts or ends the USB shell */
+		mbx->attached = up;
+		__dmb();
+		mbx->wake = 1;
+		net_bell();
+	}
+	if (up && bl_w != bl_r) {
+		if (bl_w - bl_r > BACKLOG) {
+			bl_r = bl_w - BACKLOG;
+			while (bl_r != bl_w && backlog[bl_r++ % BACKLOG] != '\n') ;
+		}
+		while (bl_r != bl_w) {
+			uint32_t o = bl_r % BACKLOG, l = MIN(MIN(bl_w - bl_r, BACKLOG - o), 64u);
+			stdio_usb.out_chars(backlog + o, l);
+			bl_r += l;
+		}
+	}
+	if (!n)
+		return;
+	__dmb();
+	n = MIN(MIN(n, usb->osz - r % usb->osz), 64u);
+	if (up)
+		stdio_usb.out_chars((char *)usb->out + r % usb->osz, n);
+	else
+		for (uint32_t i = 0; i < n; i++)
+			backlog[bl_w++ % BACKLOG] = usb->out[(r + i) % usb->osz];
+	__dmb();
+	usb->out_r = r + n;
+}
+
+static void input(void)
+{
+	uint32_t w = usb->in_w, room = usb->isz - (w - usb->in_r);
+	char b[64];
+	int n;
+
+	if (!room)
+		return;
+	n = stdio_usb.in_chars(b, MIN(room, sizeof b));
+	if (n <= 0)
+		return;
+	for (int i = 0; i < n; i++)
+		usb->in[(w + i) % usb->isz] = b[i];
+	__dmb();
+	usb->in_w = w + n;
+	__dmb();
+	net_bell();
+}
+
+static void core1_main(void)
+{
+	/* Timer interrupts must live here: core 0 belongs to Linux. */
+	alarm_pool_init_default();
+	stdio_usb_init();
+	while (true) {
+		output();
+		input();
+		net_poll();
+		if (mbx->cmd != CMD_NONE)
+			command(mbx->cmd);
+		if (usb->out_w == usb->out_r)
+			sleep_us(200);
+	}
+}
+
+static void __attribute__((noreturn, naked)) enter(uint32_t dtb, uint32_t pc)
+{
+	pico_default_asm_volatile(
+		"mov r2, r0\n"		/* r2 = device tree */
+		"mov r4, r1\n"
+		"movs r0, #0\n"
+		"msr msplim, r0\n"
+		"msr psplim, r0\n"
+		"msr control, r0\n"	/* privileged, MSP, no FP context */
+		"isb\n"
+		"mvns r1, r0\n"		/* r1 = ~0: device tree boot */
+		"bx r4\n");
+}
+
+static void __attribute__((noreturn, noinline, used)) start(void)
+{
+	memset(mbx, 0, sizeof *mbx);
+	usb->out = mbx->out0; usb->osz = sizeof mbx->out0;
+	usb->in = mbx->in0; usb->isz = sizeof mbx->in0;
+	usb->open = 1;
+	net_init_ports();
+	mbx->park = park;
+	mbx->magic = SHM_MAGIC;
+	multicore_launch_core1_with_stack(core1_main, core1_stack, 4096);
+
+	/* Hand core 0 over in a clean state. */
+	__asm volatile("cpsid i");
+	systick_hw->csr = 0;
+	mpu_hw->ctrl = 0;
+	for (int i = 0; i < 2; i++) {
+		nvic_hw->icer[i] = ~0u;
+		nvic_hw->icpr[i] = ~0u;
+	}
+	enter(DTB, KERNEL | 1);
+}
+
+int main(void)
+{
+	/* Core 1 inherits this core's boot stack, so move into RAM Linux will reuse. */
+	pico_default_asm_volatile("movs r0, #0\n msr msplim, r0\n msr msp, %0\n b start\n" : : "r" (SRAM_BASE + 0x10000) : "r0");
+	__builtin_unreachable();
+}

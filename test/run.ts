@@ -1,0 +1,82 @@
+// Boots the real UF2 in rp2350js: bootrom, both Cortex-M33 cores, USB CDC host.
+import { RP2350 } from '/home/claude/src/rp2350js/src';
+import { USBCDC } from '/home/claude/src/rp2350js/src/usb/cdc';
+import { ConsoleLogger, LogLevel } from '/home/claude/src/rp2350js/src/utils/logging';
+import fs from 'fs';
+const [uf2, script, maxs, delay] = [process.argv[2], process.argv[3], +(process.argv[4] || 60), +(process.argv[5] || 0)];
+const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP } as any);
+mcu.logger = new ConsoleLogger(+(process.env.LOG || LogLevel.Error));
+mcu.loadFirmware(uf2, { initChip: false });
+if (process.env.GARBAGE) for (let i = 0x200000; i < 0x400000; i++) mcu.flash[i] = (i * 2654435761) >>> 24; // leftovers of another firmware
+mcu.reset();
+let cdc = new USBCDC(mcu.usbCtrl);
+let out = '', conn = false;
+const lines = script && fs.existsSync(script) ? fs.readFileSync(script, 'latin1').split('\n').filter((l) => l) : [];
+let hold = 0, seen = 0, li = 0;
+const dec = new TextDecoder();
+cdc.onDeviceConnected = () => { conn = true; process.stderr.write(`[usb connected t=${simt()}]\n`); };
+cdc.onSerialData = (v: Uint8Array, n: number) => { const s = dec.decode(v.subarray(0, n)); out += s; process.stdout.write(Buffer.from(v.subarray(0, n))); };
+// A chip reset drops the bus: plug the emulated host in again.
+function plug() { const c = new USBCDC(mcu.usbCtrl); (c as any).onDeviceConnected = cdc.onDeviceConnected; c.onSerialData = cdc.onSerialData; return c; }
+const simt = () => (mcu.clock.nanos / 1e9).toFixed(3);
+const t0 = Date.now(); const q: number[] = [];
+let lastw = 0, last = 0, idleAt = 0;
+const trc = new Uint32Array(65536); let ti = 0;
+const km = process.env.KM ? new Map(process.env.KM.split(',').map((x) => { const [a, n] = x.split(':'); return [parseInt(a, 16), n] as [number, string]; })) : null;
+const kml: string[] = [];
+let ub = +(process.env.UBRK || 0);
+const E_STK = !!process.env.STK, E_TRACE = !!process.env.TRACE, FAST = !E_STK && !E_TRACE && !process.env.KM && !process.env.UBRK;
+const lowpc = new Map<number, number>(), lowst = new Map<number, string>(), ulow = new Map<number, number>();
+const lows = new Uint16Array(128).fill(4096);
+let c1low = 1e9;
+function step1() { if (E_STK) { const q = (mcu.core[1].registers ?? mcu.core[1].regs).r[13] >>> 0; if (q >= 0x20081000 && q < 0x20082000 && q < c1low) c1low = q; const c = mcu.core[0]; const r = c.registers ?? c.regs; if (r.ipsr) { const sp = r.r[13] >>> 0; if (sp >= 0x20000000 && sp < 0x2007b000) { const p = (sp - 0x20000000) >>> 12; if ((sp & 4095) < lows[p] && (sp & 4095)) { lows[p] = sp & 4095; if ((sp & 4095) < 2300) { lowpc.set(p, c.PC); if (c.PC !== 0) lowst.set(p, [...Array(300)].map((_, i) => mcu.readUint32((sp & ~3) + 4 * i)).filter((w: number) => (w & 1) && w > 0x10080000 && w < 0x10140000).slice(0, 60).map((w: number) => (w - 1).toString(16)).join(' ')); } } } } else { const sp = r.r[13] >>> 0; if (sp >= 0x20028000 && sp < 0x2007b000) { const t = mcu.sram; ulow.set(sp >>> 13, Math.min(ulow.get(sp >>> 13) ?? 1e9, sp & 8191)); } } } if (km) { const n = km.get(mcu.core[0].PC); if (n) { const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; kml.push([n, r[0] >>> 0, r[1] >>> 0, r[2] >>> 0, (r[14] >>> 0).toString(16)].join(' ')); } }
+  if (ub && mcu.core[0].PC >= +(process.env.UB0 || 0x10180000) && mcu.core[0].PC < +(process.env.UB1 || 0x10200000)) { ub--; if (process.env.UMEM) { const sp = (mcu.core[0].registers ?? mcu.core[0].regs).r[13]; process.stderr.write('mem ' + sp.toString(16) + ': ' + Array.from({ length: 20 }, (_, i) => mcu.readUint32(sp + i * 4).toString(16)).join(' ') + '\n'); } const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; process.stderr.write(mcu.core[0].PC.toString(16) + ' ' + [...r].map((x: number, i: number) => `r${i}=${(x >>> 0).toString(16)}`).join(' ') + '\n'); }
+  try { mcu.step(); } catch (e: any) {
+  process.stderr.write('\nEMU: ' + e.message + '\n'); const r = mcu.core[0].registers ?? mcu.core[0].regs;
+  try { process.stderr.write([...r.r].map((x: number, i: number) => `r${i}=${(x >>> 0).toString(16)}`).join(' ') + '\n'); } catch {}
+  if (process.env.TRACE) { const a = []; for (let k = Math.max(0, ti - 65535); k < ti; k++) a.push(trc[k & 65535].toString(16)); fs.writeFileSync(process.env.TRACE, a.join('\n')); }
+  done('emulator error'); } }
+// Network: frames cross between the simulated NIC in RAM and a TAP helper process.
+const net = process.env.NET ? (() => {
+  const [tx, rx] = process.env.NET!.split(',').map((x) => parseInt(x, 16) - 0x20000000);
+  const p = require('child_process').spawn(process.env.TAPD || '/tmp/tapd', [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let b = Buffer.alloc(0); const inq: Buffer[] = [];
+  p.stdout.on('data', (d: Buffer) => { b = Buffer.concat([b, d]); while (b.length >= 2 && b.length >= 2 + b.readUInt16LE(0)) { const n = b.readUInt16LE(0); if (inq.length < 200) inq.push(b.subarray(2, 2 + n)); b = b.subarray(2 + n); } });
+  return () => { const m = Buffer.from(mcu.sram.buffer); const n = m.readUInt32LE(tx);
+    if (n && n <= 1520) { const h = Buffer.alloc(2); h.writeUInt16LE(n); if (process.env.NETLOG) process.stderr.write(`[tx ${n} t=${simt()}]\n`); p.stdin.write(Buffer.concat([h, m.subarray(tx + 4, tx + 4 + n)])); m.writeUInt32LE(0, tx); }
+    if (inq.length && !m.readUInt32LE(rx)) { const f = inq.shift()!; f.copy(m, rx + 4); m.writeUInt32LE(f.length, rx); } };
+})() : null;
+function batch() {
+  for (let k = 0; k < 40; k++) {
+    if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 65535]) trc[ti++ & 65535] = p; step1(); } }
+    else if (FAST) for (let i = 0; i < 20000; i++) mcu.step();
+    else for (let i = 0; i < 20000; i++) step1();
+    if (net) net();
+    if (hold > 0) hold--; else if (q.length) { const b = q.shift()!; if (b === 0xfe) hold = 200; else { cdc.sendSerialByte(b); for (let z = 0; z < 60 && q.length > 200 && q[0] !== 0xfe; z++) cdc.sendSerialByte(q.shift()!); } }
+  }
+  { const m = Buffer.from(mcu.sram.buffer, 0x80000, 8).readUInt32LE(4); if (m < lastw) { process.stderr.write('[chip reset seen]\n'); cdc = plug(); } lastw = m; }
+  if (out.length !== last) { last = out.length; idleAt = Date.now(); }
+  const tail = out.slice(seen);
+  if (!q.length && /\x1b\[0m:[^\n]*# (\x1b\[K)?$|> (\x1b\[K)?$/.test(tail)) {
+    seen = out.length;
+    if (li < lines.length) { const l = lines[li++].replace(/\\x(..)/g, (_, h) => String.fromCharCode(parseInt(h, 16))); for (const c of l) q.push(c.charCodeAt(0)); if (!l.endsWith('\x03') && !l.endsWith('\xfe')) q.push(13); }
+    else if (script && !process.env.STAY) return done('script finished');
+  }
+  if ((Date.now() - t0) / 1000 > maxs) return done('time limit');
+  setImmediate(batch);
+}
+function done(why: string) {
+  const c = mcu.cores ?? [mcu.core0, mcu.core1];
+  process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - t0) / 1000).toFixed(0)} s]\n`);
+  if (process.env.KMSG) { const d = Buffer.from(mcu.sram); process.stderr.write('\n--- ring ---\n' + d.subarray(0x8001c, 0x8001c + Math.min(2048, d.readUInt32LE(0x80004))).toString('latin1') + '\n'); }
+  if (process.env.STACK1) { const r = mcu.core[1].registers ?? mcu.core[1].regs; const sp = r.r[13]; const a = []; for (let i = 0; i < 80; i++) { const w = mcu.readUint32((sp & ~3) + i * 4); if (w >= 0x10000000 && w < 0x10050000 && w & 1) a.push((w - 1).toString(16)); } process.stderr.write(`core1 pc=${mcu.core[1].PC.toString(16)} lr=${r.r[14].toString(16)} stack: ${a.join(' ')}\n`); }
+  process.stderr.write('gpio5=' + mcu.gpio[5].value + ' gpio6=' + mcu.gpio[6].value + '\n');
+  if (process.env.STK) process.stderr.write('kernel stack free (bytes): ' + [...lows].filter((x) => x < 4096).sort((a, b) => a - b).slice(0, 12).join(' ') + '\n');
+  if (E_STK) process.stderr.write('core1 stack free: ' + (c1low - 0x20081000) + ' of 4096\n');
+  if (process.env.STK) { for (const [p, pc] of lowpc) process.stderr.write(`low page ${p} free ${lows[p]} pc ${pc.toString(16)} : ${lowst.get(p)}\n`); process.stderr.write('user sp low offsets: ' + [...ulow].map(([k, v]) => v).sort((a, b) => a - b).slice(0, 8).join(' ') + '\n'); }
+  if (km) fs.writeFileSync('/tmp/km.txt', kml.join('\n'));
+  if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, Buffer.from(mcu.sram));
+  try { for (const x of c) process.stderr.write(`pc=${(x.PC ?? x.registers?.pc ?? x.regs?.pc)?.toString(16)} `); } catch {}
+  process.exit(0);
+}
+batch();

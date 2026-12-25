@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+/* Mailbox shared by Linux (core 0) and the USB/network side (core 1), in SCRATCH_X. */
+#ifndef PICOLINUX_SHM_H
+#define PICOLINUX_SHM_H
+#define SHM_ADDR	0x20080000u
+#define SHM_MAGIC	0x32584e50u	/* "PNX2" */
+#define NSSH		2		/* simultaneous SSH sessions */
+#define NPORT		(1 + NSSH)	/* console 0 is USB */
+#define CMD_NONE	0u
+#define CMD_REBOOT	1u
+#define CMD_BOOTSEL	2u
+#define CMD_REQ		3u		/* text request in req[], answer in reply[] */
+#define CMD_ERASE	4u		/* a0 = flash offset (one 4 KiB sector) */
+#define CMD_PROG	5u		/* a0 = flash offset, a1 = RAM source, a2 = length, within a page */
+struct port {				/* ring sizes are powers of two; counters run free */
+	volatile unsigned int out_w, out_r, in_w, in_r, open;
+	unsigned int osz, isz;
+	unsigned char *out, *in;
+};
+/* SSH session life: 0 idle -> 1 wanted (core 1) -> 2 running (init) -> 3 ended (init) -> 0 */
+struct sess {
+	volatile unsigned int st, hup, tty;
+	volatile int pid, status;
+	char cmd[200];			/* empty: interactive shell */
+};
+struct shm {
+	unsigned int magic;
+	struct port port[NPORT];
+	struct sess sess[NSSH];
+	volatile unsigned int cmd, a0, a1, a2, parked, wake, epoch, attached;
+	volatile int cmd_ret;
+	void (*park)(void);		/* in RAM: holds Linux while flash is busy */
+	char req[256];
+	char reply[768];
+	unsigned char out0[1024], in0[256];
+};
+#endif

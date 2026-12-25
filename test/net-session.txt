@@ -1,0 +1,6 @@
+wifi join "Retea Test" parola123
+passwd\x0d\xfeluna1234\x0d\xfeluna1234\x0d
+echo 'echo pornit > /tmp/boot-ok; date >> /tmp/boot-ok' > /data/boot.sh; sleep 1
+reboot
+wifi; cat /tmp/boot-ok
+sleep 3; free; ps

@@ -1,0 +1,42 @@
+/dts-v1/;
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	model = "Raspberry Pi Pico 2 W";
+	compatible = "raspberrypi,pico2-w", "raspberrypi,rp2350";
+	chosen {
+		bootargs = "console=hvc0 root=mtd:root rootfstype=romfs ro init=/bin/init panic=5 lpj=498688 slab_max_order=0";
+	};
+	/* Core 1 keeps the RAM above this (see boot/memmap.ld). */
+	memory@20000000 { device_type = "memory"; reg = <0x20000000 RAMSZ>; };
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		cpu@0 { device_type = "cpu"; compatible = "arm,cortex-m33"; reg = <0>; };
+	};
+	nvic: interrupt-controller@e000e100 {
+		compatible = "arm,armv7m-nvic";
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		reg = <0xe000e100 0xc00>;
+	};
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		interrupt-parent = <&nvic>;
+		ranges;
+		timer@400b8000 {
+			compatible = "raspberrypi,rp2350-timer";
+			reg = <0x400b8000 0x1000>;
+			interrupts = <4>;
+		};
+		mailbox { compatible = "picolinux,mailbox"; interrupts = <26>; };
+		flash@ROOTADDR {
+			compatible = "mtd-rom";
+			reg = <ROOTFS_REG>;
+			bank-width = <4>;
+			linux,mtd-name = "root";
+		};
+	};
+};

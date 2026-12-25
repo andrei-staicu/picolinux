@@ -1,0 +1,361 @@
+#include "pico.h"
+/* Buffers overlap the shell's: a process is one or the other. */
+#define buf scratch
+#define BUF 1024
+
+static int cat_fd(int fd)
+{ long r; while ((r = sys(NR_read, fd, buf, BUF)) > 0) { long i = 0, w;
+	while (i < r) { if ((w = sys(NR_write, 1, buf + i, r - i)) < 0) return w; i += w; } } return r; }
+static int cat_main(int c, char **v)
+{
+	int i, fd, ret = 0; long r;
+	if (c < 2) return (r = cat_fd(0)) < 0 ? fail("cat", r) : 0;
+	for (i = 1; i < c; i++) {
+		if ((fd = sys(NR_open, v[i], 0, 0)) < 0) { ret = fail(v[i], fd); continue; }
+		if ((r = cat_fd(fd)) < 0) ret = fail(v[i], r);
+		sys(NR_close, fd);
+	}
+	return ret;
+}
+static int echo_main(int c, char **v)
+{
+	int i = 1, nl = 1;
+	if (c > 1 && !strcmp(v[1], "-n")) nl = 0, i++;
+	for (; i < c; i++) { ps(v[i]); if (i + 1 < c) pc(' '); }
+	if (nl) pc('\n');
+	return 0;
+}
+static void ls_one(const char *dir, const char *name, int lng)
+{
+	char *const path = scratch + 1024, *const tgt = scratch + 1280; struct stat64 st; long r = 0; u32 n = strlen(dir), i;
+	if (!lng) { ps(name); return; }
+	if (n + strlen(name) + 2 > 256) return;
+	memcpy(path, dir, n); if (n && dir[n - 1] != '/') path[n++] = '/';
+	memcpy(path + n, name, strlen(name) + 1);
+	if ((r = sys(NR_lstat64, path, &st)) < 0) { ps(name); return; }
+	pc(ISDIR(st.mode) ? 'd' : ISLNK(st.mode) ? 'l' : ISCHR(st.mode) ? 'c' : '-');
+	for (i = 0; i < 9; i++) pc(st.mode & (256 >> i) ? "rwx"[i % 3] : '-');
+	pf(" %7u %s", (u32)st.size, name);
+	if (ISLNK(st.mode) && (r = sys(85, path, tgt, 128 - 1)) > 0) { tgt[r] = 0; pf(" -> %s", tgt); }
+}
+static int ls_main(int c, char **v)
+{
+	int i = 1, lng = 0, ret = 0, many; struct stat64 st;
+	for (; i < c && v[i][0] == '-' && v[i][1]; i++) if (strchr(v[i], 'l')) lng = 1;
+	many = c - i > 1;
+	do {
+		const char *d = i < c ? v[i] : "."; long r, o; int fd;
+		if ((r = sys(NR_stat64, d, &st)) < 0) { ret = fail(d, r); continue; }
+		if (!ISDIR(st.mode)) { ls_one("", d, lng); pc('\n'); continue; }
+		if (many) pf("%s:\n", d);
+		fd = sys(NR_open, d, 0, 0);
+		int col = 0;
+		while ((r = sys(NR_getdents64, fd, buf, BUF)) > 0)
+			for (o = 0; o < r; ) {
+				struct dirent64 *e = (void *)(buf + o); o += e->reclen;
+				if (e->name[0] == '.') continue;
+				if (lng) { ls_one(d, e->name, 1); pc('\n'); }
+				else { pf("%-12s", e->name); if (++col % 6 == 0) pc('\n'); }
+			}
+		if (!lng && col % 6) pc('\n');
+		sys(NR_close, fd);
+	} while (++i < c);
+	return ret;
+}
+static int each(int c, char **v, int nr, int a)
+{ int i, r, ret = 0; for (i = 1; i < c; i++) if ((r = sys(nr, v[i], a)) < 0) ret = fail(v[i], r); return ret; }
+static int mkdir_main(int c, char **v) { return each(c, v, NR_mkdir, 0755); }
+static int rmdir_main(int c, char **v) { return each(c, v, NR_rmdir, 0); }
+static int rm_main(int c, char **v) { return each(c, v, NR_unlink, 0); }
+static int umount_main(int c, char **v) { return each(c, v, NR_umount2, 0); }
+static int touch_main(int c, char **v)
+{ int i, fd, ret = 0; for (i = 1; i < c; i++) if ((fd = sys(NR_open, v[i], 0101, 0644)) < 0) ret = fail(v[i], fd); return ret; }
+static int mv_main(int c, char **v)
+{ int r; if (c != 3) return fail("mv", 22); r = sys(NR_rename, v[1], v[2]); return r < 0 ? fail(v[2], r) : 0; }
+static int cp_main(int c, char **v)
+{
+	int a, b; long r, w;
+	if (c != 3) return fail("cp", 22);
+	if ((a = sys(NR_open, v[1], 0, 0)) < 0) return fail(v[1], a);
+	if ((b = sys(NR_open, v[2], 01101, 0755)) < 0) return fail(v[2], b);
+	while ((r = sys(NR_read, a, buf, BUF)) > 0)
+		if ((w = sys(NR_write, b, buf, r)) != r) return fail(v[2], w < 0 ? w : 28);
+	return r < 0 ? fail(v[1], r) : 0;
+}
+static int mount_main(int c, char **v)
+{
+	int r; char *a[2]; 
+	if (c == 1) { a[0] = "cat"; a[1] = "/proc/mounts"; return cat_main(2, a); }
+	if (c != 5 || strcmp(v[1], "-t")) return fail("mount -t TYPE DEV DIR", 22);
+	r = sys(NR_mount, v[3], v[4], v[2], 0, 0); return r < 0 ? fail(v[4], r) : 0;
+}
+static int uname_main(int c, char **v)
+{
+	char (*u)[65] = (void *)scratch; sys(NR_uname, u);
+	if (c > 1) pf("%s %s %s %s %s\n", u[0], u[1], u[2], u[3], u[4]); else pf("%s\n", u[0]);
+	return 0;
+}
+static long slurp(const char *p, char *b, u32 n)
+{
+	int fd = sys(NR_open, p, 0, 0); long r, t = 0;
+	if (fd < 0) return fd;
+	while (t < (long)n - 1 && (r = sys(NR_read, fd, b + t, n - 1 - t)) > 0) t += r;
+	b[t] = 0; sys(NR_close, fd); return t;
+}
+static u32 field(const char *k) { char *p = strstr(buf, k); if (!p) return 0; p += strlen(k); while (*p == ' ' || *p == ':' || *p == '\t') p++; return num(p, NULL); }
+static int free_main(int c, char **v)
+{
+	u32 t, f, a; (void)c; (void)v;
+	slurp("/proc/meminfo", buf, BUF);
+	t = field("MemTotal"); f = field("MemFree"); a = field("MemAvailable");
+	pf("        total     used     free    avail\nMem: %5u KB %5u KB %5u KB %5u KB\n", t, t - f, f, a);
+	return 0;
+}
+static int ps_main(int c, char **v)
+{
+	char *const d = scratch + 1408; char p[24]; int fd = sys(NR_open, "/proc", 0, 0); long r, o; (void)c; (void)v;
+	pf("  PID  PPID S    VM KB NAME\n");
+	while ((r = sys(NR_getdents64, fd, d, 512)) > 0)
+		for (o = 0; o < r; ) {
+			struct dirent64 *e = (void *)(d + o); char *q, *n, *z; u32 l = strlen(e->name); o += e->reclen;
+			if (e->name[0] < '0' || e->name[0] > '9') continue;
+			memcpy(p, "/proc/", 6); memcpy(p + 6, e->name, l); memcpy(p + 6 + l, "/stat", 6);
+			if (slurp(p, buf, BUF) <= 0) continue;
+			n = strchr(buf, '('); if (!n) continue;
+			for (z = q = n; *q; q++) if (*q == ')') z = q;
+			if (z == n) continue;
+			*z = 0;
+			char st = z[2]; const char *pp; u32 ppid = num(z + 4, &pp), mem = 0;
+			for (int i = 0; i < 18 && *pp; i++) { while (*pp == ' ') pp++; while (*pp && *pp != ' ') pp++; }
+			mem = num(pp + (*pp == ' '), NULL);
+			char name[20]; u32 nl = strlen(n + 1); if (nl > 19) nl = 19; memcpy(name, n + 1, nl); name[nl] = 0;
+			pf("%5s %5u %c %8u %s\n", e->name, ppid, st, mem >> 10, name);
+		}
+	return 0;
+}
+static int kill_main(int c, char **v)
+{
+	int s = 15, i = 1, r, ret = 0;
+	if (c > 1 && v[1][0] == '-') s = num(v[1] + 1, NULL), i++;
+	for (; i < c; i++) if ((r = sys(NR_kill, num(v[i], NULL), s)) < 0) ret = fail(v[i], r);
+	return ret;
+}
+static int sleep_main(int c, char **v)
+{
+	struct ts t = {0, 0}; const char *e; u32 m = 100000000;
+	if (c < 2) return fail("sleep", 22);
+	t.s = num(v[1], &e);
+	if (*e == '.') while (*++e >= '0' && *e <= '9' && m) t.ns += (*e - '0') * m, m /= 10;
+	sys(NR_nanosleep, 1, 0, &t, 0); return 0;
+}
+static int uptime_main(int c, char **v)
+{ struct ts t; (void)c; (void)v; sys(NR_clock_gettime, 1, &t); u32 q = t.s; pf("up %u:%02u:%02u.%02u\n", q / 3600, q / 60 % 60, q % 60, (u32)t.ns / 10000000); return 0; }
+static int dmesg_main(int c, char **v)
+{
+	long r = sys(NR_syslog, 10, 0, 0), i; char *b; int nl = 1; (void)c; (void)v;
+	if (r <= 0) return fail("dmesg", r);
+	b = (char *)sys(NR_mmap2, 0, r, 3, 0x22, -1, 0);
+	if ((u32)b > 0xfffff000u) return fail("dmesg", (long)b);
+	r = sys(NR_syslog, 3, b, r);
+	for (i = 0; i < r; i++) { if (nl && b[i] == '<') while (i < r && b[i] != '>') i++; else pc(b[i]); nl = b[i] == '\n'; }
+	return 0;
+}
+static int hexdump_main(int c, char **v)
+{
+	int fd = 0, i; long r; u32 o = 0;
+	if (c > 1 && (fd = sys(NR_open, v[1], 0, 0)) < 0) return fail(v[1], fd);
+	while ((r = sys(NR_read, fd, buf, 16)) > 0) {
+		pf("%08x ", o); o += r;
+		for (i = 0; i < 16; i++) if (i < r) pf(" %02x", (u8)buf[i]); else ps("   ");
+		ps("  "); for (i = 0; i < r; i++) pc(buf[i] >= 32 && buf[i] < 127 ? buf[i] : '.');
+		pc('\n');
+	}
+	return 0;
+}
+/* line reader shared by grep/head/wc */
+static int rfd; static u32 rp, rn; 
+#define rb (scratch + 1408)	/* never together with d */
+static int gc(void) { if (rp == rn) { long r = sys(NR_read, rfd, rb, 384); if (r <= 0) return -1; rn = r; rp = 0; } return (u8)rb[rp++]; }
+static int openarg(int c, char **v, int i) { rfd = 0; if (i < c && (rfd = sys(NR_open, v[i], 0, 0)) < 0) { fail(v[i], rfd); return -1; } return 0; }
+static int lower(int c) { return c >= 'A' && c <= 'Z' ? c | 32 : c; }
+static int found(const char *s, const char *p, int ic)
+{
+	const char *a, *b;
+	for (;; s++) {
+		for (a = s, b = p; *b && (ic ? lower(*a) == lower(*b) : *a == *b); a++, b++) ;
+		if (!*b) return 1;
+		if (!*s) return 0;
+	}
+}
+static int grep_main(int c, char **v)
+{
+	int i = 1, inv = 0, ic = 0, hit = 1, ch; u32 n = 0;
+	for (; i < c && v[i][0] == '-'; i++) { if (strchr(v[i], 'v')) inv = 1; if (strchr(v[i], 'i')) ic = 1; }
+	if (i >= c) return fail("grep", 22);
+	const char *pat = v[i++]; if (openarg(c, v, i)) return 2;
+	do { ch = gc();
+		if (ch == '\n' || (ch < 0 && n)) { buf[n] = 0; if (found(buf, pat, ic) != inv) { ps(buf); pc('\n'); hit = 0; } n = 0; }
+		else if (ch >= 0 && n < BUF - 1) buf[n++] = ch;
+	} while (ch >= 0);
+	return hit;
+}
+static int head_main(int c, char **v)
+{
+	int i = 1, ch; u32 n = 10;
+	if (c > 2 && !strcmp(v[1], "-n")) n = num(v[2], NULL), i = 3;
+	else if (c > 1 && v[1][0] == '-') n = num(v[1] + 1, NULL), i = 2;
+	if (openarg(c, v, i)) return 1;
+	while (n && (ch = gc()) >= 0) { pc(ch); if (ch == '\n') n--; }
+	return 0;
+}
+static int wc_main(int c, char **v)
+{
+	u32 l = 0, w = 0, b = 0; int in = 0, ch;
+	if (openarg(c, v, 1)) return 1;
+	while ((ch = gc()) >= 0) { b++; if (ch == '\n') l++; if (ch <= ' ') in = 0; else if (!in) in = 1, w++; }
+	pf("%7u %7u %7u\n", l, w, b); return 0;
+}
+static int clear_main(int c, char **v) { (void)c; (void)v; ps("\033[H\033[2J"); return 0; }
+static int reboot_main(int c, char **v)
+{
+	int boot = c > 1 && !strcmp(v[1], "bootsel");
+	ps(boot ? "Entering BOOTSEL (USB drive) mode\n" : "Rebooting\n"); flush();
+	sys(NR_sync);
+	return fail("reboot", sys(NR_reboot, 0xfee1dead, 672274793, boot ? 0xa1b2c3d4 : 0x01234567, "bootsel"));
+}
+/* ---- hardware: no MMU, so registers are directly reachable ---- */
+#define SIO 0xd0000000u
+#define IO_BANK0 0x40028000u
+#define PADS_BANK0 0x40038000u
+#define ADC 0x400a0000u
+#define RESETS 0x40020000u
+#define SETB 0x2000u
+#define CLRB 0x3000u
+static int gpio_main(int c, char **v)
+{
+	static const char *const f[] = { "hstx", "spi", "uart", "i2c", "pwm", "sio", "pio0", "pio1", "pio2", "clk", "usb", "uart2" };
+	u32 p, i;
+	if (c < 2) {
+		u32 in = R32(SIO + 4), oe = R32(SIO + 0x30);
+		for (i = 0; i < 29; i++) {
+			u32 fn = R32(IO_BANK0 + i * 8 + 4) & 31;
+			if (i > 22 && i < 26) continue;	/* wired to the radio */
+			pf("GP%-2u %-5s %-3s %u%s", i, fn < 12 ? f[fn] : "-", oe >> i & 1 ? "out" : "in", in >> i & 1, i % 3 == 2 ? "\n" : "    ");
+		}
+		pc('\n'); return 0;
+	}
+	p = num(v[1], NULL);
+	if (p > 28 || (p > 22 && p < 26)) { ps("gpio: pin must be 0-22 or 26-28\n"); return 1; }
+	if (c > 2 && (v[2][0] == '0' || v[2][0] == '1')) {
+		R32(SIO + (v[2][0] == '1' ? 0x18 : 0x20)) = 1u << p;
+		R32(SIO + 0x38) = 1u << p;
+		R32(PADS_BANK0 + 4 + p * 4) = 0x52;
+		R32(IO_BANK0 + p * 8 + 4) = 5;
+		return 0;
+	}
+	if (c > 2) {	/* in | up | down */
+		R32(SIO + 0x40) = 1u << p;
+		R32(PADS_BANK0 + 4 + p * 4) = 0x52 | (v[2][0] == 'u' ? 8 : v[2][0] == 'd' ? 4 : 0);
+		R32(IO_BANK0 + p * 8 + 4) = 5;
+		struct ts t = {0, 100000}; sys(NR_nanosleep, 1, 0, &t, 0);
+	}
+	pf("%u\n", R32(SIO + 4) >> p & 1);
+	return 0;
+}
+static u32 adc(u32 ch)
+{
+	u32 i, n = 1000000, s = 0;
+	R32(RESETS + CLRB) = 1;			/* release ADC from reset */
+	while (!(R32(RESETS + 8) & 1) && n--) ;
+	for (i = 0; i < 16; i++) {
+		R32(ADC) = 1 | 2 | ch << 12;	/* EN | TS_EN | AINSEL */
+		for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ;
+		R32(ADC + SETB) = 1 << 2;	/* START_ONCE */
+		for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ;
+		s += R32(ADC + 4) & 4095;
+	}
+	return s / 16;
+}
+static int temp_main(int c, char **v)
+{
+	/* T = 27 - (V - 0.706) / 0.001721, V = raw * 3.3 / 4096 */
+	int uv, t; (void)c; (void)v; adc(4);	/* first burst settles the sensor */
+	uv = adc(4) * 805664 / 1000;
+	t = 2700 - (uv - 706000) * 100 / 1721;
+	pf("%s%d.%d C\n", t < 0 ? "-" : "", (t < 0 ? -t : t) / 100, (t < 0 ? -t : t) / 10 % 10);
+	return 0;
+}
+static int adc_main(int c, char **v)
+{
+	u32 ch = c > 1 ? num(v[1], NULL) : 99, r;
+	if (ch > 2) { ps("usage: adc 0|1|2   (GP26, GP27, GP28)\n"); return 1; }
+	R32(PADS_BANK0 + 4 + (26 + ch) * 4) = 0x80;	/* output off, input off, no pulls */
+	r = adc(ch); pf("%u  %u mV\n", r, r * 3300 / 4096); return 0;
+}
+static int peek_main(int c, char **v)
+{
+	u32 a, n = 1; if (c < 2) return fail("peek ADDR [COUNT]", 22);
+	a = num(v[1], NULL) & ~3u; if (c > 2) n = num(v[2], NULL);
+	for (; n--; a += 4) pf("%08x: %08x\n", a, R32(a));
+	return 0;
+}
+static int poke_main(int c, char **v)
+{ if (c != 3) return fail("poke ADDR VALUE", 22); R32(num(v[1], NULL) & ~3u) = num(v[2], NULL); return 0; }
+static int led_main(int c, char **v)
+{
+	int r; if (c != 2) { ps("usage: led on|off\n"); return 1; }
+	r = pico(!strcmp(v[1], "on") || v[1][0] == '1' ? "led 1" : "led 0", NULL, 0);
+	return r < 0 ? fail("led", r) : 0;
+}
+static int true_main(int c, char **v) { (void)c; (void)v; return 0; }
+static int false_main(int c, char **v) { (void)c; (void)v; return 1; }
+static int seq_main(int c, char **v)
+{ u32 a = 1, b; if (c < 2) return 1; if (c > 2) a = num(v[1], NULL); for (b = num(v[c - 1], NULL); a <= b; a++) pf("%u\n", a); return 0; }
+static int test_main(int c, char **v)
+{
+	struct stat64 st; const char *o;
+	if (v[0][strlen(v[0]) - 1] == '[') c--;
+	if (c == 2) return !v[1][0];
+	if (c == 3) { o = v[1];
+		if (!strcmp(o, "-n")) return !v[2][0];
+		if (!strcmp(o, "-z")) return !!v[2][0];
+		if (sys(NR_stat64, v[2], &st) < 0) return 1;
+		return !(o[1] == 'e' || (o[1] == 'd' && ISDIR(st.mode)) || (o[1] == 'f' && !ISDIR(st.mode)) || (o[1] == 's' && st.size)); }
+	if (c == 4) { u32 a = num(v[1], NULL), b = num(v[3], NULL); o = v[2];
+		if (!strcmp(o, "=")) return !!strcmp(v[1], v[3]);
+		if (!strcmp(o, "!=")) return !strcmp(v[1], v[3]);
+		if (!strcmp(o, "-eq")) return a != b;
+		if (!strcmp(o, "-ne")) return a == b;
+		if (!strcmp(o, "-lt")) return !(a < b);
+		if (!strcmp(o, "-gt")) return !(a > b); }
+	return 1;
+}
+static int help_main(int c, char **v)
+{
+	const struct applet *a; (void)c; (void)v;
+	ps("Shell: cd exit export set wait, | > >> < & ; && || $VAR $? \"..\" '..' #\n       if CMD; then ..; else ..; fi    while CMD; do ..; done    for X in ..; do ..; done\n\n");
+	for (a = applets; a->name; a++) if (a->help) pf("  %-10s %s\n", a->name, a->help);
+	return 0;
+}
+int img_main(int, char **), rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **);
+const struct applet applets[] = {
+	{ "sh", sh_main, "shell; sh FILE runs a script" }, { "init", init_main, NULL },
+	{ "help", help_main, "this list" },
+	{ "ls", ls_main, "[-l] [PATH..]" }, { "cat", cat_main, "[FILE..]" }, { "echo", echo_main, "[-n] TEXT" },
+	{ "cp", cp_main, "FROM TO" }, { "mv", mv_main, "FROM TO" }, { "rm", rm_main, "FILE.." },
+	{ "mkdir", mkdir_main, "DIR.." }, { "rmdir", rmdir_main, "DIR.." }, { "touch", touch_main, "FILE.." },
+	{ "grep", grep_main, "[-i] [-v] TEXT [FILE]" }, { "head", head_main, "[-N] [FILE]" }, { "wc", wc_main, "[FILE]" },
+	{ "hexdump", hexdump_main, "[FILE]" }, { "seq", seq_main, "[FROM] TO" },
+	{ "ps", ps_main, "processes" }, { "kill", kill_main, "[-SIG] PID" }, { "free", free_main, "memory" },
+	{ "uptime", uptime_main, "" }, { "uname", uname_main, "[-a]" }, { "dmesg", dmesg_main, "kernel log" },
+	{ "mount", mount_main, "[-t TYPE DEV DIR]" }, { "umount", umount_main, "DIR" },
+	{ "sleep", sleep_main, "SECONDS (0.5 works)" }, { "clear", clear_main, "" },
+	{ "gpio", gpio_main, "all pins | PIN | PIN 0/1 | PIN in/up/down" }, { "adc", adc_main, "0|1|2 (GP26-28)" },
+	{ "temp", temp_main, "chip temperature" }, { "led", led_main, "on|off" },
+	{ "peek", peek_main, "ADDR [COUNT] read registers" }, { "poke", poke_main, "ADDR VALUE" },
+	{ "img", img_main, "image processing; run it for the filters" }, { "rx", rx_main, "FILE SIZE  receive a file over USB" },
+	{ "wifi", wifi_main, "[scan | join NAME | on | off | forget]" }, { "passwd", passwd_main, "set the SSH password, turns SSH on" },
+	{ "date", date_main, "Romanian time; TZ=0 date for UTC" }, { "df", df_main, "space in /data" },
+	{ "reboot", reboot_main, "[bootsel]" },
+	{ "true", true_main, NULL }, { "false", false_main, NULL }, { "test", test_main, NULL }, { "[", test_main, NULL },
+	{ NULL, NULL, NULL } };
