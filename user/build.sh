@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"; O=../build; R=$O/root; mkdir -p $O; rm -rf $R; mkdir -p $R/bin $R/dev $R/proc $R/tmp $R/etc $R/data
 CF="-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -Wall -fomit-frame-pointer
- -fpic -msingle-pic-base -mpic-register=r10 -mno-pic-data-is-text-relative -ffunction-sections -fdata-sections -fno-tree-loop-distribute-patterns"
+ -fpic -msingle-pic-base -mpic-register=r10 -mno-pic-data-is-text-relative -ffunction-sections -fdata-sections -fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls"
 link() { # NAME STACK SOURCES..
 	n=$1; st=$2; shift 2
 	arm-none-eabi-gcc $CF -Wl,--gc-sections,--emit-relocs,-z,max-page-size=4,--no-warn-rwx-segments -T user.ld -o $O/$n.elf start.S lib.c ctl.c "$@" -lgcc

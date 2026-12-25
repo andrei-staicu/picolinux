@@ -21,6 +21,9 @@
 #include <linux/mtd/mtd.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
+#include <linux/panic.h>
+#include <linux/panic_notifier.h>
+#include <asm/thread_notify.h>
 #include <linux/console.h>
 #include <linux/timer.h>
 #include <linux/tty.h>
@@ -239,6 +242,7 @@ static irqreturn_t shm_irq(int irq, void *dev)
 
 	writel_relaxed(0xff, (void __iomem *)DOORBELL_IN_CLR);
 	mb();
+	SHM->pong = SHM->ping;
 	for (i = 0; i < NPORT; i++) {
 		struct port *p = &SHM->port[i];
 
@@ -315,6 +319,85 @@ static int __init term_init(int irq)
 	}
 	return tty_register_driver(term_drv) ?: request_irq(irq, shm_irq, 0, "core1", NULL);
 }
+
+/* ---- faults: a broken program dies alone, a broken kernel restarts the board ---- */
+#define SCB(off)	((void __iomem *)(0xe000ed00 + (off)))
+#define SHCSR		0x24
+#define SHCSR_FAULTPENDED (BIT(12) | BIT(13) | BIT(14))
+#define CFSR		0x28
+#define HFSR		0x2c
+#define MMFAR		0x34
+#define BFAR		0x38
+#define UNDEFINSTR	BIT(16)
+#define IMPRECISERR	BIT(10)
+
+#define SCRATCH(n)	((void __iomem *)(WD_SCRATCH + 4 * (n)))
+
+static int note_panic(struct notifier_block *n, unsigned long x, void *msg)
+{
+	if (readl_relaxed(SCRATCH(0)) != WD_FAULT)
+		writel_relaxed(WD_PANIC, SCRATCH(0));
+	return NOTIFY_DONE;
+}
+static struct notifier_block panic_nb = { .notifier_call = note_panic };
+
+static void __init last_restart(void)
+{
+	u32 why = readl_relaxed(SCRATCH(0));
+
+	if (why == WD_FAULT)
+		pr_warn("last restart: kernel fault at pc %08x lr %08x address %08x\n", readl_relaxed(SCRATCH(1)),
+			readl_relaxed(SCRATCH(2)), readl_relaxed(SCRATCH(3)));
+	else if (why == WD_PANIC)
+		pr_warn("last restart: kernel panic\n");
+	else if (why != WD_CLEAN && readl_relaxed((void __iomem *)WD_REASON))
+		pr_warn("last restart: watchdog, the system had stopped\n");
+	writel_relaxed(0, SCRATCH(0));
+	atomic_notifier_chain_register(&panic_notifier_list, &panic_nb);
+}
+
+void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long lr);
+asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long lr)
+{
+	u32 cfsr = readl_relaxed(SCB(CFSR)), hfsr = readl_relaxed(SCB(HFSR));
+	u32 addr = cfsr & BIT(15) ? readl_relaxed(SCB(BFAR)) :
+		   cfsr & BIT(7) ? readl_relaxed(SCB(MMFAR)) : regs->ARM_pc;
+
+	writel_relaxed(cfsr, SCB(CFSR));
+	writel_relaxed(hfsr, SCB(HFSR));
+	/* an overflowing stack also pends a second fault while this one is entered */
+	writel_relaxed(readl_relaxed(SCB(SHCSR)) & ~SHCSR_FAULTPENDED, SCB(SHCSR));
+	if ((lr & 0xc) == 0xc && exc >= 4 && exc <= 7) {	/* from thread mode */
+		pr_info("%s[%d]: fault %lu at pc %08lx, address %08x, status %08x\n",
+			current->comm, current->pid, exc, regs->ARM_pc, addr, cfsr);
+		if (cfsr & UNDEFINSTR)
+			force_sig(SIGILL);
+		else
+			force_sig(cfsr & IMPRECISERR ? SIGBUS : SIGSEGV);
+		return;
+	}
+	writel_relaxed(regs->ARM_pc, SCRATCH(1));
+	writel_relaxed(regs->ARM_lr, SCRATCH(2));
+	writel_relaxed(addr, SCRATCH(3));
+	writel_relaxed(WD_FAULT, SCRATCH(0));
+	pr_emerg("kernel fault %lu: pc %08lx lr %08lx sp %08lx address %08x status %08x/%08x in %s\n",
+		 exc, regs->ARM_pc, regs->ARM_lr, regs->ARM_sp, addr, cfsr, hfsr, current->comm);
+	panic("exception");
+}
+
+/* The M33 checks every push against PSPLIM: programs have 3 KB stacks and no guard page. */
+static int stack_limit(struct notifier_block *n, unsigned long cmd, void *t)
+{
+	struct task_struct *p = container_of(t, struct task_struct, thread_info);
+	unsigned long lim = 0;
+
+	if (cmd == THREAD_NOTIFY_SWITCH && p->mm)
+		lim = ALIGN(p->mm->context.end_brk, 8);
+	if (cmd == THREAD_NOTIFY_SWITCH || cmd == THREAD_NOTIFY_FLUSH)
+		asm volatile(".arch_extension sec\n.arch armv8-m.main\nmsr psplim, %0" : : "r" (lim));
+	return NOTIFY_DONE;
+}
+static struct notifier_block stack_limit_nb = { .notifier_call = stack_limit };
 
 static DEFINE_MUTEX(cmd_lock);
 
@@ -476,6 +559,8 @@ static int __init rp2350_init(void)
 	irq = np ? irq_of_parse_and_map(np, 0) : 0;
 	register_sys_off_handler(SYS_OFF_MODE_RESTART, SYS_OFF_PRIO_HIGH,
 				 rp2350_restart, NULL);
+	last_restart();
+	thread_register_notifier(&stack_limit_nb);
 	misc_register(&ctl_dev);
 	blank = is_blank(DATA_OFF, DATA_SIZE);
 	mtd_device_register(&data_mtd, NULL, 0);

@@ -4,6 +4,12 @@
 #define PICOLINUX_SHM_H
 #define SHM_ADDR	0x20080000u
 #define SHM_MAGIC	0x32584e50u	/* "PNX2" */
+/* Why the board restarted: watchdog scratch registers 0-3, which survive a reset */
+#define WD_REASON	0x400d8008u
+#define WD_SCRATCH	0x400d800cu
+#define WD_CLEAN	0x4b4f5250u	/* "PROK" */
+#define WD_PANIC	0x434e4150u	/* "PANC" */
+#define WD_FAULT	0x544c4650u	/* "PFLT": pc, lr, address */
 #define NSSH		2		/* simultaneous SSH sessions */
 #define NPORT		(1 + NSSH)	/* console 0 is USB */
 #define CMD_NONE	0u
@@ -28,6 +34,7 @@ struct shm {
 	struct port port[NPORT];
 	struct sess sess[NSSH];
 	volatile unsigned int cmd, a0, a1, a2, parked, wake, epoch, attached;
+	volatile unsigned int ping, pong;	/* core 1 asks once a second, Linux must echo */
 	volatile int cmd_ret;
 	void (*park)(void);		/* in RAM: holds Linux while flash is busy */
 	char req[256];

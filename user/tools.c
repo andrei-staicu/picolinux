@@ -307,6 +307,15 @@ static int led_main(int c, char **v)
 	r = pico(!strcmp(v[1], "on") || v[1][0] == '1' ? "led 1" : "led 0", NULL, 0);
 	return r < 0 ? fail("led", r) : 0;
 }
+/* crash [stack|jump|write]: checks that a broken program cannot take the system down */
+static int __attribute__((noinline)) deep(int n) { volatile char b[200]; b[n % 200] = n; return n > 100000 ? b[0] : deep(n + 1) + b[n % 200]; }
+static int crash_main(int c, char **v)
+{
+	if (c > 1 && v[1][0] == 's') return deep(1);
+	if (c > 1 && v[1][0] == 'j') ((void (*)(void))0x60000001)();
+	if (c > 1 && v[1][0] == 'w') R32(0x60000000) = 1;
+	return R32(0x60000000);
+}
 static int true_main(int c, char **v) { (void)c; (void)v; return 0; }
 static int false_main(int c, char **v) { (void)c; (void)v; return 1; }
 static int seq_main(int c, char **v)
@@ -357,5 +366,5 @@ const struct applet applets[] = {
 	{ "wifi", wifi_main, "[scan | join NAME | on | off | forget]" }, { "passwd", passwd_main, "set the SSH password, turns SSH on" },
 	{ "date", date_main, "Romanian time; TZ=0 date for UTC" }, { "df", df_main, "space in /data" },
 	{ "reboot", reboot_main, "[bootsel]" },
-	{ "true", true_main, NULL }, { "false", false_main, NULL }, { "test", test_main, NULL }, { "[", test_main, NULL },
+	{ "crash", crash_main, NULL }, { "true", true_main, NULL }, { "false", false_main, NULL }, { "test", test_main, NULL }, { "[", test_main, NULL },
 	{ NULL, NULL, NULL } };

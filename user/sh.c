@@ -13,7 +13,7 @@ char scratch[2 * LINE + 4 * 96];
 static char envbuf[384], *env[NENV + 1];
 static int cmode, status, intr, interactive, tty, nhist, exiting, lastbg;
 static const char *p;			/* parse position */
-static int more;			/* input ended inside a construct */
+static int more, dry;			/* input ended inside a construct; only checking */
 static char **pos; static int npos;	/* $0.. $9 */
 
 static int source(const char *f);
@@ -159,14 +159,21 @@ static void await(int pid)
 	while ((r = sys(NR_wait4, pid, &st, 0, 0)) == -4) ;
 	if (r < 0) return;
 	if (st & 127) { status = 128 + (st & 127);
-		if ((st & 127) == 2) intr = 1, ps("\n"); else if ((st & 127) == 9) ps("killed (out of memory?)\n"); else pf("killed by signal %u\n", st & 127); }
+		if ((st & 127) == 2) intr = 1, ps("\n"); else if ((st & 127) == 9) ps("killed (out of memory?)\n"); else if ((st & 127) == 11 || (st & 127) == 7 || (st & 127) == 4) ps("crashed (see dmesg)\n"); else pf("killed by signal %u\n", st & 127); }
 	else status = st >> 8 & 255;
 }
-/* Parses one simple command; run==0 only advances. */
+static int syntax(void);
+static int compound(int run);
+static int iscompound(void) { return peek("if") || peek("while") || peek("for"); }
+static char *cut, cutc;			/* source text cut short while a sub-shell reads it */
+/* Parses one command. A loop or an if with a redirection or a pipe becomes `sh -c 'text'`. */
 static int simple(struct cmd *c)
 {
-	char *w;
+	char *w, *t = NULL;
+	cut = NULL; blanks();
+	if (iscompound()) { w = ap; t = (char *)p; if (compound(0) < 0) return -2; ap = w; cut = (char *)p; cutc = *p; }
 	memset(c, 0, sizeof *c);
+	if (t) c->argv[0] = "sh", c->argv[1] = "-c", c->argv[2] = t, c->argc = 3;
 	for (;;) {
 		blanks();
 		if (*p == '<') { p++; if (!(c->in = word())) return -1; continue; }
@@ -174,25 +181,21 @@ static int simple(struct cmd *c)
 		if (!(w = word())) break;
 		if (c->argc < NARG) c->argv[c->argc++] = w;
 	}
-	return c->argc || c->in || c->out ? 0 : -1;
+	return (t && c->argc > 3) || !(c->argc || c->in || c->out) ? -1 : 0;
 }
-static int syntax(void) { if (!more) { fail("sh: syntax error", 22); status = 2; } intr = 1; return -1; }
+static int syntax(void) { if (!more && !dry) { fail("sh: syntax error", 22); status = 2; } intr = 1; return -1; }
 static int list(int run, const char *const *stop);
 
 static int pipeline(int run)
 {
-	static struct cmd c; int in = 0, fd[2], pids[8], n = 0, i, bg, pid, cnt = 0; const char *q; char *mark = ap;
-	int quote = 0;
-	/* look ahead: is this pipeline in the background? */
-	for (q = p, bg = 0; *q && (quote || (*q != '\n' && *q != ';')); q++) {
-		if (quote) { if (*q == quote) quote = 0; }
-		else if (*q == '"' || *q == '\'') quote = *q;
-		else if (*q == '&') { bg = q[1] != '&'; break; }
-		else if (*q == '|' && q[1] == '|') break;
+	static struct cmd c; int in = 0, fd[2], pids[8], n = 0, i, bg = 0, pid, cnt = 0; const char *q = p; char *mark = ap;
+	if (run) {	/* walk to the end first: is it in the background? */
+		if (pipeline(0) < 0) return -1;
+		bg = *p == '&' && p[1] != '&'; p = q;
 	}
 	for (;;) {
 		int piped;
-		if (simple(&c)) { blanks(); if (!*p && cnt) more = 1; return syntax(); }
+		if ((i = simple(&c))) { if (i == -2) return -1; blanks(); if (!*p && cnt) more = 1; return syntax(); }
 		cnt++;
 		blanks();
 		piped = *p == '|' && p[1] != '|';
@@ -203,7 +206,9 @@ static int pipeline(int run)
 			else if (!piped && !in && !c.out && builtin(&c)) flush();
 			else {
 				if (piped && (i = sys(NR_pipe2, fd, 0)) < 0) { fail("pipe", i); break; }
-				pid = n < 8 ? spawn(&c, in, piped ? fd[1] : 1, piped ? fd[0] : -1, bg, cmode && !piped && !in && !bg && !*p) : -1;
+				if (cut) *cut = 0;
+				pid = n < 8 ? spawn(&c, in, piped ? fd[1] : 1, piped ? fd[0] : -1, bg, cmode && !piped && !in && !bg && !*p && !cut) : -1;
+				if (cut) *cut = cutc;
 				if (in) sys(NR_close, in);
 				if (piped) sys(NR_close, fd[1]), in = fd[0]; else in = 0;
 				if (pid > 0) pids[n++] = pid;
@@ -230,10 +235,9 @@ static int cond(int run, int want)	/* body of if, after "if"/"elif" */
 	if (run && !taken) status = 0;
 	return 0;
 }
-static int command(int run)
+static int compound(int run)
 {
 	const char *top, *end; char *mark = ap;
-	blanks();
 	if (eat("if")) return cond(run, 0) < 0 ? -1 : 0;
 	if (eat("while")) {
 		for (top = p; ; p = top) {
@@ -261,7 +265,21 @@ static int command(int run)
 			list(1, s_done);
 		}
 		p = end; ap = mark;
-		return 0;
+	}
+	return 0;
+}
+static int command(int run)
+{
+	const char *top; char *mark = ap;
+	blanks(); top = p;
+	if (iscompound()) {
+		if (compound(0) < 0) return -1;
+		ap = mark; blanks();
+		if (!*p || !strchr("<>|&", *p) || (*p != '<' && *p != '>' && p[1] == *p)) {
+			if (!run) return 0;
+			p = top; return compound(1);
+		}
+		p = top;
 	}
 	return pipeline(run);
 }
@@ -289,7 +307,7 @@ static int list(int run, const char *const *stop)
 	}
 }
 static int complete(const char *src)	/* 1 when no more input is needed */
-{ more = intr = 0; ap = arena; p = src; list(0, NULL); int m = more; more = intr = 0; return !m; }
+{ more = intr = 0; ap = arena; p = src; dry = 1; list(0, NULL); dry = 0; int m = more; more = intr = 0; return !m; }
 static void run(const char *src) { more = intr = 0; ap = arena; p = src; list(1, NULL); if (more) more = 0, syntax(); intr = 0; flush(); }
 
 /* ---- line editor ---- */

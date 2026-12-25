@@ -1,6 +1,7 @@
 # collapses a PC trace into function names
 import subprocess,sys,bisect
-elf='/home/claude/src/linux/vmlinux'
+import os
+elf=os.environ.get('LINUX', os.path.dirname(os.path.abspath(__file__)) + '/../../src/linux') + '/vmlinux'
 s=sorted((int(l.split()[0],16),l.split()[2]) for l in subprocess.check_output(['arm-none-eabi-nm','-n',elf],text=True).splitlines() if len(l.split())==3 and l.split()[1] in 'tTwW')
 k=[a for a,_ in s]; last=None; out=[]
 for l in open(sys.argv[1]):

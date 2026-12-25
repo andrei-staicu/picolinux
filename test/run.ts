@@ -1,7 +1,7 @@
 // Boots the real UF2 in rp2350js: bootrom, both Cortex-M33 cores, USB CDC host.
-import { RP2350 } from '/home/claude/src/rp2350js/src';
-import { USBCDC } from '/home/claude/src/rp2350js/src/usb/cdc';
-import { ConsoleLogger, LogLevel } from '/home/claude/src/rp2350js/src/utils/logging';
+import { RP2350 } from '@EMU@/index';
+import { USBCDC } from '@EMU@/usb/cdc';
+import { ConsoleLogger, LogLevel } from '@EMU@/utils/logging';
 import fs from 'fs';
 const [uf2, script, maxs, delay] = [process.argv[2], process.argv[3], +(process.argv[4] || 60), +(process.argv[5] || 0)];
 const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP } as any);

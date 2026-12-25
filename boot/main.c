@@ -72,6 +72,8 @@ static void command(uint32_t cmd)
 
 	if (cmd == CMD_REBOOT) {
 		sleep_ms(100);
+		if (watchdog_hw->scratch[0] != WD_PANIC && watchdog_hw->scratch[0] != WD_FAULT)
+			watchdog_hw->scratch[0] = WD_CLEAN;
 		watchdog_reboot(0, 0, 10);
 		while (true) tight_loop_contents();
 	}
@@ -148,6 +150,23 @@ static void input(void)
 	net_bell();
 }
 
+/* Restarts the board when either core stops: armed by Linux's first answer. */
+static void guard(void)
+{
+	static uint32_t last;
+	uint32_t now = time_us_32();
+
+	if ((mbx->ping > 1 && now - last < 1000000) || mbx->pong != mbx->ping)
+		return;
+	last = now;
+	if (mbx->ping == 1)
+		watchdog_enable(8000, true);
+	else
+		watchdog_update();
+	mbx->ping++;
+	net_bell();
+}
+
 static void core1_main(void)
 {
 	/* Timer interrupts must live here: core 0 belongs to Linux. */
@@ -157,6 +176,7 @@ static void core1_main(void)
 		output();
 		input();
 		net_poll();
+		guard();
 		if (mbx->cmd != CMD_NONE)
 			command(mbx->cmd);
 		if (usb->out_w == usb->out_r)
