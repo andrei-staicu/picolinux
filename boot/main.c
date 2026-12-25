@@ -124,6 +124,9 @@ static void output(void)
 			backlog[bl_w++ % BACKLOG] = usb->out[(r + i) % usb->osz];
 	__dmb();
 	usb->out_r = r + n;
+	__dmb();
+	if (usb->stall)
+		net_bell();
 }
 
 static void input(void)

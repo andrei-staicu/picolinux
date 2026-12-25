@@ -21,7 +21,7 @@ function plug() { const c = new USBCDC(mcu.usbCtrl); (c as any).onDeviceConnecte
 const simt = () => (mcu.clock.nanos / 1e9).toFixed(3);
 const t0 = Date.now(); const q: number[] = [];
 let lastw = 0, last = 0, idleAt = 0;
-const trc = new Uint32Array(65536); let ti = 0;
+const trc = new Uint32Array(1 << 23); let ti = 0;
 const km = process.env.KM ? new Map(process.env.KM.split(',').map((x) => { const [a, n] = x.split(':'); return [parseInt(a, 16), n] as [number, string]; })) : null;
 const kml: string[] = [];
 let ub = +(process.env.UBRK || 0);
@@ -34,7 +34,7 @@ function step1() { if (E_STK) { const q = (mcu.core[1].registers ?? mcu.core[1].
   try { mcu.step(); } catch (e: any) {
   process.stderr.write('\nEMU: ' + e.message + '\n'); const r = mcu.core[0].registers ?? mcu.core[0].regs;
   try { process.stderr.write([...r.r].map((x: number, i: number) => `r${i}=${(x >>> 0).toString(16)}`).join(' ') + '\n'); } catch {}
-  if (process.env.TRACE) { const a = []; for (let k = Math.max(0, ti - 65535); k < ti; k++) a.push(trc[k & 65535].toString(16)); fs.writeFileSync(process.env.TRACE, a.join('\n')); }
+  if (process.env.TRACE) { const a = []; for (let k = Math.max(0, ti - 8388607); k < ti; k++) a.push(trc[k & 8388607].toString(16)); fs.writeFileSync(process.env.TRACE, a.join('\n')); }
   done('emulator error'); } }
 // Network: frames cross between the simulated NIC in RAM and a TAP helper process.
 const net = process.env.NET ? (() => {
@@ -48,7 +48,7 @@ const net = process.env.NET ? (() => {
 })() : null;
 function batch() {
   for (let k = 0; k < 40; k++) {
-    if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 65535]) trc[ti++ & 65535] = p; step1(); } }
+    if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 8388607]) trc[ti++ & 8388607] = p; step1(); } }
     else if (FAST) for (let i = 0; i < 20000; i++) mcu.step();
     else for (let i = 0; i < 20000; i++) step1();
     if (net) net();
@@ -66,6 +66,7 @@ function batch() {
   setImmediate(batch);
 }
 function done(why: string) {
+  if (E_TRACE) { const a = []; for (let k = Math.max(0, ti - 8388607); k < ti; k++) a.push(trc[k & 8388607].toString(16)); fs.writeFileSync(process.env.TRACE!, a.join('\n')); }
   const c = mcu.cores ?? [mcu.core0, mcu.core1];
   process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - t0) / 1000).toFixed(0)} s]\n`);
   if (process.env.KMSG) { const d = Buffer.from(mcu.sram); process.stderr.write('\n--- ring ---\n' + d.subarray(0x8001c, 0x8001c + Math.min(2048, d.readUInt32LE(0x80004))).toString('latin1') + '\n'); }

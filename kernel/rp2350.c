@@ -21,7 +21,11 @@
 #include <linux/mtd/mtd.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
-#include "../tty/hvc/hvc_console.h"
+#include <linux/console.h>
+#include <linux/timer.h>
+#include <linux/tty.h>
+#include <linux/tty_driver.h>
+#include <linux/tty_flip.h>
 #include "shm.h"
 
 /* ---- TIMER1: 64-bit, 1 MHz ---- */
@@ -95,22 +99,21 @@ static int __init rp2350_timer_init(struct device_node *np)
 }
 TIMER_OF_DECLARE(rp2350, "raspberrypi,rp2350-timer", rp2350_timer_init);
 
-/* ---- consoles over the mailbox: hvc0 is USB, hvc1.. are SSH sessions ---- */
+/* ---- terminals over the mailbox: hvc0 is USB, hvc1.. are SSH sessions ---- */
 #define SHM		((struct shm *)SHM_ADDR)
 #define SIO_BASE	0xd0000000
 #define DOORBELL_IN_CLR	(SIO_BASE + 0x18c)
 
-static struct hvc_struct *cons[NPORT];
+static struct tty_driver *term_drv;
+static struct tty_port term_port[NPORT];
 
-static ssize_t shm_put(u32 vt, const u8 *b, size_t n)
+static unsigned int ring_put(struct port *p, const u8 *b, unsigned int n)
 {
-	struct port *p = &SHM->port[vt];
-	u32 w = p->out_w;
-	size_t i;
+	u32 w = p->out_w, i;
 
 	if (!p->open)
 		return n;	/* nobody there any more */
-	n = min_t(size_t, n, p->osz - (w - p->out_r));
+	n = min(n, p->osz - (w - p->out_r));
 	for (i = 0; i < n; i++)
 		p->out[(w + i) & (p->osz - 1)] = b[i];
 	mb();
@@ -118,33 +121,133 @@ static ssize_t shm_put(u32 vt, const u8 *b, size_t n)
 	return n;
 }
 
-static ssize_t shm_get(u32 vt, u8 *b, size_t n)
+static int term_install(struct tty_driver *d, struct tty_struct *tty)
 {
-	struct port *p = &SHM->port[vt];
-	u32 r = p->in_r;
-	size_t i;
+	return tty_port_install(&term_port[tty->index], d, tty);
+}
 
-	n = min_t(size_t, n, p->in_w - r);
+static int term_open(struct tty_struct *tty, struct file *f)
+{
+	return tty_port_open(&term_port[tty->index], tty, f);
+}
+
+static void term_close(struct tty_struct *tty, struct file *f)
+{
+	tty_port_close(&term_port[tty->index], tty, f);
+}
+
+static void term_hangup(struct tty_struct *tty)
+{
+	tty_port_hangup(&term_port[tty->index]);
+}
+
+static unsigned int term_room(struct tty_struct *tty)
+{
+	struct port *p = &SHM->port[tty->index];
+
+	return p->open ? p->osz - (p->out_w - p->out_r) : 1024;
+}
+
+static ssize_t term_write(struct tty_struct *tty, const u8 *b, size_t n)
+{
+	struct port *p = &SHM->port[tty->index];
+	size_t done = ring_put(p, b, n);
+
+	if (done < n) {
+		p->stall = 1;
+		mb();
+		done += ring_put(p, b + done, n - done);
+	}
+	return done;
+}
+
+static unsigned int term_pending(struct tty_struct *tty)
+{
+	struct port *p = &SHM->port[tty->index];
+	unsigned int n;
+
+	p->stall = 1;	/* tell us when it drains */
 	mb();
-	for (i = 0; i < n; i++)
-		b[i] = p->in[(r + i) & (p->isz - 1)];
-	mb();
-	p->in_r = r + n;
+	n = p->open ? p->out_w - p->out_r : 0;
+	if (!n)
+		p->stall = 0;
 	return n;
 }
 
-/* Core 1 rings the inter-core doorbell for new input and for init. */
+static void term_pull(int i);
+
+static void term_pull_safe(int i)
+{
+	unsigned long flags;
+
+	local_irq_save(flags);
+	term_pull(i);
+	local_irq_restore(flags);
+}
+
+static void term_unthrottle(struct tty_struct *tty)
+{
+	term_pull_safe(tty->index);
+}
+
+static const struct tty_operations term_ops = {
+	.install = term_install, .open = term_open, .close = term_close, .hangup = term_hangup,
+	.write = term_write, .write_room = term_room,
+	.chars_in_buffer = term_pending, .unthrottle = term_unthrottle,
+};
+static const struct tty_port_operations term_port_ops;
+
+static void term_retry(struct timer_list *t)
+{
+	int i;
+
+	for (i = 0; i < NPORT; i++)
+		term_pull_safe(i);
+}
+static DEFINE_TIMER(term_timer, term_retry);
+
+/* Interrupts off. Moves typed characters to the line discipline while it has room. */
+static void term_pull(int i)
+{
+	struct port *p = &SHM->port[i];
+	struct tty_struct *tty = term_port[i].tty;
+	u32 n = p->in_w - p->in_r, k, got = 0;
+
+	if (!n || !tty || tty_throttled(tty))
+		return;
+	mb();
+	while (n) {
+		k = min(n, p->isz - (p->in_r & (p->isz - 1)));
+		k = tty_insert_flip_string(&term_port[i], p->in + (p->in_r & (p->isz - 1)), k);
+		if (!k) {
+			mod_timer(&term_timer, jiffies + 1);
+			break;
+		}
+		mb();
+		p->in_r += k;
+		n -= k;
+		got += k;
+	}
+	if (got)
+		tty_flip_buffer_push(&term_port[i]);
+}
+
+/* Core 1 rings the inter-core doorbell for new input, drained output and init. */
 static irqreturn_t shm_irq(int irq, void *dev)
 {
-	int i, more = 0;
+	int i;
 
 	writel_relaxed(0xff, (void __iomem *)DOORBELL_IN_CLR);
 	mb();
-	for (i = 0; i < NPORT; i++)
-		if (cons[i])
-			more |= hvc_poll(cons[i]);
-	if (more)
-		hvc_kick();
+	for (i = 0; i < NPORT; i++) {
+		struct port *p = &SHM->port[i];
+
+		term_pull(i);
+		if (p->stall && (!p->open || p->out_w - p->out_r < p->osz)) {
+			p->stall = 0;
+			tty_port_tty_wakeup(&term_port[i]);
+		}
+	}
 	if (SHM->wake) {
 		SHM->wake = 0;
 		kill_cad_pid(SIGUSR1, 1);
@@ -152,30 +255,66 @@ static irqreturn_t shm_irq(int irq, void *dev)
 	return IRQ_HANDLED;
 }
 
-static int shm_irq_add(struct hvc_struct *hp, int irq)
+static void log_write(struct console *c, const char *b, unsigned int n)
 {
-	hp->irq_requested = irq != 0;	/* no need to poll */
-	return 0;
+	struct port *p = &SHM->port[0];
+	int spin = 20000;
+
+	while (n) {
+		const char *nl = memchr(b, '\n', n);
+		unsigned int k = nl ? nl - b : n, d = 0;
+
+		while (d < k && spin--)
+			d += ring_put(p, b + d, k - d);
+		while (nl && spin-- && p->osz - (p->out_w - p->out_r) < 2)
+			;
+		if (nl)
+			ring_put(p, "\r\n", 2);
+		k += nl != NULL;
+		b += k;
+		n -= k;
+	}
 }
 
-static void shm_irq_del(struct hvc_struct *hp, int irq)
+static struct tty_driver *log_device(struct console *c, int *index)
 {
-	hp->irq_requested = 0;
+	*index = 0;
+	return term_drv;
 }
 
-static const struct hv_ops shm_ops = {
-	.get_chars = shm_get,
-	.put_chars = shm_put,
-	.notifier_add = shm_irq_add,
-	.notifier_del = shm_irq_del,
-	.notifier_hangup = shm_irq_del,
+static struct console log_con = {
+	.name = "hvc", .index = 0, .flags = CON_PRINTBUFFER,
+	.write = log_write, .device = log_device,
 };
 
-static int __init shm_console_init(void)
+static int __init log_init(void)
 {
-	return SHM->magic == SHM_MAGIC ? hvc_instantiate(0, 0, &shm_ops) : -ENODEV;
+	if (SHM->magic == SHM_MAGIC)
+		register_console(&log_con);
+	return 0;
 }
-console_initcall(shm_console_init);
+console_initcall(log_init);
+
+static int __init term_init(int irq)
+{
+	int i;
+
+	term_drv = tty_alloc_driver(NPORT, TTY_DRIVER_REAL_RAW | TTY_DRIVER_RESET_TERMIOS |
+				    TTY_DRIVER_DYNAMIC_DEV | TTY_DRIVER_DYNAMIC_ALLOC);
+	if (IS_ERR(term_drv))
+		return PTR_ERR(term_drv);
+	term_drv->driver_name = term_drv->name = "hvc";
+	term_drv->major = 229;
+	term_drv->type = TTY_DRIVER_TYPE_SYSTEM;
+	term_drv->init_termios = tty_std_termios;
+	tty_set_operations(term_drv, &term_ops);
+	for (i = 0; i < NPORT; i++) {
+		tty_port_init(&term_port[i]);
+		tty_buffer_set_limit(&term_port[i], 1024);
+		term_port[i].ops = &term_port_ops;
+	}
+	return tty_register_driver(term_drv) ?: request_irq(irq, shm_irq, 0, "core1", NULL);
+}
 
 static DEFINE_MUTEX(cmd_lock);
 
@@ -255,7 +394,7 @@ static struct mtd_info data_mtd = {
 	.type = MTD_NORFLASH,
 	.flags = MTD_CAP_NORFLASH,
 	.size = DATA_SIZE,
-	.erasesize = 0x8000,
+	.erasesize = 0x10000,
 	.writesize = 1,
 	.writebufsize = 1,
 	.owner = THIS_MODULE,
@@ -331,7 +470,7 @@ static int rp2350_restart(struct sys_off_data *d)
 static int __init rp2350_init(void)
 {
 	struct device_node *np;
-	int irq, i;
+	int irq;
 
 	np = of_find_compatible_node(NULL, NULL, "picolinux,mailbox");
 	irq = np ? irq_of_parse_and_map(np, 0) : 0;
@@ -340,11 +479,6 @@ static int __init rp2350_init(void)
 	misc_register(&ctl_dev);
 	blank = is_blank(DATA_OFF, DATA_SIZE);
 	mtd_device_register(&data_mtd, NULL, 0);
-	for (i = 0; i < NPORT; i++) {
-		cons[i] = hvc_alloc(i, irq, &shm_ops, 128);
-		if (IS_ERR(cons[i]))
-			cons[i] = NULL;
-	}
-	return request_irq(irq, shm_irq, 0, "core1", NULL);
+	return term_init(irq);
 }
 device_initcall(rp2350_init);

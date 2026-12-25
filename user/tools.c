@@ -339,7 +339,7 @@ static int help_main(int c, char **v)
 }
 int img_main(int, char **), rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **);
 const struct applet applets[] = {
-	{ "sh", sh_main, "shell; sh FILE runs a script" }, { "init", init_main, NULL },
+	{ "sh", sh_main, "shell; sh FILE runs a script" }, 
 	{ "help", help_main, "this list" },
 	{ "ls", ls_main, "[-l] [PATH..]" }, { "cat", cat_main, "[FILE..]" }, { "echo", echo_main, "[-n] TEXT" },
 	{ "cp", cp_main, "FROM TO" }, { "mv", mv_main, "FROM TO" }, { "rm", rm_main, "FILE.." },

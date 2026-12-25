@@ -13,7 +13,7 @@
 #define CMD_ERASE	4u		/* a0 = flash offset (one 4 KiB sector) */
 #define CMD_PROG	5u		/* a0 = flash offset, a1 = RAM source, a2 = length, within a page */
 struct port {				/* ring sizes are powers of two; counters run free */
-	volatile unsigned int out_w, out_r, in_w, in_r, open;
+	volatile unsigned int out_w, out_r, in_w, in_r, open, stall;	/* stall: Linux waits for room */
 	unsigned int osz, isz;
 	unsigned char *out, *in;
 };

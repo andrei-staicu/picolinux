@@ -59,7 +59,8 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 	struct port *p = port_of(s); uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
 	__dmb();
 	for (uint32_t i = 0; i < n; i++) d[i] = p->out[(r + i) % p->osz];
-	__dmb(); p->out_r = r + n;
+	__dmb(); p->out_r = r + n; __dmb();
+	if (n && p->stall) net_bell();
 	return n;
 }
 void ch_start(struct ssh *s, const char *cmd, size_t n)
@@ -120,7 +121,7 @@ static void ssh_service(struct conn *c, int i)
 			c->pcb = NULL;
 			if (pcb) { tcp_arg(pcb, NULL); tcp_err(pcb, NULL); if (tcp_close(pcb) != ERR_OK) tcp_abort(pcb); }
 			crypto_wipe(&c->s, sizeof c->s);
-			p->open = 0;
+			p->open = 0; __dmb(); net_bell();
 			if (e->st == 1 || e->st == 2) { e->hup = 1; __dmb(); mbx->wake = 1; net_bell(); }
 		}
 	}
