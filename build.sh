@@ -17,5 +17,6 @@ user/build.sh
 sed "s/RAMSZ/$RAM/; s/ROOTADDR/10180000/; s/ROOTFS_REG/$ROOT 0x80000/" kernel/pico2w.dts | dtc -q -O dtb -o build/pico2w.dtb
 cmake -S boot -B build/boot -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DPICO_NO_PICOTOOL=1 -DCORE1_RAM=0x20077000 -DCORE1_LEN=0x9000 -DNETSIM=${NETSIM:-0} > build/cmake.log 2>&1
 ninja -C build/boot > build/ninja.log || { cat build/ninja.log; exit 1; }
+grep -A3 'warning:' build/ninja.log || true
 arm-none-eabi-objcopy -O binary build/boot/picoboot.elf build/boot.bin
 python3 tools/mkimage.py build/boot.bin build/pico2w.dtb build/xipImage build/root.romfs build/libc.bin build/picolinux
