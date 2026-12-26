@@ -20,6 +20,12 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 </details>
 
+<details><summary>A small display on two pins</summary>
+
+![display](docs/oled.png)
+
+</details>
+
 (Screenshots from the emulator, with simulated signals.)
 
 ## Install (macOS shown)
