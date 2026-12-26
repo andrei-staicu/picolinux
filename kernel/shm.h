@@ -38,6 +38,13 @@ struct sess {
 	volatile int pid, status;
 	char cmd[600];			/* empty: interactive shell */
 };
+#define NSVC 8			/* services: /etc/init.d/NAME, looked after by init */
+struct svc {
+	unsigned int since;		/* the second of its last start or end */
+	int pid;			/* 0 when it is not running */
+	unsigned char want, fails, code, sig;	/* 1: keep it running; how often it has failed in a row; how it ended */
+	char name[20];
+};
 struct shm {
 	unsigned int magic;
 	struct port port[NPORT];
@@ -50,5 +57,6 @@ struct shm {
 	char req[256];
 	char reply[768];
 	unsigned char out0[1024], in0[256];
+	struct svc svc[NSVC];		/* `service` writes here and sends init a SIGHUP */
 };
 #endif

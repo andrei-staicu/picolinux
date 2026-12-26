@@ -213,7 +213,7 @@ static const char shhelp[] = "\n\nScripts and lines work as in other shells:\n"
 	"    NAME() { A; }   break  continue  return  exit  shift  read  eval  exec  set -e -x  wait  type\n"
 	"    $X ${X:-default} ${#X} ${X%.txt} ${X#*/} $? $# $@ $! $$ $(A) $((1 + 2)) * ? [a-z] ~ '..' \"..\" #\n"
 	"Keys: Tab completes, the arrows go through the history, Ctrl-R searches it, Ctrl-A -E -U -K -W -L edit.\n"
-	"All variables are exported. There are no jobs (Ctrl-Z, fg), aliases or arrays.\n";
+	"All variables are exported. There are no arrays.\n";
 int man_main(int c, char **v)
 {
 	const struct applet *a; const char *h, *w; if (c < 2) { ps("What manual page do you want?\nFor example, try 'man ls'; 'help' lists the commands.\n"); return 1; }
@@ -224,12 +224,21 @@ int man_main(int c, char **v)
 }
 int dmesg_main(int c, char **v)
 {
-	u32 f = opts(&c, &v, "cC", NULL); long r = sys(NR_syslog, 10, 0, 0), i; char *b; int nl = 1;
+	u32 f = opts(&c, &v, "cCwf", NULL); long r = sys(NR_syslog, 10, 0, 0), i; char *b; int nl = 1;
 	if (f & 2) { sys(NR_syslog, 5, 0, 0); return 0; }
 	if (r <= 0) return fail("dmesg", r);
 	b = (char *)sys(NR_mmap2, 0, r, 3, 0x22, -1, 0); if (BADPTR(b)) return fail("dmesg", 12);
 	r = sys(NR_syslog, f & 1 ? 4 : 3, b, r);
 	for (i = 0; i < r; i++) { if (nl && b[i] == '<') while (i < r && b[i] != '>') i++; else pc(b[i]); nl = b[i] == '\n'; }
+	if (f & 12) {	/* what comes from now on: "LEVEL,NUMBER,MICROSECONDS,-;TEXT" */
+		int fd = sys(NR_open, "/dev/kmsg", 0, 0); if (fd < 0) return fail("/dev/kmsg", fd);
+		sys(NR_lseek, fd, 0, 2); flush();
+		while ((r = sys(NR_read, fd, scratch, 1024)) > 0 || r == -32) if (r > 0) {
+			const char *p = scratch, *e, *t = "0"; u32 n = 0; scratch[r] = 0; for (i = 0; i < 2 && (p = strchr(p, ',')); i++) p++;
+			if (p) for (t = p; *p >= '0' && *p <= '9'; p++) n++;
+			if (p && (p = strchr(p, ';')) && (e = strchr(p, '\n'))) { pc('['); for (i = 0; i < (long)n; i++) { if (i + 6 == (long)n) pc('.'); pc(t[i]); } ps("] "); while (++p <= e) pc(*p); flush(); }
+		}
+	}
 	return 0;
 }
 /* ---- time ---- */

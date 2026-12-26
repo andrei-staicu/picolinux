@@ -5,7 +5,7 @@
 	model = "Raspberry Pi Pico 2 W";
 	compatible = "raspberrypi,pico2-w", "raspberrypi,rp2350";
 	chosen {
-		bootargs = "console=hvc0 root=mtd:root rootfstype=romfs ro init=/bin/init panic=5 lpj=498688";
+		bootargs = "console=hvc0 root=mtd:root rootfstype=romfs ro init=/bin/init panic=5 printk.devkmsg=on lpj=498688";
 	};
 	/* Core 1 keeps the RAM above this (see boot/memmap.ld). */
 	memory@20000000 { device_type = "memory"; reg = <0x20000000 RAMSZ>; };
