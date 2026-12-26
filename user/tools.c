@@ -4,13 +4,30 @@
 #define buf scratch
 #define BUF 1024
 static u32 field(const char *k) { char *p = strstr(buf, k); if (!p) return 0; p += strlen(k); while (*p == ' ' || *p == ':' || *p == '\t') p++; return num(p, NULL); }
+/* scp FILE [USER@]HOST:[PATH] and back, by way of `ssh HOST cat`, which every computer with a shell understands */
+static const char *remote(const char *s) { const char *p; for (p = s; *p && *p != '/'; p++) if (*p == ':') return p; return NULL; }
+static int copy_(int c, char **v)
+{
+	const char *a[2] = { NULL, NULL }, *w[12], *from, *to, *r, *n, *p; char *const cmd = scratch, *const host = scratch + 700, *const file = scratch + 900; int i, k = 0, fd, up, st = 0, pid; struct stat64 s; u32 l;
+	opts(&c, &v, "P:i:qpr", a); if (c != 2 || !!remote(v[0]) == !!remote(v[1])) { ps("usage: scp [-P PORT] [-i KEY] FILE [USER@]HOST:[PATH]\n       scp [-P PORT] [-i KEY] [USER@]HOST:PATH FILE\n"); return 1; }
+	from = v[0]; to = v[1]; up = remote(to) != NULL; r = up ? to : from; p = remote(r); l = p - r; if (l > 90 || strlen(p) > 200 || strchr(p, '\'')) return fail(r, 36);
+	memcpy(host, r, l); host[l] = 0; p++; for (n = r = up ? from : p; *r; r++) if (*r == '/' && r[1]) n = r + 1;
+	if (up && ((fd = sys(NR_open, from, 0, 0)) < 0 || sys(197, fd, &s) < 0 || ISDIR(s.mode))) return fail(from, fd < 0 ? fd : 21);
+	if (!up) { l = strlen(to); if (l + strlen(n) > 200) return fail(to, 36); memcpy(file, to, l + 1); if (sys(NR_stat64, to, &s) >= 0 && ISDIR(s.mode)) file[l] = '/', memcpy(file + l + 1, n, strlen(n) + 1); if ((fd = sys(NR_open, file, 01101, 0644)) < 0) return fail(file, fd); }
+	#define ADD(x) do { const char *q = x; while (*q) *(char *)r++ = *q++; } while (0)
+	r = cmd; if (up) { ADD("f='"); ADD(*p ? p : "."); ADD("'; [ -d \"$f\" ] && f=\"$f/"); if (strlen(n) > 100 || strchr(n, '"') || strchr(n, '$') || strchr(n, '`')) return fail(n, 22); ADD(n); ADD("\"; cat > \"$f\""); } else { ADD("cat '"); ADD(p); ADD("'"); } *(char *)r = 0;
+	w[k++] = "ssh"; w[k++] = "-T"; if (a[0]) w[k++] = "-p", w[k++] = a[0]; if (a[1]) w[k++] = "-i", w[k++] = a[1]; w[k++] = host; w[k++] = cmd; w[k] = NULL; (void)i;
+	if (!(pid = vfork())) { sys(NR_dup2, fd, up ? 0 : 1); sys(NR_execve, "/bin/ssh", w, environ); sys(NR_exit, 127); }
+	while (sys(NR_wait4, pid, &st, 0, 0) == -4) ;
+	if (st && !up) sys(NR_unlink, file); return st ? 1 : 0;
+}
 /* The far end of `scp -O`: one line per file, and a zero byte as the answer to everything. */
 static int ack(void) { u8 c = 1; return sys(NR_read, 0, &c, 1) == 1 && !c ? 0 : -1; }
 int scp_main(int c, char **v)
 {
 	char *const l = scratch, *const path = scratch + 256, *p, *q; int i = 1, k, sink = 0, fd, ret = 0; long r; u32 n, left; struct stat64 st;
 	for (; i < c && v[i][0] == '-'; i++) if (strchr(v[i], 't')) sink = 1; else if (strchr(v[i], 'f')) sink = 2;
-	if (!sink || i >= c) { ps("run it on the other computer:  scp -O FILE root@pico.local:\n                               scp -O root@pico.local:FILE .\n"); return 1; }
+	if (!sink || i >= c) return copy_(c, v);
 	if (sink == 2) {
 		if (ack()) return 1;
 		for (; i < c; i++) {
@@ -225,7 +242,7 @@ A("crontab", crontab_main, "[-e | -l | -r | FILE]|commands at fixed times; -e ed
 A("logger", logger_main, "[-t NAME] [TEXT]|writes to the log that dmesg shows") A("logread", dmesg_main, "[-f]|the log; -f goes on showing what comes")
 GROUP("Network")
 A("wifi", wifi_main, "[scan | join NAME [PASSWORD] | on | off | forget | country XX]|Wi-Fi") A("ip", ip_main, "[addr | route | link]|addresses") A("ifconfig", ifconfig_main, "|addresses") A("ping", ping_main, "[-c N] [-i SECONDS] HOST|is a computer there?") A("nslookup", nslookup_main, "NAME|address of a name") A("host", nslookup_main, "\\001NAME|address of a name")
-A("wget", wget_main, "[-qk] [-O FILE] URL|downloads a file; -k does not check who the server is") A("curl", wget_main, "[-sSfLiIk] [-o FILE | -O] [-X METHOD] [-d DATA] [-H HEADER] URL|talks to web servers; -k does not check who the server is") A("nc", nc_main, "HOST PORT|plain TCP connection") A("telnet", nc_main, "\\001HOST [PORT]|plain TCP connection") A("scp", scp_main, "|copies files; run it on the other computer")
+A("wget", wget_main, "[-qk] [-O FILE] URL|downloads a file; -k does not check who the server is") A("curl", wget_main, "[-sSfLiIk] [-o FILE | -O] [-X METHOD] [-d DATA] [-H HEADER] URL|talks to web servers; -k does not check who the server is") A("mqtt", mqtt_main, "pub -t TOPIC -m TEXT [-r] | sub -t TOPIC [-v] [-C N], with [-h HOST] [-p PORT] [-u USER] [-P PASSWORD] [-S]|messages of sensors and smart homes; pub -l sends every line of the input; -S is TLS") A("mosquitto_pub", mqtt_main, "\\001-h HOST -t TOPIC -m TEXT|the same as mqtt pub") A("mosquitto_sub", mqtt_main, "\\001-h HOST -t TOPIC [-v]|the same as mqtt sub") A("nc", nc_main, "HOST PORT|plain TCP connection") A("telnet", nc_main, "\\001HOST [PORT]|plain TCP connection") A("scp", scp_main, "[-P PORT] [-i KEY] FROM TO|copies a file to or from another computer, HOST:PATH") A("ssh", ssh_main, "[-p PORT] [-i KEY] [-tTy] [USER@]HOST [COMMAND..]|logs in on another computer; ~. ends it, -y trusts a new one") A("ssh-keygen", keygen_main, "[-f FILE] [-C TEXT] [-y]|makes a key for logging in elsewhere without a password")
 A("sftp-server", sftp_main, "\\001|the other end of sftp and scp; ssh starts it") A("passwd", passwd_main, "[off]|sets the SSH password, which turns SSH on") A("sshkey", sshkey_main, "[add [KEY] | del N]|keys that may log in") A("web", web_main, "on | off|a page with status, photo filters and an oscilloscope")
 GROUP("Board")
 A("gpio", gpio_main, "[PIN [0 | 1 | in | up | down]]|reads and drives pins") A("adc", adc_main, "0 | 1 | 2|measures the voltage on GP26, 27 or 28") A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off|pulses: brightness, sound, servos")

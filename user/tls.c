@@ -457,3 +457,4 @@ long tls_hear(char *d, u32 n)
 	if (n > T->left) n = T->left;
 	memcpy(d, T->data, n); T->data += n; T->left -= n; return n;
 }
+#include "sshc.c"

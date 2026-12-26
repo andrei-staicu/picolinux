@@ -97,7 +97,7 @@ int sshkey_main(int c, char **v)
 	return 0;
 }
 /* A TCP connection as a file descriptor, or a negative error. */
-static int dial(const char *host, const char *port, char *line)
+int dial(const char *host, const char *port, char *line)
 {
 	char q[96], r[16]; struct termios t; int i, fd; long e; u32 n = strlen(host), m = strlen(port); char tty[] = "/dev/hvc0";
 	if (n + m > 70) return -36;
@@ -266,3 +266,4 @@ int ip_main(int c, char **v)
 	if (up && k[0] == 'a') pf("    inet %s/%u scope global dynamic wlan0\n", w[1], prefix(w[2]));
 	return 0;
 }
+#include "mqtt.c"
