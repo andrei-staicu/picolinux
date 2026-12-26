@@ -1,3 +1,53 @@
+diff --git a/arch/arm/include/asm/fpstate.h b/arch/arm/include/asm/fpstate.h
+index e29d9c7a5..6a77d9323 100644
+--- a/arch/arm/include/asm/fpstate.h
++++ b/arch/arm/include/asm/fpstate.h
+@@ -21,7 +21,9 @@
+  */
+ 
+ struct vfp_hard_struct {
+-#ifdef CONFIG_VFPv3
++#if defined(CONFIG_PICOLINUX_RP2350)
++	__u64 fpregs[1];	/* programs do without the FPU: keep no room for it */
++#elif defined(CONFIG_VFPv3)
+ 	__u64 fpregs[32];
+ #else
+ 	__u64 fpregs[16];
+@@ -46,13 +48,17 @@ union vfp_state {
+ 	struct vfp_hard_struct	hard;
+ };
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++#define FP_HARD_SIZE 2
++#else
+ #define FP_HARD_SIZE 35
++#endif
+ 
+ struct fp_hard_struct {
+ 	unsigned int save[FP_HARD_SIZE];		/* as yet undefined */
+ };
+ 
+-#define FP_SOFT_SIZE 35
++#define FP_SOFT_SIZE FP_HARD_SIZE
+ 
+ struct fp_soft_struct {
+ 	unsigned int save[FP_SOFT_SIZE];		/* undefined information */
+diff --git a/arch/arm/include/asm/irq.h b/arch/arm/include/asm/irq.h
+index 26c1d2ced..54f70f9ed 100644
+--- a/arch/arm/include/asm/irq.h
++++ b/arch/arm/include/asm/irq.h
+@@ -2,7 +2,11 @@
+ #ifndef __ASM_ARM_IRQ_H
+ #define __ASM_ARM_IRQ_H
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++#define NR_IRQS_LEGACY	1	/* number 0, which means none */
++#else
+ #define NR_IRQS_LEGACY	16
++#endif
+ 
+ #ifndef CONFIG_SPARSE_IRQ
+ #include <mach/irqs.h>
 diff --git a/arch/arm/include/asm/thread_info.h b/arch/arm/include/asm/thread_info.h
 index 943ffcf06..a8b8c8c3b 100644
 --- a/arch/arm/include/asm/thread_info.h
@@ -51,7 +101,7 @@ index 52bacf07b..79d3f5533 100644
  	.align	2
  __irq_entry:
 diff --git a/arch/arm/mm/Kconfig b/arch/arm/mm/Kconfig
-index 273e9ad69..03c870e49 100644
+index 273e9ad69..1913e99d5 100644
 --- a/arch/arm/mm/Kconfig
 +++ b/arch/arm/mm/Kconfig
 @@ -641,6 +641,7 @@ config CPU_V7M_NUM_IRQ
@@ -62,6 +112,14 @@ index 273e9ad69..03c870e49 100644
  	default 240
  	help
  	  This option indicates the number of interrupts connected to the NVIC.
+@@ -1087,6 +1088,7 @@ config ARM_L1_CACHE_SHIFT
+ 	int
+ 	default 7 if ARM_L1_CACHE_SHIFT_7
+ 	default 6 if ARM_L1_CACHE_SHIFT_6
++	default 3 if PICOLINUX_RP2350	# no data cache: no reason to spread things out
+ 	default 5
+ 
+ config ARM_DMA_MEM_BUFFERABLE
 diff --git a/arch/arm/mm/fault.c b/arch/arm/mm/fault.c
 index 288c9729f..44cbf7660 100644
 --- a/arch/arm/mm/fault.c
@@ -138,6 +196,22 @@ index f2be95197..f72abacc1 100644
  	{ do_bad,		SIGBUS,  0,		"unknown 0"			   },
  	{ do_bad,		SIGBUS,  0,		"unknown 1"			   },
  	{ do_bad,		SIGBUS,  0,		"debug event"			   },
+diff --git a/arch/arm/mm/nommu.c b/arch/arm/mm/nommu.c
+index c415f3859..e1c7290f3 100644
+--- a/arch/arm/mm/nommu.c
++++ b/arch/arm/mm/nommu.c
+@@ -162,6 +162,11 @@ void __init paging_init(const struct machine_desc *mdesc)
+ 	mpu_setup();
+ 
+ 	/* allocate the zero page. */
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350)) {
++		bootmem_init();	/* nothing in this kernel reads the page of zeros */
++		return;
++	}
++
+ 	zero_page = (void *)memblock_alloc(PAGE_SIZE, PAGE_SIZE);
+ 	if (!zero_page)
+ 		panic("%s: Failed to allocate %lu bytes align=0x%lx\n",
 diff --git a/arch/arm/mm/proc-v7m.S b/arch/arm/mm/proc-v7m.S
 index d46756035..2e8416610 100644
 --- a/arch/arm/mm/proc-v7m.S
@@ -169,6 +243,82 @@ index 3edb8be96..86fa5a001 100644
  	if (IS_ERR_OR_NULL(class))
  		goto error;
  
+diff --git a/drivers/base/map.c b/drivers/base/map.c
+index 83aeb09ca..75c814dce 100644
+--- a/drivers/base/map.c
++++ b/drivers/base/map.c
+@@ -16,6 +16,7 @@
+ #include <linux/kobject.h>
+ #include <linux/kobj_map.h>
+ 
++#define MAPS (IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 8 : 255)	/* PicoLinux has a handful of drivers */
+ struct kobj_map {
+ 	struct probe {
+ 		struct probe *next;
+@@ -25,7 +26,7 @@ struct kobj_map {
+ 		kobj_probe_t *get;
+ 		int (*lock)(dev_t, void *);
+ 		void *data;
+-	} *probes[255];
++	} *probes[MAPS];
+ 	struct mutex *lock;
+ };
+ 
+@@ -38,8 +39,8 @@ int kobj_map(struct kobj_map *domain, dev_t dev, unsigned long range,
+ 	unsigned int i;
+ 	struct probe *p;
+ 
+-	if (n > 255)
+-		n = 255;
++	if (n > MAPS)
++		n = MAPS;
+ 
+ 	p = kmalloc_array(n, sizeof(struct probe), GFP_KERNEL);
+ 	if (p == NULL)
+@@ -55,7 +56,7 @@ int kobj_map(struct kobj_map *domain, dev_t dev, unsigned long range,
+ 	}
+ 	mutex_lock(domain->lock);
+ 	for (i = 0, p -= n; i < n; i++, p++, index++) {
+-		struct probe **s = &domain->probes[index % 255];
++		struct probe **s = &domain->probes[index % MAPS];
+ 		while (*s && (*s)->range < range)
+ 			s = &(*s)->next;
+ 		p->next = *s;
+@@ -72,13 +73,13 @@ void kobj_unmap(struct kobj_map *domain, dev_t dev, unsigned long range)
+ 	unsigned int i;
+ 	struct probe *found = NULL;
+ 
+-	if (n > 255)
+-		n = 255;
++	if (n > MAPS)
++		n = MAPS;
+ 
+ 	mutex_lock(domain->lock);
+ 	for (i = 0; i < n; i++, index++) {
+ 		struct probe **s;
+-		for (s = &domain->probes[index % 255]; *s; s = &(*s)->next) {
++		for (s = &domain->probes[index % MAPS]; *s; s = &(*s)->next) {
+ 			struct probe *p = *s;
+ 			if (p->dev == dev && p->range == range) {
+ 				*s = p->next;
+@@ -100,7 +101,7 @@ struct kobject *kobj_lookup(struct kobj_map *domain, dev_t dev, int *index)
+ 
+ retry:
+ 	mutex_lock(domain->lock);
+-	for (p = domain->probes[MAJOR(dev) % 255]; p; p = p->next) {
++	for (p = domain->probes[MAJOR(dev) % MAPS]; p; p = p->next) {
+ 		struct kobject *(*probe)(dev_t, int *, void *);
+ 		struct module *owner;
+ 		void *data;
+@@ -147,7 +148,7 @@ struct kobj_map *kobj_map_init(kobj_probe_t *base_probe, struct mutex *lock)
+ 	base->dev = 1;
+ 	base->range = ~0;
+ 	base->get = base_probe;
+-	for (i = 0; i < 255; i++)
++	for (i = 0; i < MAPS; i++)
+ 		p->probes[i] = base;
+ 	p->lock = lock;
+ 	return p;
 diff --git a/drivers/irqchip/irq-nvic.c b/drivers/irqchip/irq-nvic.c
 index ba6332b00..60dcc35fd 100644
 --- a/drivers/irqchip/irq-nvic.c
@@ -233,6 +383,19 @@ index 07f7da2b6..2de13e2dd 100644
  	if (proc_mtd)
  		remove_proc_entry("mtd", NULL);
  	class_unregister(&mtd_class);
+diff --git a/drivers/of/base.c b/drivers/of/base.c
+index 6b98b5888..50c57920a 100644
+--- a/drivers/of/base.c
++++ b/drivers/of/base.c
+@@ -136,7 +136,7 @@ int __weak of_node_to_nid(struct device_node *np)
+ }
+ #endif
+ 
+-#define OF_PHANDLE_CACHE_BITS	7
++#define OF_PHANDLE_CACHE_BITS	(IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 2 : 7)
+ #define OF_PHANDLE_CACHE_SZ	BIT(OF_PHANDLE_CACHE_BITS)
+ 
+ static struct device_node *phandle_cache[OF_PHANDLE_CACHE_SZ];
 diff --git a/drivers/tty/n_tty.c b/drivers/tty/n_tty.c
 index 94fa98108..8eb4618cd 100644
 --- a/drivers/tty/n_tty.c
@@ -256,6 +419,53 @@ index 94fa98108..8eb4618cd 100644
  					break;
  				}
  				if (tty_hung_up_p(file))
+diff --git a/drivers/tty/tty_io.c b/drivers/tty/tty_io.c
+index 545d67598..331290cec 100644
+--- a/drivers/tty/tty_io.c
++++ b/drivers/tty/tty_io.c
+@@ -986,6 +986,8 @@ static ssize_t iterate_tty_write(struct tty_ldisc *ld, struct tty_struct *tty,
+ 	chunk = 2048;
+ 	if (test_bit(TTY_NO_WRITE_SPLIT, &tty->flags))
+ 		chunk = 65536;
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		chunk = 256;	/* small pieces, small buffer */
+ 	if (count < chunk)
+ 		chunk = count;
+ 
+@@ -993,8 +995,10 @@ static ssize_t iterate_tty_write(struct tty_ldisc *ld, struct tty_struct *tty,
+ 	if (tty->write_cnt < chunk) {
+ 		u8 *buf_chunk;
+ 
+-		if (chunk < 1024)
++		if (!IS_ENABLED(CONFIG_PICOLINUX_RP2350) && chunk < 1024)
+ 			chunk = 1024;
++		if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++			chunk = 256;
+ 
+ 		buf_chunk = kvmalloc(chunk, GFP_KERNEL | __GFP_RETRY_MAYFAIL);
+ 		if (!buf_chunk) {
+diff --git a/fs/anon_inodes.c b/fs/anon_inodes.c
+index 35f765610..939590475 100644
+--- a/fs/anon_inodes.c
++++ b/fs/anon_inodes.c
+@@ -96,6 +96,8 @@ static struct file *__anon_inode_getfile(const char *name,
+ 	struct inode *inode;
+ 	struct file *file;
+ 
++	if (!anon_inode_mnt)
++		return ERR_PTR(-ENOSYS);
+ 	if (fops->owner && !try_module_get(fops->owner))
+ 		return ERR_PTR(-ENOENT);
+ 
+@@ -319,6 +321,8 @@ int anon_inode_create_getfd(const char *name, const struct file_operations *fops
+ 
+ static int __init anon_inode_init(void)
+ {
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		return 0;	/* no epoll, eventfd and the like in this kernel */
+ 	anon_inode_mnt = kern_mount(&anon_inode_fs_type);
+ 	if (IS_ERR(anon_inode_mnt))
+ 		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(anon_inode_mnt));
 diff --git a/fs/binfmt_flat.c b/fs/binfmt_flat.c
 index b5b5ca1a4..41a947a4b 100644
 --- a/fs/binfmt_flat.c
@@ -283,6 +493,19 @@ index b5b5ca1a4..41a947a4b 100644
  	pr_debug("start_thread(regs=0x%p, entry=0x%lx, start_stack=0x%lx)\n",
  		 regs, start_addr, current->mm->start_stack);
  	start_thread(regs, start_addr, current->mm->start_stack);
+diff --git a/fs/char_dev.c b/fs/char_dev.c
+index 57cc096c4..cb9cb2dcb 100644
+--- a/fs/char_dev.c
++++ b/fs/char_dev.c
+@@ -29,7 +29,7 @@ static struct kobj_map *cdev_map __ro_after_init;
+ 
+ static DEFINE_MUTEX(chrdevs_lock);
+ 
+-#define CHRDEV_MAJOR_HASH_SIZE 255
++#define CHRDEV_MAJOR_HASH_SIZE (IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 8 : 255)
+ 
+ static struct char_device_struct {
+ 	struct char_device_struct *next;
 diff --git a/fs/dcache.c b/fs/dcache.c
 index 34b2ee7db..062e57179 100644
 --- a/fs/dcache.c
@@ -357,36 +580,141 @@ index b4664a864..9178b88a0 100644
  	folio = __filemap_get_folio(mapping, pos / PAGE_SIZE, FGP_WRITEBEGIN,
  			mapping_gfp_mask(mapping));
  	if (IS_ERR(folio))
+diff --git a/fs/nsfs.c b/fs/nsfs.c
+index eb232f529..842effe93 100644
+--- a/fs/nsfs.c
++++ b/fs/nsfs.c
+@@ -429,6 +429,8 @@ static struct file_system_type nsfs = {
+ 
+ void __init nsfs_init(void)
+ {
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		return;		/* there is one namespace of each kind */
+ 	nsfs_mnt = kern_mount(&nsfs);
+ 	if (IS_ERR(nsfs_mnt))
+ 		panic("can't set nsfs up\n");
+diff --git a/fs/pidfs.c b/fs/pidfs.c
+index 7a5efe864..29e97f8ef 100644
+--- a/fs/pidfs.c
++++ b/fs/pidfs.c
+@@ -430,6 +430,8 @@ struct file *pidfs_alloc_file(struct pid *pid, unsigned int flags)
+ 	struct path path;
+ 	int ret;
+ 
++	if (!pidfs_mnt)
++		return ERR_PTR(-ENOSYS);
+ 	ret = path_from_stashed(&pid->stashed, pidfs_mnt, get_pid(pid), &path);
+ 	if (ret < 0)
+ 		return ERR_PTR(ret);
+@@ -441,6 +443,8 @@ struct file *pidfs_alloc_file(struct pid *pid, unsigned int flags)
+ 
+ void __init pidfs_init(void)
+ {
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		return;
+ 	pidfs_mnt = kern_mount(&pidfs_type);
+ 	if (IS_ERR(pidfs_mnt))
+ 		panic("Failed to mount pidfs pseudo filesystem");
+diff --git a/fs/proc/generic.c b/fs/proc/generic.c
+index e8fe204a8..34cd24245 100644
+--- a/fs/proc/generic.c
++++ b/fs/proc/generic.c
+@@ -428,6 +428,9 @@ static struct proc_dir_entry *__proc_create(struct proc_dir_entry **parent,
+ 		goto out;
+ 	qstr.name = fn;
+ 	qstr.len = strlen(fn);
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350) && *parent == &proc_root &&
++	    strstr(" execdomains pagetypeinfo zoneinfo consoles misc timer_list ioports kmsg bus driver fs ", fn))
++		return NULL;	/* PicoLinux: rarely read, and each entry costs 130 bytes */
+ 	if (qstr.len == 0 || qstr.len >= 256) {
+ 		WARN(1, "name len %u\n", qstr.len);
+ 		return NULL;
+diff --git a/fs/proc/proc_tty.c b/fs/proc/proc_tty.c
+index 5c6a5ceab..622c3bd31 100644
+--- a/fs/proc/proc_tty.c
++++ b/fs/proc/proc_tty.c
+@@ -162,7 +162,7 @@ void proc_tty_unregister_driver(struct tty_driver *driver)
+  */
+ void __init proc_tty_init(void)
+ {
+-	if (!proc_mkdir("tty", NULL))
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350) || !proc_mkdir("tty", NULL))
+ 		return;
+ 	proc_mkdir("tty/ldisc", NULL);	/* Preserved: it's userspace visible */
+ 	/*
+diff --git a/fs/proc/root.c b/fs/proc/root.c
+index 06a297a27..90596d0c2 100644
+--- a/fs/proc/root.c
++++ b/fs/proc/root.c
+@@ -293,7 +293,8 @@ void __init proc_root_init(void)
+ 	proc_net_init();
+ 	proc_mkdir("fs", NULL);
+ 	proc_mkdir("driver", NULL);
+-	proc_create_mount_point("fs/nfsd"); /* somewhere for the nfsd filesystem to be mounted */
++	if (!IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		proc_create_mount_point("fs/nfsd"); /* somewhere for the nfsd filesystem to be mounted */
+ #if defined(CONFIG_SUN_OPENPROMFS) || defined(CONFIG_SUN_OPENPROMFS_MODULE)
+ 	/* just give it a mountpoint */
+ 	proc_create_mount_point("openprom");
 diff --git a/fs/romfs/mmap-nommu.c b/fs/romfs/mmap-nommu.c
-index 4520ca413..d98c3ed1f 100644
+index 4520ca413..1cbee70c4 100644
 --- a/fs/romfs/mmap-nommu.c
 +++ b/fs/romfs/mmap-nommu.c
-@@ -6,6 +6,8 @@
+@@ -6,6 +6,7 @@
   */
  
  #include <linux/mm.h>
-+#include <linux/pagemap.h>
-+#include <linux/swap.h>
++#include <linux/uio.h>
  #include <linux/mtd/super.h>
  #include "internal.h"
  
-@@ -75,7 +77,16 @@ static unsigned romfs_mmap_capabilities(struct file *file)
+@@ -75,10 +76,31 @@ static unsigned romfs_mmap_capabilities(struct file *file)
  	return mtd_mmap_capabilities(mtd);
  }
  
-+/* PicoLinux: flash is memory-mapped, so keep no copy of a closed file in RAM. */
-+static int romfs_release(struct inode *inode, struct file *filp)
++/* PicoLinux: the flash is memory-mapped, so files are read straight from it, without the page cache. */
++static ssize_t romfs_read_iter(struct kiocb *iocb, struct iov_iter *to)
 +{
-+	lru_add_drain();
-+	invalidate_mapping_pages(inode->i_mapping, 0, -1);
-+	return 0;
++	struct inode *inode = file_inode(iocb->ki_filp);
++	struct mtd_info *mtd = inode->i_sb->s_mtd;
++	loff_t from = ROMFS_I(inode)->i_dataoffset + iocb->ki_pos, left = i_size_read(inode) - iocb->ki_pos;
++	size_t n = iov_iter_count(to), got;
++	void *data;
++
++	if (left <= 0 || !n)
++		return 0;
++	if (n > left)
++		n = left;
++	if (mtd_point(mtd, from, n, &got, &data, NULL))
++		return -EIO;
++	n = copy_to_iter(data, got, to);
++	mtd_unpoint(mtd, from, got);
++	iocb->ki_pos += n;
++	return n ? n : -EFAULT;
 +}
 +
  const struct file_operations romfs_ro_fops = {
-+	.release		= romfs_release,
  	.llseek			= generic_file_llseek,
- 	.read_iter		= generic_file_read_iter,
- 	.splice_read		= filemap_splice_read,
+-	.read_iter		= generic_file_read_iter,
+-	.splice_read		= filemap_splice_read,
++	.read_iter		= romfs_read_iter,
++	.splice_read		= copy_splice_read,
+ 	.mmap			= romfs_mmap,
+ 	.get_unmapped_area	= romfs_get_unmapped_area,
+ 	.mmap_capabilities	= romfs_mmap_capabilities,
+diff --git a/fs/romfs/super.c b/fs/romfs/super.c
+index 9b997831a..6913e9040 100644
+--- a/fs/romfs/super.c
++++ b/fs/romfs/super.c
+@@ -482,6 +482,8 @@ static int romfs_fill_super(struct super_block *sb, struct fs_context *fc)
+ 	sb->s_time_min = 0;
+ 	sb->s_time_max = 0;
+ 	sb->s_op = &romfs_super_ops;
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))	/* names and inodes are quickly found again in flash */
++		sb->s_d_op = &simple_dentry_operations;
+ 
+ #ifdef CONFIG_ROMFS_ON_MTD
+ 	/* Use same dev ID from the underlying mtdblock device */
 diff --git a/include/linux/dev_printk.h b/include/linux/dev_printk.h
 index eb2094e43..4b9ca369a 100644
 --- a/include/linux/dev_printk.h
@@ -402,6 +730,34 @@ index eb2094e43..4b9ca369a 100644
  
  struct dev_printk_info {
  	char subsystem[PRINTK_INFO_SUBSYSTEM_LEN];
+diff --git a/include/linux/kthread.h b/include/linux/kthread.h
+index b11f53c1b..ff6fe291c 100644
+--- a/include/linux/kthread.h
++++ b/include/linux/kthread.h
+@@ -102,6 +102,7 @@ void kthread_complete_and_exit(struct completion *, long) __noreturn;
+ 
+ int kthreadd(void *unused);
+ extern struct task_struct *kthreadd_task;
++void kthreadd_retire(void);
+ extern int tsk_fork_get_node(struct task_struct *tsk);
+ 
+ /*
+diff --git a/include/linux/pagevec.h b/include/linux/pagevec.h
+index 5d3a0cccc..cd25eb992 100644
+--- a/include/linux/pagevec.h
++++ b/include/linux/pagevec.h
+@@ -12,7 +12,11 @@
+ #include <linux/types.h>
+ 
+ /* 31 pointers + header align the folio_batch structure to a power of two */
++#ifdef CONFIG_PICOLINUX_RP2350
++#define PAGEVEC_SIZE	7
++#else
+ #define PAGEVEC_SIZE	31
++#endif
+ 
+ struct folio;
+ 
 diff --git a/include/linux/percpu.h b/include/linux/percpu.h
 index 52b5ea663..3e726843c 100644
 --- a/include/linux/percpu.h
@@ -446,6 +802,19 @@ index a4d914b05..2b7ced4c4 100644
  	struct work_struct SAK_work;
  } __randomize_layout;
  
+diff --git a/init/main.c b/init/main.c
+index 2f3c19472..c3b581a6e 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -1469,6 +1469,8 @@ static int __ref kernel_init(void *unused)
+ 	pti_finalize();
+ 
+ 	system_state = SYSTEM_RUNNING;
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		kthreadd_retire();
+ 	numa_default_policy();
+ 
+ 	rcu_end_inkernel_boot();
 diff --git a/kernel/cpu.c b/kernel/cpu.c
 index 7047e3609..40657fb38 100644
 --- a/kernel/cpu.c
@@ -471,8 +840,21 @@ index 7047e3609..40657fb38 100644
  	[CPUHP_OFFLINE] = {
  		.name			= "offline",
  		.startup.single		= NULL,
+diff --git a/kernel/irq/proc.c b/kernel/irq/proc.c
+index 2ad08b9a4..04e40497e 100644
+--- a/kernel/irq/proc.c
++++ b/kernel/irq/proc.c
+@@ -332,6 +332,8 @@ void register_irq_proc(unsigned int irq, struct irq_desc *desc)
+ 	void __maybe_unused *irqp = (void *)(unsigned long) irq;
+ 	char name [MAX_NAMELEN];
+ 
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		return;		/* /proc/interrupts has it all */
+ 	if (!root_irq_dir || (desc->irq_data.chip == &no_irq_chip))
+ 		return;
+ 
 diff --git a/kernel/kthread.c b/kernel/kthread.c
-index 9bb36897b..848dd408c 100644
+index 9bb36897b..543464ae6 100644
 --- a/kernel/kthread.c
 +++ b/kernel/kthread.c
 @@ -410,7 +410,8 @@ static void create_kthread(struct kthread_create_info *create)
@@ -485,6 +867,56 @@ index 9bb36897b..848dd408c 100644
  	if (pid < 0) {
  		/* Release the structure when caller killed by a fatal signal. */
  		struct completion *done = xchg(&create->done, NULL);
+@@ -438,6 +439,10 @@ struct task_struct *__kthread_create_on_node(int (*threadfn)(void *data),
+ 
+ 	if (!create)
+ 		return ERR_PTR(-ENOMEM);
++	if (!kthreadd_task) {
++		kfree(create);
++		return ERR_PTR(-EAGAIN);
++	}
+ 	create->threadfn = threadfn;
+ 	create->data = data;
+ 	create->node = node;
+@@ -736,6 +741,15 @@ int kthread_stop_put(struct task_struct *k)
+ }
+ EXPORT_SYMBOL(kthread_stop_put);
+ 
++/* PicoLinux: nobody starts kernel threads after the boot, so the thread that makes them goes (7 KB). */
++static bool kthreadd_retired;
++
++void kthreadd_retire(void)
++{
++	kthreadd_retired = true;
++	wake_up_process(kthreadd_task);
++}
++
+ int kthreadd(void *unused)
+ {
+ 	struct task_struct *tsk = current;
+@@ -751,7 +765,7 @@ int kthreadd(void *unused)
+ 
+ 	for (;;) {
+ 		set_current_state(TASK_INTERRUPTIBLE);
+-		if (list_empty(&kthread_create_list))
++		if (list_empty(&kthread_create_list) && !kthreadd_retired)
+ 			schedule();
+ 		__set_current_state(TASK_RUNNING);
+ 
+@@ -769,6 +783,13 @@ int kthreadd(void *unused)
+ 			spin_lock(&kthread_create_lock);
+ 		}
+ 		spin_unlock(&kthread_create_lock);
++		if (kthreadd_retired) {
++			kthreadd_task = NULL;
++			/* the idle task is the parent and never waits for children */
++			current->parent->sighand->action[SIGCHLD - 1].sa.sa_handler = SIG_IGN;
++			current->exit_signal = SIGCHLD;
++			do_exit(0);
++		}
+ 	}
+ 
+ 	return 0;
 diff --git a/kernel/panic.c b/kernel/panic.c
 index 0bc445155..834338a90 100644
 --- a/kernel/panic.c
@@ -498,6 +930,30 @@ index 0bc445155..834338a90 100644
  	long i, i_next = 0, len;
  	int state = 0;
  	int old_cpu, this_cpu;
+diff --git a/kernel/pid.c b/kernel/pid.c
+index 8552cc7ed..9e7dcd4de 100644
+--- a/kernel/pid.c
++++ b/kernel/pid.c
+@@ -212,7 +212,8 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *set_tid,
+ 			set_tid_size--;
+ 		}
+ 
+-		idr_preload(GFP_KERNEL);
++		if (!IS_ENABLED(CONFIG_PICOLINUX_RP2350))	/* the stock would stay in RAM */
++			idr_preload(GFP_KERNEL);
+ 		spin_lock_irq(&pidmap_lock);
+ 
+ 		if (tid) {
+@@ -241,7 +242,8 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *set_tid,
+ 					      pid_max, GFP_ATOMIC);
+ 		}
+ 		spin_unlock_irq(&pidmap_lock);
+-		idr_preload_end();
++		if (!IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++			idr_preload_end();
+ 
+ 		if (nr < 0) {
+ 			retval = (nr == -ENOSPC) ? -EAGAIN : nr;
 diff --git a/kernel/printk/internal.h b/kernel/printk/internal.h
 index 5dffc4f53..a6069d553 100644
 --- a/kernel/printk/internal.h
@@ -516,9 +972,18 @@ index 5dffc4f53..a6069d553 100644
  /* Flags for a single printk record. */
  enum printk_info_flags {
 diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
-index f3d897ca6..b79fe591e 100644
+index f3d897ca6..b8d426819 100644
 --- a/kernel/printk/printk.c
 +++ b/kernel/printk/printk.c
+@@ -360,7 +360,7 @@ static int console_locked;
+  *	Array of consoles built from command line options (console=)
+  */
+ 
+-#define MAX_CMDLINECONSOLES 8
++#define MAX_CMDLINECONSOLES (IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 2 : 8)
+ 
+ static struct console_cmdline console_cmdline[MAX_CMDLINECONSOLES];
+ 
 @@ -506,7 +506,7 @@ static u32 log_buf_len = __LOG_BUF_LEN;
   * descriptors that will be available. Underestimating is better than
   * overestimating (too many available descriptors is better than not enough).
@@ -528,6 +993,19 @@ index f3d897ca6..b79fe591e 100644
  
  #if CONFIG_LOG_BUF_SHIFT <= PRB_AVGBITS
  #error CONFIG_LOG_BUF_SHIFT value too small.
+diff --git a/kernel/resource.c b/kernel/resource.c
+index 5b0e2c43f..ff41abb90 100644
+--- a/kernel/resource.c
++++ b/kernel/resource.c
+@@ -2086,6 +2086,8 @@ static int __init iomem_init_inode(void)
+ 	struct inode *inode;
+ 	int rc;
+ 
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		return 0;	/* there is no /dev/mem */
+ 	rc = simple_pin_fs(&iomem_fs_type, &iomem_vfs_mount, &iomem_fs_cnt);
+ 	if (rc < 0) {
+ 		pr_err("Cannot mount iomem pseudo filesystem: %d\n", rc);
 diff --git a/kernel/sched/wait_bit.c b/kernel/sched/wait_bit.c
 index 134d7112e..23f67ff64 100644
 --- a/kernel/sched/wait_bit.c
@@ -582,10 +1060,18 @@ index 232705e83..5e9db1443 100644
  static DEFINE_SPINLOCK(ucounts_lock);
  
 diff --git a/kernel/workqueue.c b/kernel/workqueue.c
-index 92bcfa15d..a5391e6f6 100644
+index 92bcfa15d..1666530b0 100644
 --- a/kernel/workqueue.c
 +++ b/kernel/workqueue.c
-@@ -109,7 +109,7 @@ enum wq_internal_consts {
+@@ -103,13 +103,14 @@ enum work_cancel_flags {
+ };
+ 
+ enum wq_internal_consts {
+-	NR_STD_WORKER_POOLS	= 2,		/* # standard pools per cpu */
++	NR_STD_WORKER_POOLS	= IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 1 : 2,	/* # standard pools per cpu */
++	NR_BH_POOLS		= IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 0 : 2,
+ 
+ 	UNBOUND_POOL_HASH_ORDER	= 6,		/* hashed by pool->attrs */
  	BUSY_WORKER_HASH_ORDER	= 6,		/* 64 pointers */
  
  	MAX_IDLE_WORKERS_RATIO	= 4,		/* 1/4 of busy can be idle */
@@ -594,7 +1080,39 @@ index 92bcfa15d..a5391e6f6 100644
  
  	MAYDAY_INITIAL_TIMEOUT  = HZ / 100 >= 2 ? HZ / 100 : 2,
  						/* call for help after 10ms
-@@ -967,7 +967,7 @@ static bool too_many_workers(struct worker_pool *pool)
+@@ -481,10 +482,10 @@ static bool wq_debug_force_rr_cpu = false;
+ module_param_named(debug_force_rr_cpu, wq_debug_force_rr_cpu, bool, 0644);
+ 
+ /* to raise softirq for the BH worker pools on other CPUs */
+-static DEFINE_PER_CPU_SHARED_ALIGNED(struct irq_work [NR_STD_WORKER_POOLS], bh_pool_irq_works);
++static DEFINE_PER_CPU_SHARED_ALIGNED(struct irq_work [NR_BH_POOLS], bh_pool_irq_works);
+ 
+ /* the BH worker pools */
+-static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], bh_worker_pools);
++static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_BH_POOLS], bh_worker_pools);
+ 
+ /* the per-cpu worker pools */
+ static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], cpu_worker_pools);
+@@ -551,7 +552,7 @@ static void show_one_worker_pool(struct worker_pool *pool);
+ 
+ #define for_each_bh_worker_pool(pool, cpu)				\
+ 	for ((pool) = &per_cpu(bh_worker_pools, cpu)[0];		\
+-	     (pool) < &per_cpu(bh_worker_pools, cpu)[NR_STD_WORKER_POOLS]; \
++	     (pool) < &per_cpu(bh_worker_pools, cpu)[NR_BH_POOLS]; \
+ 	     (pool)++)
+ 
+ #define for_each_cpu_worker_pool(pool, cpu)				\
+@@ -945,7 +946,8 @@ static bool need_more_worker(struct worker_pool *pool)
+ /* Can I start working?  Called from busy but !running workers. */
+ static bool may_start_working(struct worker_pool *pool)
+ {
+-	return pool->nr_idle;
++	/* PicoLinux: one worker does all, in order; no work here waits for another */
++	return pool->nr_idle || IS_ENABLED(CONFIG_PICOLINUX_RP2350);
+ }
+ 
+ /* Do I need to keep working?  Called from currently running workers. */
+@@ -967,7 +969,7 @@ static bool too_many_workers(struct worker_pool *pool)
  	int nr_idle = pool->nr_idle + managing; /* manager is considered idle */
  	int nr_busy = pool->nr_workers - nr_idle;
  
@@ -603,7 +1121,7 @@ index 92bcfa15d..a5391e6f6 100644
  }
  
  /**
-@@ -1669,7 +1669,8 @@ static void put_pwq(struct pool_workqueue *pwq)
+@@ -1669,7 +1671,8 @@ static void put_pwq(struct pool_workqueue *pwq)
  	 * @pwq can't be released under pool->lock, bounce to a dedicated
  	 * kthread_worker to avoid A-A deadlocks.
  	 */
@@ -613,7 +1131,7 @@ index 92bcfa15d..a5391e6f6 100644
  }
  
  /**
-@@ -2513,7 +2514,7 @@ bool queue_work_node(int node, struct workqueue_struct *wq,
+@@ -2513,7 +2516,7 @@ bool queue_work_node(int node, struct workqueue_struct *wq,
  	 * workqueue_select_cpu_near would need to be updated to allow for
  	 * some round robin type logic.
  	 */
@@ -622,7 +1140,26 @@ index 92bcfa15d..a5391e6f6 100644
  
  	local_irq_save(irq_flags);
  
-@@ -5563,7 +5564,7 @@ static void unbound_wq_update_pwq(struct workqueue_struct *wq, int cpu)
+@@ -3669,6 +3672,9 @@ void workqueue_softirq_action(bool highpri)
+ {
+ 	struct worker_pool *pool =
+ 		&per_cpu(bh_worker_pools, smp_processor_id())[highpri];
++
++	if (!NR_BH_POOLS)
++		return;
+ 	if (need_more_worker(pool))
+ 		bh_worker(list_first_entry(&pool->workers, struct worker, node));
+ }
+@@ -3731,7 +3737,7 @@ void workqueue_softirq_dead(unsigned int cpu)
+ {
+ 	int i;
+ 
+-	for (i = 0; i < NR_STD_WORKER_POOLS; i++) {
++	for (i = 0; i < NR_BH_POOLS; i++) {
+ 		struct worker_pool *pool = &per_cpu(bh_worker_pools, cpu)[i];
+ 		struct wq_drain_dead_softirq_work dead_work;
+ 
+@@ -5563,7 +5569,7 @@ static void unbound_wq_update_pwq(struct workqueue_struct *wq, int cpu)
  
  static int alloc_and_link_pwqs(struct workqueue_struct *wq)
  {
@@ -631,7 +1168,7 @@ index 92bcfa15d..a5391e6f6 100644
  	int cpu, ret;
  
  	lockdep_assert_held(&wq_pool_mutex);
-@@ -5654,7 +5655,7 @@ static int init_rescuer(struct workqueue_struct *wq)
+@@ -5654,7 +5660,7 @@ static int init_rescuer(struct workqueue_struct *wq)
  
  	lockdep_assert_held(&wq_pool_mutex);
  
@@ -640,18 +1177,33 @@ index 92bcfa15d..a5391e6f6 100644
  		return 0;
  
  	rescuer = alloc_worker(NUMA_NO_NODE);
-@@ -5758,6 +5759,10 @@ static struct workqueue_struct *__alloc_workqueue(const char *fmt,
+@@ -5758,6 +5764,13 @@ static struct workqueue_struct *__alloc_workqueue(const char *fmt,
  	size_t wq_size;
  	int name_len;
  
 +	/* PicoLinux: one CPU, one pool. Bound with max_active 1 is ordered here. */
-+	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
-+		flags &= ~(WQ_UNBOUND | WQ_HIGHPRI | __WQ_ORDERED);
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350)) {
++		flags &= ~(WQ_UNBOUND | WQ_HIGHPRI | __WQ_ORDERED | WQ_BH);
++		if (system_wq && max_active != 1)
++			return system_wq;	/* one queue does for everybody */
++	}
 +
  	if (flags & WQ_BH) {
  		if (WARN_ON_ONCE(flags & ~__WQ_BH_ALLOWS))
  			return NULL;
-@@ -6064,6 +6069,9 @@ EXPORT_SYMBOL_GPL(workqueue_set_max_active);
+@@ -5938,6 +5951,11 @@ void destroy_workqueue(struct workqueue_struct *wq)
+ 	struct pool_workqueue *pwq;
+ 	int cpu;
+ 
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350) && wq == system_wq) {
++		flush_workqueue(wq);
++		return;
++	}
++
+ 	/*
+ 	 * Remove it from sysfs first so that sanity check failure doesn't
+ 	 * lead to sysfs name conflicts.
+@@ -6064,6 +6082,9 @@ EXPORT_SYMBOL_GPL(workqueue_set_max_active);
   */
  void workqueue_set_min_active(struct workqueue_struct *wq, int min_active)
  {
@@ -661,7 +1213,16 @@ index 92bcfa15d..a5391e6f6 100644
  	/* min_active is only meaningful for non-ordered unbound workqueues */
  	if (WARN_ON((wq->flags & (WQ_BH | WQ_UNBOUND | __WQ_ORDERED)) !=
  		    WQ_UNBOUND))
-@@ -7924,18 +7932,25 @@ void __init workqueue_init_early(void)
+@@ -7841,7 +7862,7 @@ static void __init init_cpu_worker_pool(struct worker_pool *pool, int cpu, int n
+ void __init workqueue_init_early(void)
+ {
+ 	struct wq_pod_type *pt = &wq_pod_types[WQ_AFFN_SYSTEM];
+-	int std_nice[NR_STD_WORKER_POOLS] = { 0, HIGHPRI_NICE_LEVEL };
++	int std_nice[2] = { 0, HIGHPRI_NICE_LEVEL };
+ 	void (*irq_work_fns[2])(struct irq_work *) = { bh_pool_kick_normal,
+ 						       bh_pool_kick_highpri };
+ 	int i, cpu;
+@@ -7924,18 +7945,25 @@ void __init workqueue_init_early(void)
  	}
  
  	system_wq = alloc_workqueue("events", 0, 0);
@@ -699,7 +1260,7 @@ index 92bcfa15d..a5391e6f6 100644
  	system_bh_wq = alloc_workqueue("events_bh", WQ_BH, 0);
  	system_bh_highpri_wq = alloc_workqueue("events_bh_highpri",
  					       WQ_BH | WQ_HIGHPRI, 0);
-@@ -7951,8 +7966,10 @@ static void __init wq_cpu_intensive_thresh_init(void)
+@@ -7951,8 +7979,10 @@ static void __init wq_cpu_intensive_thresh_init(void)
  	unsigned long thresh;
  	unsigned long bogo;
  
@@ -712,7 +1273,7 @@ index 92bcfa15d..a5391e6f6 100644
  
  	/* if the user set it to a specific value, keep it */
  	if (wq_cpu_intensive_thresh_us != ULONG_MAX)
-@@ -8036,6 +8053,9 @@ void __init workqueue_init(void)
+@@ -8036,6 +8066,9 @@ void __init workqueue_init(void)
  	for_each_online_cpu(cpu) {
  		for_each_cpu_worker_pool(pool, cpu) {
  			pool->flags &= ~POOL_DISASSOCIATED;
@@ -722,6 +1283,33 @@ index 92bcfa15d..a5391e6f6 100644
  			BUG_ON(!create_worker(pool));
  		}
  	}
+diff --git a/mm/Makefile b/mm/Makefile
+index 3455c3f48..2c732d235 100644
+--- a/mm/Makefile
++++ b/mm/Makefile
+@@ -52,7 +52,7 @@ obj-y			:= filemap.o mempool.o oom_kill.o fadvise.o \
+ 			   maccess.o page-writeback.o folio-compat.o \
+ 			   readahead.o swap.o truncate.o vmscan.o shrinker.o \
+ 			   shmem.o util.o mmzone.o vmstat.o backing-dev.o \
+-			   mm_init.o percpu.o slab_common.o \
++			   mm_init.o percpu.o \
+ 			   compaction.o show_mem.o \
+ 			   interval_tree.o list_lru.o workingset.o \
+ 			   debug.o gup.o mmap_lock.o $(mmu-y)
+@@ -68,7 +68,12 @@ obj-y += page-alloc.o
+ obj-y += init-mm.o
+ obj-y += memblock.o
+ obj-y += $(memory-hotplug-y)
+-obj-y += slub.o
++# PicoLinux has a tighter heap of its own
++ifeq ($(CONFIG_PICOLINUX_RP2350),y)
++obj-y += pico_heap.o
++else
++obj-y += slub.o slab_common.o
++endif
+ 
+ ifdef CONFIG_MMU
+ 	obj-$(CONFIG_ADVISE_SYSCALLS)	+= madvise.o
 diff --git a/mm/filemap.c b/mm/filemap.c
 index 9790e5f7c..7796ba589 100644
 --- a/mm/filemap.c
@@ -921,6 +1509,21 @@ index cd2892643..15cf79713 100644
  
  #ifdef CONFIG_SMP
  /* default addr <-> pcpu_ptr mapping, override in asm/percpu.h if necessary */
+diff --git a/mm/shmem.c b/mm/shmem.c
+index b40595fda..e9276a25f 100644
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -5292,6 +5292,10 @@ void __init shmem_init(void)
+ {
+ 	BUG_ON(register_filesystem(&shmem_fs_type) != 0);
+ 
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350)) {	/* nobody asks for unnamed shared files */
++		shm_mnt = ERR_PTR(-ENOSYS);
++		return;
++	}
+ 	shm_mnt = kern_mount(&shmem_fs_type);
+ 	BUG_ON(IS_ERR(shm_mnt));
+ }
 diff --git a/mm/slab_common.c b/mm/slab_common.c
 index 12d0f5a2b..663b12c38 100644
 --- a/mm/slab_common.c
