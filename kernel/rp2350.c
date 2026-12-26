@@ -359,18 +359,37 @@ static int note_panic(struct notifier_block *n, unsigned long x, void *msg)
 }
 static struct notifier_block panic_nb = { .notifier_call = note_panic };
 
+static void calm(struct timer_list *t)
+{
+	writel_relaxed(CRASHES_KEY, (void __iomem *)CRASHES);
+}
+static DEFINE_TIMER(calm_timer, calm);
+
+/* Counts restarts after errors; a minute without one, or a requested restart, clears it. */
+static void __init count_crash(bool crash)
+{
+	u32 n = readl_relaxed((void __iomem *)CRASHES);
+
+	n = !crash ? 0 : (n & ~255) == CRASHES_KEY ? min(n & 255, 200u) + 1 : 1;
+	writel_relaxed(CRASHES_KEY | n, (void __iomem *)CRASHES);
+	SHM->safe = n >= 3;
+	mod_timer(&calm_timer, jiffies + 60 * HZ);
+}
+
 static void __init last_restart(void)
 {
 	u32 why = readl_relaxed(SCRATCH(0));
+	bool crash = why == WD_FAULT || why == WD_PANIC || (why != WD_CLEAN && readl_relaxed((void __iomem *)WD_REASON));
 
 	if (why == WD_FAULT)
 		pr_warn("last restart: kernel fault at pc %08x lr %08x address %08x\n", readl_relaxed(SCRATCH(1)),
 			readl_relaxed(SCRATCH(2)), readl_relaxed(SCRATCH(3)));
 	else if (why == WD_PANIC)
 		pr_warn("last restart: kernel panic\n");
-	else if (why != WD_CLEAN && readl_relaxed((void __iomem *)WD_REASON))
+	else if (crash)
 		pr_warn("last restart: watchdog, the system had stopped\n");
 	writel_relaxed(0, SCRATCH(0));
+	count_crash(crash);
 	atomic_notifier_chain_register(&panic_notifier_list, &panic_nb);
 }
 

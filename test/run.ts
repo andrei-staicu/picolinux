@@ -83,8 +83,10 @@ const net = process.env.NET ? (() => {
 })() : null;
 // RADIO=1: the real driver talks to a simulated radio chip; RADIO=tap connects its network to the TAP.
 const radio: Cyw43 | null = process.env.RADIO ? new Cyw43(mcu, [
-  { ssid: 'Test Network', pass: 'secret123', rssi: -51, ch: 6, on: true }, { ssid: 'Cafe', pass: '', rssi: -70, ch: 1, on: true }, { ssid: 'Neighbour', pass: 'x', rssi: -84, ch: 11, on: true } ],
+  { ssid: 'Test Network', pass: 'secret123', rssi: -51, ch: 6, on: true }, { ssid: 'Cafe', pass: '', rssi: -70, ch: 1, on: true }, { ssid: 'Neighbour', pass: 'x', rssi: -84, ch: 11, on: true },
+  { ssid: 'Modern', pass: 'secret123', rssi: -60, ch: 13, on: true, wpa3: true } ],
   process.env.RADIO === 'tap' ? tap((f) => radio!.receive(f)) : () => {}, (s) => process.stderr.write(`[radio ${simt()}: ${s}]\n`)) : null;
+for (const c of (process.env.AIR || '').split(';')) if (c) radio?.control(c); // AIR="loss 0.05;delay 5000;credit 2"
 const PACED = !!process.env.NET || process.env.RADIO === 'tap';
 function batch() {
   for (let k = 0; k < 40; k++) {

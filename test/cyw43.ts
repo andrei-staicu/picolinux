@@ -2,7 +2,7 @@
 // 29 clock), so that the unmodified driver runs: PIO, DMA, firmware upload, commands, events,
 // frames. Behaviour comes from the driver's source, not from a data sheet, and the "air" is a
 // list of networks. Frames of the joined network go to `send` and come back through `receive`.
-type AP = { ssid: string; pass: string; rssi: number; ch: number; on: boolean };
+type AP = { ssid: string; pass: string; rssi: number; ch: number; on: boolean; wpa3?: boolean };
 const le = (v: number, n: number) => Array.from({ length: n }, (_, i) => (v / 2 ** (8 * i)) & 255);
 const be = (v: number, n: number) => le(v, n).reverse();
 const rd = (b: ArrayLike<number>, o: number, n: number) => { let v = 0; for (let i = n; i--; ) v = v * 256 + (b[o + i] ?? 0); return v; };
@@ -19,7 +19,7 @@ export class Cyw43 {
   private f0 = new Uint8Array(32); private f1 = new Uint8Array(0x20); private win = 0;
   private ram = new Uint8Array(512 * 1024); private core = new Map<number, number>();
   private queue: number[][] = []; private later: { t: number; f: () => void }[] = [];
-  private seq = 0; private hostSeq = 0; private pmk = ''; private mcast: number[] = []; private lastLine = false;
+  private seq = 0; private hostSeq = 0; private pmk = ''; private sae = ''; private auth = 0; private mcast: number[] = []; private lastLine = false;
   readonly mac = [0x28, 0xcd, 0xc1, 0x0a, 0x0b, 0x0c];
 
   constructor(private mcu: any, aps: AP[], private send: (f: Buffer) => void, log?: (s: string) => void) {
@@ -127,7 +127,7 @@ export class Cyw43 {
     else if (ch === 2) {
       const f = b.slice(hl + 4 + 4 * b[hl + 3], n); this.stats.tx++;
       if (this.joined && Math.random() >= this.loss) this.send(Buffer.from(f));
-      if ((this.hostSeq & 3) === 0) this.after(50, () => this.push(2, []));	// credit update without data
+      if (this.credit < 5 || (this.hostSeq & 3) === 0) this.after(50, () => this.push(2, []));	// credit update without data
     }
   }
   receive(f: Buffer) {
@@ -152,10 +152,13 @@ export class Cyw43 {
       if (name === 'gpioout') { if (rd(arg, 0, 4) & 1) { this.led = !!(rd(arg, 4, 4) & 1); this.log('LED ' + (this.led ? 'on' : 'off')); } }
       else if (name === 'mcast_list') this.mcast = arg.slice(4, 4 + 6 * rd(arg, 0, 4));
       else if (name === 'escan') this.scan();
+      else if (name === 'country') this.log('country ' + Buffer.from(arg.slice(0, 2)).toString());
+      else if (name === 'sae_password') this.sae = Buffer.from(arg.slice(2, 2 + rd(arg, 0, 2))).toString();
     }
+    if (cmd === 22) this.auth = rd(p, 0, 4);
     if (cmd === 268) this.pmk = Buffer.from(p.slice(4, 4 + rd(p, 0, 2))).toString();
     if (cmd === 26) this.join(Buffer.from(p.slice(4, 4 + rd(p, 0, 4))).toString());
-    if (cmd === 52) this.drop('left', false);
+    if (cmd === 52) { this.drop('left', false); this.after(20000, () => { this.event(11, 0); this.event(16, 0, { reason: 2 }); }); }
   }
   private bssid(a: AP) { return [2, 0xaa, 0xbb, 0xcc, 0, this.aps.indexOf(a) + 1]; }
   private scan() {
@@ -168,10 +171,11 @@ export class Cyw43 {
     this.after(1500000, () => this.event(69, 0));
   }
   private join(ssid: string) {
-    const a = this.aps.find((x) => x.on && x.ssid === ssid); this.joined = null; this.log(`join ${JSON.stringify(ssid)}: ${a ? (a.pass && a.pass !== this.pmk ? 'wrong password' : 'ok') : 'not found'}`);
+    const a = this.aps.find((x) => x.on && x.ssid === ssid); const wrong = a && a.pass && (a.wpa3 ? this.auth !== 3 || a.pass !== this.sae : a.pass !== this.pmk);
+    this.joined = null; this.log(`join ${JSON.stringify(ssid)}${this.auth === 3 ? ' (WPA3)' : ''}: ${a ? (wrong ? 'refused' : 'ok') : 'not found'}`);
     if (!a) { this.after(1200000, () => this.event(0, 3)); return; }
     this.after(300000, () => { this.event(3, 0); this.event(7, 0); this.event(16, 0, { flags: 1 }); });
-    if (a.pass && a.pass !== this.pmk) this.after(this.wrongPasswordTimesOut ? 5000000 : 1500000, () => { this.event(46, 8, { reason: this.wrongPasswordTimesOut ? 15 : 14 }); this.event(6, 0, { reason: 2 }); });
+    if (wrong) this.after(this.wrongPasswordTimesOut ? 5000000 : 1500000, () => { this.event(46, 8, { reason: this.wrongPasswordTimesOut ? 15 : 14 }); this.event(6, 0, { reason: 2 }); });
     else this.after(400000, () => { this.joined = a; if (a.pass) this.event(46, 6); this.event(0, 0); });
   }
   private drop(why: string, tell: boolean) { if (this.joined) this.log(why); this.joined = null; if (tell) this.event(16, 0, { reason: 1 }); }

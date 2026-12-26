@@ -258,6 +258,22 @@ index d77d4ac..f68ff26 100644
  const CHn_CTRL_TRIG_WC_MASK = READ_ERROR | WRITE_ERROR;
  
  // Which transfer function fire() uses — resolved once when CTRL is written
+diff --git a/src/peripherals/powman_rp2350.ts b/src/peripherals/powman_rp2350.ts
+index 1c1ffcb..3bf43d1 100644
+--- a/src/peripherals/powman_rp2350.ts
++++ b/src/peripherals/powman_rp2350.ts
+@@ -60,6 +60,11 @@ export class RP2350POWMAN<ChipType extends IRPChip = IRPChip>
+   }
+ 
+   writeUint32(offset: number, value: number) {
++    // SCRATCH0-7 and BOOT0-3 are full words, without a password
++    if (offset >= 0xb0 && offset < 0xe0) {
++      this.regs[offset >> 2] = value;
++      return;
++    }
+     if (((value >>> 16) & 0xffff) !== PASSWORD) {
+       this.badPasswd = true;
+       return;
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
 index cde4169..fb5aefe 100644
 --- a/src/peripherals/ppb_rp2350.ts

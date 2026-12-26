@@ -38,6 +38,7 @@ static void network(void)
 	if (!spare("/data/etc/ssh_host_key") && pico("newkey", b, 65) >= 0) store("/data/etc/ssh_host_key", b, 64);
 	memcpy(b, "key ", 5); if ((n = load("/data/etc/ssh_host_key", b + 4, 65)) == 64) pico(b, NULL, 0);
 	memcpy(b, "pwhash ", 8); if ((n = load("/data/etc/ssh_password", b + 7, 97)) == 96) pico(b, NULL, 0);
+	memcpy(b, "country ", 9); if (load("/data/etc/country", b + 8, 3) == 2) pico(b, NULL, 0);
 	memcpy(b, "join\n", 6); if ((n = load("/data/etc/wifi", b + 5, 100)) > 0) pico(b, NULL, 0);
 	if (spare("/data/etc/web")) pico("web 1", NULL, 0);
 	memset(b, 0, sizeof b);
@@ -52,8 +53,11 @@ int init_main(int c, char **v)
 	sys(NR_mount, "ramfs", "/tmp", "ramfs", 0, 0);
 	sys(NR_sigprocmask, 2, set, 0, 8);
 	sys(NR_syslog, 8, 0, 3);	/* keep kernel chatter in dmesg */
-	storage(); network(); flush();
-	if (spare("/data/boot.sh")) spawn("/dev/null", 0, boot);
+	storage();
+	if (mbx->safe) ps("\nSafe mode: the board restarted three times after errors, so the network and boot.sh are off.\ndmesg tells why; reboot tries again.\n");
+	else network();
+	flush();
+	if (!mbx->safe && spare("/data/boot.sh")) spawn("/dev/null", 0, boot);
 	for (;;) {
 		while ((pid = sys(NR_wait4, -1, &st, 1, 0)) > 0) {
 			if (pid == con) { con = 0; t.s = 0; t.ns = 200000000; sys(NR_nanosleep, 1, 0, &t, 0); }

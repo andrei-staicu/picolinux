@@ -35,13 +35,19 @@ int wifi_main(int c, char **v)
 		memcpy(q, "join\n", 5); memcpy(q + 5, v[2], n); q[5 + n] = '\n'; p = q + 6 + n; *p = 0;
 		if (c > 3) { if (strlen(v[3]) > 63) return fail("password", 22); memcpy(p, v[3], strlen(v[3]) + 1); }
 		else ask("Wi-Fi password (empty if none): ", p, 64, 1);
+		if (*p && strlen(p) < 8) { ps("Wi-Fi passwords have at least 8 characters\n"); return 1; }
 		if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r);
 		if (store("/data/etc/wifi", q + 5, strlen(q + 5))) return 1;
+	}
+	else if (!strcmp(v[1], "country") && c == 3 && strlen(v[2]) == 2) {	/* which channels are allowed */
+		memcpy(q, "country ", 8); memcpy(q + 8, v[2], 3); if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r);
+		if (store("/data/etc/country", v[2], 2)) return 1;
+		ps("saved; it counts from the next start of the radio (reboot if it is on)\n"); return 0;
 	}
 	else if (!strcmp(v[1], "on")) { memcpy(q, "join\n", 6); if ((r = load("/data/etc/wifi", q + 5, 100)) <= 0) return fail("no saved network, use wifi join NAME", 2); if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r); }
 	else if (!strcmp(v[1], "off")) return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0;
 	else if (!strcmp(v[1], "forget")) { sys(NR_unlink, "/data/etc/wifi"); return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0; }
-	else { ps("usage: wifi [scan | join NAME [PASSWORD] | on | off | forget]\n"); return 1; }
+	else { ps("usage: wifi [scan | join NAME [PASSWORD] | on | off | forget | country XX]\n"); return 1; }
 	for (i = 0; i < 100; i++) { nap(250); if (pico("net", b, 768) < 0 || strstr(b, ", connected") || strstr(b, ", wrong") || (i > 60 && strstr(b, "not found"))) break; }
 	ps(b); return strstr(b, ", connected") ? 0 : 1;
 }

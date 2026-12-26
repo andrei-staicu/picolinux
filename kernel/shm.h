@@ -10,6 +10,8 @@
 #define WD_CLEAN	0x4b4f5250u	/* "PROK" */
 #define WD_PANIC	0x434e4150u	/* "PANC" */
 #define WD_FAULT	0x544c4650u	/* "PFLT": pc, lr, address */
+#define CRASHES		0x401000b0u	/* POWMAN scratch 0, always on: "SAF" and a count */
+#define CRASHES_KEY	0x53414600u
 #define NSSH		2		/* simultaneous SSH sessions */
 #define NPORT		(1 + NSSH)	/* console 0 is USB */
 #define CMD_NONE	0u
@@ -38,6 +40,7 @@ struct shm {
 	struct port port[NPORT];
 	struct sess sess[NSSH];
 	volatile unsigned int cmd, a0, a1, a2, parked, wake, epoch, attached;
+	volatile unsigned int safe;		/* three restarts after errors in a row */
 	volatile unsigned int ping, pong;	/* core 1 asks once a second, Linux must echo */
 	volatile int cmd_ret;
 	void (*park)(void);		/* in RAM: holds Linux while flash is busy */

@@ -29,6 +29,9 @@ uint8_t ssh_host_key[64], ssh_host_pub[32];
 static uint8_t pw_salt[16], pw_want[32];
 static bool have_key, have_pw, listening, lwip_up, radio, want_wifi, services;
 static char wifi_ssid[33], wifi_pass[64];
+static uint32_t country = CYW43_COUNTRY_WORLDWIDE;
+static bool sae;				/* WPA3; tried in turn with WPA2, so either kind of router will do */
+static uint8_t failures;		/* since the last connection */
 static uint32_t next_try;		/* when to join again unless the link is up by then */
 static struct netif *nif;
 
@@ -306,7 +309,7 @@ static int radio_on(void)
 	int ret;
 	if (radio) return 0;
 	watchdog_update();		/* loading the radio firmware takes a while */
-	if ((ret = cyw43_arch_init())) return ret;
+	if ((ret = cyw43_arch_init_with_country(country))) return ret;
 	radio = lwip_up = true;
 	cyw43_arch_enable_sta_mode();
 	nif = &cyw43_state.netif[CYW43_ITF_STA];
@@ -316,8 +319,8 @@ static int radio_on(void)
 }
 static void radio_poll(void) { cyw43_arch_poll(); }
 static int link_state(void) { return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA); }
-static int join(void) { return cyw43_arch_wifi_connect_async(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, wifi_pass[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN); }
-static void leave(void) { cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); }
+static int join(void) { return cyw43_arch_wifi_connect_async(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, !wifi_pass[0] ? CYW43_AUTH_OPEN : sae ? CYW43_AUTH_WPA3_WPA2_AES_PSK : CYW43_AUTH_WPA2_MIXED_PSK); }
+static void leave(void) { cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); netif_set_link_down(nif); }	/* at once, not when the chip says so */
 static int rssi(void) { int32_t r = 0; cyw43_wifi_get_rssi(&cyw43_state, &r); return r; }
 static int led(bool on) { return cyw43_gpio_set(&cyw43_state, CYW43_WL_GPIO_LED_PIN, on); }
 #define NSCAN 12
@@ -343,6 +346,11 @@ static int scan(char *r, unsigned max, bool start)
 }
 #endif
 
+static int refusal;			/* why the last attempt failed; the driver soon forgets it */
+static bool due;			/* an attempt is waiting: the chip reports a hang-up late, and that would undo a join */
+static void attempt(bool hang_up) { if (hang_up) leave(); due = true; next_try = ssh_ms() + (hang_up ? 500 : 0); }
+/* A first refusal may only mean the other kind of security, so it is not reported yet. */
+static bool refused(void) { return wifi_pass[0] && !failures && (refusal == CYW43_LINK_BADAUTH || refusal == CYW43_LINK_FAIL); }
 void net_poll(void)
 {
 	uint32_t now = ssh_ms(); int st;
@@ -358,10 +366,19 @@ void net_poll(void)
 		mdns_resp_add_service(nif, HOST, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
 		sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init();
 	}
+	if (due) {
+		if ((int32_t)(now - next_try) >= 0) { due = false; next_try = now + 15000; refusal = join() ? CYW43_LINK_FAIL : 0; }
+		return;
+	}
+	if (st < 0 && !refusal) { refusal = st; if (refused()) next_try = now + 1000; }
 	/* Out of range, wrong password, router restarting: try again every 15 s, for ever. A link
 	 * that is lost still reads as "joining", so an attempt that leads nowhere counts as well. */
-	if (st == CYW43_LINK_UP) next_try = now + 15000;
-	else if ((int32_t)(now - next_try) >= (st > CYW43_LINK_DOWN ? 15000 : 0)) { next_try = now + 15000; if (st > CYW43_LINK_DOWN) leave(); join(); }
+	if (st == CYW43_LINK_UP) next_try = now + 15000, failures = 0, refusal = 0;
+	else if ((int32_t)(now - next_try) >= (st == CYW43_LINK_NOIP ? 30000 : st > CYW43_LINK_DOWN ? 15000 : 0)) {
+		if (refusal == CYW43_LINK_BADAUTH || refusal == CYW43_LINK_FAIL) sae = !sae;
+		if (failures < 255) failures++;
+		attempt(st > CYW43_LINK_DOWN);
+	}
 }
 
 /* ---- requests from Linux programs ---- */
@@ -394,18 +411,18 @@ int net_request(const char *q, char *r, unsigned max)
 		const char *s = q + 5, *p = strchr(s, '\n');
 		if (!p || p == s || p - s > 32 || strlen(p + 1) > 63) return -22;
 		if ((ret = radio_on())) return ret;
-		if (want_wifi) leave();
+		attempt(want_wifi);
 		memset(wifi_ssid, 0, sizeof wifi_ssid); memcpy(wifi_ssid, s, p - s); strcpy(wifi_pass, p + 1);
-		want_wifi = true; next_try = ssh_ms() + 15000; ssh_listen();
-		if (join()) { want_wifi = false; return -5; }
-		return 0;
+		want_wifi = true; sae = false; failures = refusal = 0; ssh_listen(); return 0;
 	}
-	if (!strcmp(q, "leave")) { if (want_wifi) want_wifi = false, leave(); return 0; }
+	if (!strncmp(q, "country ", 8)) { country = CYW43_COUNTRY(q[8] & ~32, q[9] & ~32, 0); return 0; }
+	if (!strcmp(q, "leave")) { if (want_wifi) want_wifi = due = false, leave(); return 0; }
 	if (!strcmp(q, "scan")) return (ret = radio_on()) ? ret : scan(r, max, true);
 	if (!strcmp(q, "scanned")) return radio ? scan(r, max, false) : -19;
 	if (!strcmp(q, "net")) {
 		static const char *const st[] = { "wrong password", "network not found", "failed", "down", "joining", "getting an address", "connected" };
 		int s = want_wifi && radio ? link_state() : 9, n = 0;
+		if (s <= CYW43_LINK_JOIN) s = due || refused() ? CYW43_LINK_JOIN : refusal ? refusal : s;
 		if (s == 9) { snprintf(r, max, "Wi-Fi: off\n"); return 0; }
 		r += snprintf(r, max, "Wi-Fi: %s, %s\n", wifi_ssid, s >= -3 && s <= 3 ? st[s + 3] : "?");
 		if (s == CYW43_LINK_UP) {
