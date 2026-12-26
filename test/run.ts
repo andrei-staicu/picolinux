@@ -24,8 +24,12 @@ function cutPower() {
 if (mcu.adc) mcu.adc.onADCRead = (ch: number) => { const t = mcu.clock.nanos / 1e6, a = mcu.adc; a.channelValues[0] = 2048 + 1200 * Math.sin(6.2832 * t) + 400 * Math.sin(18.85 * t) + Math.random() * 12 | 0; a.channelValues[1] = t % 0.5 < 0.15 ? 3700 : 60; a.currentChannel = ch; a.sampleAlarm.schedule(a.sampleTime * 1000); };
 // parts on the pins: an I2C memory at 0x50 that counts, and UART0 wired back to itself
 { let reg = 0, first = true; const b = mcu.i2c[0];
-  b.onStart = () => b.completeStart(); b.onConnect = (a: number, m: number) => { first = m === 0 || true; b.completeConnect(a === 0x50); };
-  b.onWriteByte = (v: number) => { if (first) reg = v; first = false; b.completeWrite(true); }; b.onReadByte = () => b.completeRead((0xa0 + reg++) & 255); b.onStop = () => b.completeStop();
+  // and at 0x3c a display with an SSD1306; OLED=file keeps what it shows as a picture
+  let who = 0, ctl = 0, page = 0, col = 0, args = 0; const ram = new Uint8Array(1024), shown = process.env.OLED;
+  const command = (v: number) => { if (args) args--; else if ((v & 0xf8) === 0xb0) page = v & 7; else if (v < 16) col = col & 0xf0 | v; else if (v < 32) col = col & 15 | (v & 15) << 4; else if ([0xd5, 0xa8, 0xd3, 0x8d, 0x20, 0xda, 0x81, 0xd9, 0xdb].includes(v)) args = 1; };
+  const keep = () => { const o = Buffer.alloc(8192); for (let i = 0; i < 8192; i++) o[i] = ram[(i >> 10) * 128 + i % 128] >> (i >> 7 & 7) & 1 ? 255 : 0; fs.writeFileSync(shown, Buffer.concat([Buffer.from('P5\n128 64\n255\n'), o])); }; if (shown) { setInterval(keep, 500).unref(); process.on('exit', keep); }
+  b.onStart = () => b.completeStart(); b.onConnect = (a: number, m: number) => { first = true; who = a; args = 0; b.completeConnect(a === 0x50 || a === 0x3c); };
+  b.onWriteByte = (v: number) => { if (who === 0x3c) { if (first) ctl = v; else if (ctl & 0x40) { ram[page * 128 + col] = v; col = (col + 1) % 128; } else command(v); } else if (first) reg = v; first = false; b.completeWrite(true); }; b.onReadByte = () => b.completeRead((0xa0 + reg++) & 255); b.onStop = () => b.completeStop();
   mcu.uart[0].onByte = (v: number) => mcu.uart[0].feedByte(v ^ (v >= 97 && v <= 122 ? 32 : 0)); }
 // STRICT=1: report any use of the flash by a core or by DMA while it is being erased or programmed (the chip faults, the emulator does not)
 const STRICT = !!process.env.STRICT, qmi = mcu.xipQmi; const bad = new Map<string, number>(); let writes = 0, wasDirect = false;
