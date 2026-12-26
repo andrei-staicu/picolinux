@@ -21,7 +21,8 @@ static int spawn(const char *tty, int raw, char *const *argv)
 }
 static int spare(const char *path)	/* has contents? */
 { struct stat64 st; return sys(NR_stat64, path, &st) >= 0 && st.size > 0; }
-/* /etc and /root live in flash. The first start fills /etc from /usr/share/etc. */
+/* /etc and /root live in flash. The first start fills /etc from /usr/share/etc; os-release comes last, so a
+ * power cut in the middle only means that it is done again. */
 static void __attribute__((noinline)) storage(void)
 {
 	char b[512], name[NAMELEN] = "", from[24 + NAMELEN] = "/usr/share/etc/", to[16 + NAMELEN] = "/data/etc/"; struct stat64 st;
@@ -35,7 +36,7 @@ static void __attribute__((noinline)) storage(void)
 	if (sys(NR_lstat64, "/data/etc/os-release", &st) < 0) {
 		while (nextname("/usr/share/etc", NULL, name, name) > 0) {
 			u32 l = strlen(name) + 1; long n; memcpy(from + 15, name, l); memcpy(to + 10, name, l);
-			if (sys(NR_lstat64, to, &st) < 0 && (n = load(from, b, 512)) >= 0) { store(to, b, n); sys(NR_chmod, to, name[0] == 'r' ? 0755 : 0644); }	/* rc.local */
+			if ((n = load(from, b, 512)) >= 0) { store(to, b, n); sys(NR_chmod, to, name[0] == 'r' ? 0755 : 0644); }	/* rc.local */
 		}
 		sys(NR_symlink, "/usr/share/os-release", "/data/etc/os-release");	/* this one belongs to the system, as elsewhere */
 	}
