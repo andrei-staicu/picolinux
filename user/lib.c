@@ -93,9 +93,9 @@ int cmain(int argc, char **argv, char **envp)
 	for (n = p = argv[0]; *p; p++) if (*p == '/') n = p + 1;
 	if (*n == '-') n++;
 	for (a = applets; a->name; a++)
-		if (!strcmp(a->name, n)) {
+		if (!strcmp(APP_NAME(a), n)) {
 			int fg = 0;
-			r = a->fn(argc, argv); flush();
+			r = APP_RUN(a)(argc, argv); flush();
 			/* let the terminal take the last bytes before it is closed */
 			if (sys(NR_ioctl, 1, 0x540f, &fg) >= 0 && fg == sys(132, 0)) sys(NR_ioctl, 1, 0x5409, 1);
 			return r;

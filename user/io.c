@@ -3,7 +3,7 @@
 static int pin(const char *s) { u32 p = num(s, NULL); if (s[0] < '0' || s[0] > '9' || p > 28 || (p > 22 && p < 26)) { ps("the pin must be 0-22 or 26-28\n"); return -1; } return p; }
 static void route(u32 p, u32 func, u32 pad) { R32(PADS_BANK0 + 4 + p * 4) = pad; R32(IO_BANK0 + p * 8 + 4) = func; }
 
-static int pwm_main(int c, char **v)
+int pwm_main(int c, char **v)
 {
 	int p, servo = c == 4 && !strcmp(v[2], "servo"); u32 s, f, duty, div, top, level;
 	if (c != 4 && !(c == 3 && !strcmp(v[2], "off"))) { ps("usage: pwm PIN HERTZ PERCENT\n       pwm PIN servo DEGREES     50 Hz, 0-180\n       pwm PIN off\neven and odd neighbours (14 and 15) share one frequency\n"); return 1; }
@@ -34,7 +34,7 @@ static int i2c_step(u32 cmd)	/* one byte; the byte read, or -1 when nobody answe
 	(void)R32(ib + 0x54); return -1;
 }
 static void i2c_to(u32 addr) { R32(ib + 0x6c) = 0; R32(ib + 4) = addr; R32(ib + 0x6c) = 1; }
-static int i2c_main(int c, char **v)
+int i2c_main(int c, char **v)
 {
 	const char *e = NULL; int sda = 4, i, r = 0, found = 0; u32 a, n;
 	for (i = 0; environ[i]; i++) if (!strncmp(environ[i], "SDA=", 4)) e = environ[i] + 4;
@@ -63,7 +63,7 @@ static int i2c_main(int c, char **v)
 }
 
 /* uart BAUD [PIN]: talks through a serial port until Ctrl-C, or until the input ends and the line is quiet */
-static int uart_main(int c, char **v)
+int uart_main(int c, char **v)
 {
 	struct { int fd; short ev, re; } p = { 0, 1, 0 }; int t = c > 2 ? pin(v[2]) : 0, open = 1; u32 b, baud, div, n, quiet = 0, last, now, was = 0;
 	if (c < 2 || c > 3 || t < 0 || (t & 3) || !(baud = num(v[1], NULL))) { ps("usage: uart BAUD [PIN]   sends on PIN (0, 4, 8, 12, 16), receives on the next one; default 0\n"); return 1; }

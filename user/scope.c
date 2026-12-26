@@ -17,7 +17,7 @@ static u16 *capture(u32 ch, u32 *rate, u32 *n)
 	if (hi - lo > 60) for (i = 8; i < SCOPE_N / 2; i++) if (b[i] >= mid && b[i - 1] < mid && b[i - 8] < mid - (hi - lo) / 8) { at = i; break; }
 	*n = SCOPE_N - at; return b + at;
 }
-static int scope_main(int c, char **v)
+int scope_main(int c, char **v)
 {
 	u32 ch = c > 1 ? num(v[1], NULL) : 9, rate = c > 2 ? num(v[2], NULL) : 50000, n, i, x, y, lo, hi, w = 76, per, edges = 0, first = 0, last = 0, mn = 4095, mx = 0, mid; u16 *b;
 	if (ch > 2 && ch >= 26 && ch <= 28) ch -= 26;

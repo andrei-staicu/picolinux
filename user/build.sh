@@ -9,7 +9,7 @@ link() { # NAME STACK SOURCES..
 	arm-none-eabi-gcc $CF -Wl,--gc-sections,--emit-relocs,-z,max-page-size=4,--no-warn-rwx-segments -T user.ld -o $O/$n.elf start.S lib.c ctl.c "$@" -lgcc
 	python3 ../tools/mkflat.py $O/$n.elf $R/bin/$n $st; chmod 755 $R/bin/$n
 }
-link sh 3072 tools.c sh.c img.c net.c edit.c
+link sh 2560 tools.c sh.c img.c net.c edit.c
 link init 1600 initapp.c init.c
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 gzip -9nc index.html > $R/etc/index.html.gz; cp moon.pgm $R/etc/moon.pgm; cp profile $R/etc/profile; cp blink.sh $R/etc/blink.sh; chmod 755 $R/etc/blink.sh

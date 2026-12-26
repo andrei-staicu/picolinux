@@ -72,7 +72,9 @@ long load(const char *path, char *b, u32 n); int store(const char *path, const c
 int nextname(const char *dir, const char *pat, const char *prev, char *out);
 /* applets */
 typedef int (*main_fn)(int, char **);
-struct applet { const char *name; main_fn fn; };	/* name, zero, help; help \1 hides it */
+struct applet { int name, fn; };	/* distances from these fields to "name\0help" (help \1 hides it) and to the code */
+#define APP_NAME(a) ((const char *)&(a)->name + (a)->name)
+#define APP_RUN(a) ((main_fn)((const char *)&(a)->fn + (a)->fn))
 extern const struct applet applets[];
 int sh_main(int, char **); int init_main(int, char **);
 struct stat64 { u64 dev; u8 p0[4]; u32 ino_; u32 mode, nlink, uid, gid; u64 rdev; u8 p3[4];

@@ -1,7 +1,7 @@
 /* PicoLinux shell. No fork() without an MMU, so everything runs through vfork+exec
  * and compound commands are interpreted by re-walking the source text. */
 #include "pico.h"
-#define NARG 24
+#define NARG 64
 #define NENV 16
 struct termios { u32 i, o, c, l; u8 line, cc[19]; };
 static struct termios cooked;

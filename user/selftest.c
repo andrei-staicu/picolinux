@@ -11,7 +11,7 @@ static u32 ram_block(u32 *p, u32 n)	/* returns the number of wrong words */
 	}
 	return e;
 }
-static int selftest_main(int c, char **v)
+int selftest_main(int c, char **v)
 {
 	const u32 *seal = (const u32 *)0x1007fff0; const u8 *f = (const u8 *)0x10000000; char *const r = scratch;
 	void *blk[16]; u32 len[16], n = 0, sz, i, k, e = 0, crc = ~0u, tab[16]; struct ts t = { 0, 50000000 }; int m, fd; long x;

@@ -11,7 +11,7 @@ static int send_file(const char *path)
 	while ((r = sys(NR_read, fd, scratch, 1024)) > 0) if (sys(NR_write, 1, scratch, r) < 0) break;
 	return r < 0;
 }
-static int web_main(int c, char **v)
+int web_main(int c, char **v)
 {
 	char *p, *q, *a[16]; int n = 0; long r;
 	if (c == 2 && (!strcmp(v[1], "on") || !strcmp(v[1], "off"))) {
