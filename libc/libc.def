@@ -317,3 +317,6 @@ pl_new pl_new
 pl_begin pl_begin
 pl_break pl_break
 pl_after pl_after
+pl_ask pl_ask
+pl_answer pl_answer
+pl_fetched pl_fetched
