@@ -11,8 +11,10 @@ void *mem(u32 n) { char *p; n = (n + 3) & ~3u; if (n > 1024) return more_((n + 4
 /* trees live until the function is written */
 struct pool { struct pool *next; char b[4092]; }; static struct pool *pool_, *full; static u32 used = 4092;
 void *tmp_(u32 n) { void *p; n = (n + 3) & ~3u; if (n > 4092) return more_(n); if (used + n > 4092) { struct pool *q = full; if (q) full = q->next; else q = (struct pool *)more_(4096); q->next = pool_; pool_ = q; used = 0; } p = pool_->b + used; memset(p, 0, n); used += n; return p; }
+int brief_; static void *some(u32 n) { return brief_ ? tmp_(n) : mem(n); }	/* Picoline looks several times: what one look makes goes away with its trees */
 void drop_trees(void) { while (pool_) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = 4092; }
 void (*on_error)(void);
+void trees_since(void **m, int back) { if (!back) { m[0] = pool_; m[1] = (void *)used; return; } while (pool_ != m[0]) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = (u32)m[1]; }	/* remembers, or gives back what came after */
 void die(const char *m, const char *nm)
 { if (on_error) on_error(); flush(); ofd = 2; if (file_) pf("%s:%d: ", file_, line_); ps("error: "); if (nm) { for (; *m; m++) if (*m == '@') ps(nm); else pc(*m); } else ps(m); pc('\n');
   if (file_) { u32 n; int l = line_; const char *f = file_; char *t; file_ = NULL; if ((t = whole(f, &n, NULL))) { while (--l > 0 && (t = strchr(t, '\n'))) t++; if (t) { while (*t == ' ' || *t == '\t') t++; if (*t) { ps("    "); for (l = 0; *t && *t != '\n' && l < 100; l++) pc(*t++); pc('\n'); } } } }
@@ -26,13 +28,13 @@ static struct grow T, D, R, F, L;		/* text, data, relocations, places to fill in
 u32 nbss = 640; u8 *data_; u32 ndata;
 /* ---- types ---- */
 type *ptr_to(type *t) { type *p; if (t->ptr) return t->ptr; p = mem(sizeof *p); p->k = T_PTR; p->uns = 1; p->size = p->align = 4; p->of = t; return t->ptr = p; }
-type *array_of(type *t, int n) { type *p = mem(sizeof *p); p->k = T_ARRAY; p->of = t; p->n = n; p->size = n * t->size; p->align = t->align; return p; }
-type *func_of(type *r) { type *p = mem(sizeof *p); p->k = T_FUNC; p->of = r; p->size = p->align = 1; return p; }
+type *array_of(type *t, int n) { type *p = some(sizeof *p); p->k = T_ARRAY; p->of = t; p->n = n; p->size = n * t->size; p->align = t->align; return p; }
+type *func_of(type *r) { type *p = some(sizeof *p); p->k = T_FUNC; p->of = r; p->size = p->align = 1; return p; }
 int isint(type *t) { return t->k >= T_BOOL && t->k <= T_INT; } int num_(type *t) { return isint(t) || t->k == T_FLOAT; } int scalar(type *t) { return num_(t) || t->k == T_PTR; }
 /* ---- symbols ---- */
 static sym *scope_, *locals; static int level;
 void enter(void) { level++; } void leave_(void) { for (; scope_ && scope_->lev == level; scope_ = scope_->up) if (scope_->kind == K_TAG) scope_->nm->tag = scope_->hide; else scope_->nm->s = scope_->hide; level--; }
-sym *declare(name *nm, type *t, int kind) { sym *s = mem(sizeof *s); s->nm = nm; s->t = t; s->kind = kind; s->lev = level; if (nm) { if (kind == K_TAG) s->hide = nm->tag, nm->tag = s; else s->hide = nm->s, nm->s = s; s->up = scope_; scope_ = s; } return s; }
+sym *declare(name *nm, type *t, int kind) { sym *s = some(sizeof *s); s->nm = nm; s->t = t; s->kind = kind; s->lev = level; if (nm) { if (kind == K_TAG) s->hide = nm->tag, nm->tag = s; else s->hide = nm->s, nm->s = s; s->up = scope_; scope_ = s; } return s; }
 sym *local(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->next = locals; locals = s; return s; }
 sym *global(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->glob = 1; return s; }
 void begin_function(void) { locals = NULL; }
@@ -185,14 +187,14 @@ node *text(const char *s, u32 n)
  u32 i; node *r; sym *v;	/* the same text is kept once */
 	for (i = 0; i < S.n; i += 8) { u32 *e = (u32 *)(S.p + i); if (e[1] == n && !memcmp(D.p + e[0], s, n)) break; }
 	if (i >= S.n) { u32 o = data_room(n + 1, 1); memcpy(D.p + o, s, n); D.p[o + n] = 0; grow(&S, 8); ((u32 *)(S.p + S.n))[0] = o; ((u32 *)(S.p + S.n))[1] = n; S.n += 8; i = S.n - 8; }
-	v = mem(sizeof *v); v->t = array_of(&t_char, n + 1); v->kind = K_VAR; v->glob = v->def = 1; v->off = *(u32 *)(S.p + i); r = mk(N_VAR, v->t, NULL, NULL); r->s = v; return r;
+	v = some(sizeof *v); v->t = array_of(&t_char, n + 1); v->kind = K_VAR; v->glob = v->def = 1; v->off = *(u32 *)(S.p + i); r = mk(N_VAR, v->t, NULL, NULL); r->s = v; return r;
 }
 void start_again(void) { T.n = 4; D.n = 4; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = NULL; drop_trees(); }	/* the second look at a program knows its types */
 sym *swap_locals(sym *s) { sym *o = locals; locals = s; return o; }
 /* ---- library ---- */
 static char *libnames;
 int libindex(const char *s) { u32 n; char *p, *e; int i = 0; if (!libnames) { const char *f = env("CC_LIB"); libnames = whole(f ? f : "/usr/lib/libc.names", &n, NULL); if (!libnames) die("/usr/lib/libc.names is missing", NULL); } for (p = libnames; *p; p = e + 1, i++) { if (!(e = strchr(p, '\n'))) break; if ((u32)(e - p) == strlen(s) && !strncmp(p, s, e - p)) return i; } return -1; }
-sym *library(const char *s, type *t) { name *n = intern(s, strlen(s)); sym *f = mem(sizeof *f); f->nm = n; f->t = t; f->kind = K_FUNC; f->off = -1; if ((f->v = libindex(s)) < 0) die("the library has no '@'", s); return f; }
+sym *library(const char *s, type *t) { name *n = intern(s, strlen(s)); sym *f = some(sizeof *f); f->nm = n; f->t = t; f->kind = K_FUNC; f->off = -1; if ((f->v = libindex(s)) < 0) die("the library has no '@'", s); return f; }
 /* ---- instructions ---- */
 static void h(u32 x) { grow(&T, 4); T.p[T.n++] = x; T.p[T.n++] = x >> 8; } static void w(u32 a, u32 b) { h(a); h(b); }
 static void fill(int kind, u32 at, int v, void *s) { u32 *p; grow(&F, 16); p = (u32 *)(F.p + F.n); p[0] = kind; p[1] = at; p[2] = v; p[3] = (u32)s; F.n += 16; }

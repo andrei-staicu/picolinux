@@ -171,6 +171,13 @@ static int move(int k)			/* keys that only move; 1 when it was one */
 }
 static void type(int k)			/* a character, with the rest of its UTF-8 bytes */
 { char ch = k; int more = k >= 0xf0 ? 3 : k >= 0xe0 ? 2 : k >= 0xc0; insert(&ch, 1); while (more-- && (k = key()) >= 0) { ch = k; insert(&ch, 1); } }
+/* .pico and .py files are made of blocks: a new line begins under the last one, Tab and Backspace go in steps of
+ * four. Not while more keys are waiting: pasted text has its own blanks. */
+static int stepped(void) { u32 l = strlen(path); struct { int fd; short want, got; } p = { 0, 1, 0 }; if (!((l > 5 && !strcmp(path + l - 5, ".pico")) || (l > 3 && !strcmp(path + l - 3, ".py")))) return 0; return play || sys(NR_poll, &p, 1, 0) == 0; }
+static void enter(void) { u32 a = begin(cur), k = 0; int s = stepped(), more = s && cur > a && t[cur - 1] == ':'; while (a + k < cur && t[a + k] == ' ') k++; insert("\n", 1); if (s) { if (more) k += 4; while (k--) insert(" ", 1); } full = 1; }
+static void tab(void) { u32 k; if (!stepped()) { type('\t'); return; } for (k = 4 - (cur - begin(cur)) % 4; k--; ) insert(" ", 1); }
+static void rub(int fwd);
+static void back(void) { u32 a = begin(cur), k = cur - a, i; for (i = a; i < cur && t[i] == ' '; i++) ; if (k && i == cur && stepped()) { k = (k - 1) % 4 + 1; cut(cur - k, cur); } else rub(0); }
 static void rub(int fwd) { u32 a = fwd ? cur : prev(cur), b = fwd ? next(cur) : cur, i; if (a == b) return; for (i = a; i < b; i++) if (t[i] == '\n') full = 1; cut(a, b); }
 static const char keyhelp[] = "nano: arrows move, ^O or ^S saves, ^X leaves, ^K cuts lines, ^U pastes, ^W searches, M-U undoes";
 
@@ -210,9 +217,9 @@ static int nano_key(int k)		/* 1 to leave */
 	else if (k == 12) full = 1;
 	else if (k == 25 || k == 22) return move(256 + (k == 25 ? 'U' : 'V')), 0;
 	else if (k == 512 + '\\' || k == 512 + '|') cur = 0; else if (k == 512 + '/') cur = n;
-	else if (k == 127 || k == 8 || k == 256 + 'X' || k == 4) { keep(); rub(k == 4 || k == 256 + 'X'); }
-	else if (k == '\r' || k == '\n') { if (!typing) keep(); typing = 1; insert("\n", 1); full = 1; }
-	else if (k == '\t' || (k >= 32 && k < 256)) { if (!typing) keep(); typing = 1; type(k); }
+	else if (k == 127 || k == 8 || k == 256 + 'X' || k == 4) { keep(); if (k == 4 || k == 256 + 'X') rub(1); else back(); }
+	else if (k == '\r' || k == '\n') { if (!typing) keep(); typing = 1; enter(); }
+	else if (k == '\t' || (k >= 32 && k < 256)) { if (!typing) keep(); typing = 1; if (k == '\t') tab(); else type(k); }
 	return 0;
 }
 /* ---- vi ---- */
@@ -266,10 +273,10 @@ static int vi_key(int k)
 	if (ins) {
 		if (k == 27 || k == 3) { ins = 0; if (cur > begin(cur)) cur = prev(cur); }
 		else if (k >= 256) return move(k) == 2 ? 2 : 0;
-		else if (k == 8 || k == 127) rub(0);
-		else if (k == '\r' || k == '\n') insert("\n", 1), full = 1;
+		else if (k == 8 || k == 127) back();
+		else if (k == '\r' || k == '\n') enter();
 		else if (k == 23) { a = cur; vi_move('b', 1, 0); cut(cur, a); full = 1; }
-		else if (k == '\t' || k >= 32) type(k);
+		else if (k == '\t') tab(); else if (k >= 32) type(k);
 		return 0;
 	}
 	while (k >= '1' && k <= '9' ? 1 : k == '0' && cnt) cnt = cnt * 10 + k - '0', k = key();
