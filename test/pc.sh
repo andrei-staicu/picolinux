@@ -63,7 +63,7 @@ S
 cd "$D/../user"
 arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DVERSION='"pc"' \
 	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -I. -o "$R/bin/sh" "$O/start.S" "$O/exec.c" \
-	lib.c ctl.c tools.c sh.c files.c text.c system.c less.c img.c net.c edit.c -lgcc
+	lib.c ctl.c tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c -lgcc
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 cp -r etc share/* "$R/usr/share/"; cp etc/* "$R/etc/"; ln -s bin "$R/sbin"; ln -s ../bin "$R/usr/bin"; ln -s /data/local "$R/usr/local"
 Q=$(which qemu-arm); cp "$Q" "$R/"; for l in $(ldd "$Q" | grep -o '/[^ ]*'); do case $l in */ld-*) mkdir -p "$R$(dirname $l)"; cp -L $l "$R$l";; *) cp -L $l "$R/lib/";; esac; done

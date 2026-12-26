@@ -230,6 +230,7 @@ static void out_service(struct conn *c, struct port *p)
 	if (c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
 	if (c->s.started) while (c->pcb && (n = MIN(ssh_room(&c->s), sizeof b)) && (n = ch_get(&c->s, b, n))) ssh_out(&c->s, b, n);
 	if (c->peer_gone && c->pcb && !c->q) { tcp_arg(c->pcb, NULL); tcp_err(c->pcb, NULL); if (tcp_close(c->pcb) != ERR_OK) tcp_abort(c->pcb); c->pcb = NULL; }
+	if (!c->pcb && c->s.started && p->out_r != p->out_w) { p->out_r = p->out_w; __dmb(); net_bell(); }	/* nobody is there to read it */
 	if (p->used) c->s.chan = true;		/* the program has opened the terminal... */
 	if (c->s.chan ? !p->used && (p->out_r == p->out_w || !c->pcb) : ssh_ms() - c->left > 10000) {	/* ...and left */
 		if (c->q) { if (c->pcb) tcp_recved(c->pcb, c->q->tot_len); pbuf_free(c->q); c->q = NULL; }

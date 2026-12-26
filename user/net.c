@@ -1,5 +1,6 @@
 /* network commands: wifi, ip, ping, wget, curl, nc, passwd, sshkey */
 #include "pico.h"
+#include "tls.h"
 static int ask(const char *q, char *b, u32 max, int hide)
 {
 	struct termios t; int tty = term(0, &t); long r;
@@ -114,14 +115,14 @@ static int dial(const char *host, const char *port, char *line)
 	sys(NR_close, fd); return e;
 }
 /* Waits up to 0.2 s: bytes read, 0 for nothing yet, -1 when the other side has finished. */
-static long hear(int fd, char *b, u32 n, const char *line)
+long hear(int fd, char *b, u32 n, const char *line)
 {
 	char r[16]; long k = sys(NR_read, fd, b, n);
 	if (k > 0) return k;
 	if (pico(line, r, sizeof r) >= 0 && r[0] == 'o') return 0;
 	k = sys(NR_read, fd, b, n); return k > 0 ? k : -1;
 }
-static int say(int fd, const char *b, u32 n)
+int say(int fd, const char *b, u32 n)
 { long r; while (n) { if ((r = sys(NR_write, fd, b, n)) <= 0) return -1; b += r; n -= r; } return 0; }
 int nc_main(int c, char **v)
 {
@@ -135,7 +136,10 @@ int nc_main(int c, char **v)
 	}
 	sys(NR_close, fd); return 0;
 }
-/* wget and curl: HTTP/1.0 without encryption */
+/* wget and curl: HTTP/1.0, also over TLS */
+static long hear1(int fd, char *b, u32 n, const char *line) { return tls_on() ? tls_hear(b, n) : hear(fd, b, n, line); }
+static int say1(int fd, const char *b, u32 n) { return tls_on() ? tls_say(b, n) : say(fd, b, n); }
+static void hang(int fd) { tls_close(); sys(NR_close, fd); }
 enum { W_q = 1, W_O = 2 };				/* wget -q -O FILE */
 enum { K_s = 1, K_S = 2, K_f = 4, K_L = 8, K_i = 16, K_I = 32, K_O = 64, K_o = 128, K_X = 256, K_d = 512, K_H = 1024, K_k = 2048, K_v = 4096 };
 static char *add(char *p, const char *s) { u32 n = strlen(s); if (p && p + n < scratch + 1000) { memcpy(p, s, n); return p + n; } return NULL; }
@@ -149,15 +153,15 @@ static void progress(const char *name, u32 got, u32 want, u32 t0)
 int wget_main(int c, char **v)
 {
 	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[4] = { NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
-	int fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet; long r, n; u32 got, want, t0, last, f;
-	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kv", a) : opts(&c, &v, "qO:", a);
+	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet; long r, n; u32 got, want, t0, last, f;
+	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kv", a) : opts(&c, &v, "qO:k", a);
 	if (c != 1) return usage();
 	if (strlen(v[0]) > 500) return fail(v[0], 36);
 	memcpy(url, v[0], strlen(v[0]) + 1); if (curl) file = a[0], data = a[2]; else file = a[0];
 	method = curl && a[1] ? a[1] : curl && f & K_I ? "HEAD" : data ? "POST" : "GET"; quiet = curl ? f & K_s : f & W_q;
 again:
 	h = url; port = "80"; got = want = 0;
-	if (!strncmp(h, "https://", 8)) return bad(hops ? "the address moved to https, which needs encryption that is not here" : "https needs encryption that is not here; only http works") + 3;
+	if ((tls = !strncmp(h, "https://", 8))) h += 8, port = "443";
 	if (!strncmp(h, "http://", 7)) h += 7;
 	if ((path = strchr(h, '/'))) *path = 0;
 	if ((q = strchr(h, '#'))) *q = 0;
@@ -169,32 +173,33 @@ again:
 	n = p - b; if (path) *path = '/';
 	{ char host[72]; u32 k = 0; while (h[k] && h[k] != '/' && k < 71) host[k] = h[k], k++; host[k] = 0; if ((q = strchr(host, ':'))) *q = 0, port = q + 1;
 	  if ((fd = dial(host, port, line)) < 0) return fail(host, fd) + 3;
-	  if (say(fd, b, n) || (data && say(fd, data, strlen(data)))) return fail(host, 32); }
-	for (n = 0, idle = 0, q = NULL; n < 1000 && !q && idle < 75; ) { r = hear(fd, b + n, 1000 - n, line); if (r < 0) break; idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(b, "\r\n\r\n"); }
-	if (!q || n < 12) { sys(NR_close, fd); return fail(h, 71); }
+	  if (tls && tls_open(fd, line, host, !(f & (curl ? K_k : 4)))) { sys(NR_close, fd); bad(tls_why()); return curl ? 60 : 5; }
+	  if (say1(fd, b, n) || (data && say1(fd, data, strlen(data)))) return fail(host, 32); }
+	for (n = 0, idle = 0, q = NULL; n < 1000 && !q && idle < 75; ) { r = hear1(fd, b + n, 1000 - n, line); if (r < 0) break; idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(b, "\r\n\r\n"); }
+	if (!q || n < 12) { hang(fd); return fail(h, 71); }
 	*q = 0; q += 4; code = num(b + 9, NULL);
 	for (p = b; (p = strchr(p, '\n')); ) {
 		p++;
 		if (!strncmp(p + 1, "ontent-", 7) && !strncmp(p + 9, "ength: ", 7)) want = num(p + 16, NULL);
 		if (code / 100 == 3 && hops < 5 && (!curl || f & K_L) && !strncmp(p + 1, "ocation: ", 9)) {
 			char *e = p + 10; for (r = 0; e[r] && e[r] != '\r' && r < 500; r++) ;
-			sys(NR_close, fd); hops++; e[r] = 0;
+			hang(fd); hops++; e[r] = 0;
 			if (e[0] == '/') { n = path ? path - url : (long)strlen(url); if (n + r > 500) return fail(e, 36); memcpy(url + n, e, r + 1); } else memcpy(url, e, r + 1);
 			if (!quiet && !curl) { flush(); ofd = 2; pf("Location: %s\n", url); flush(); ofd = 1; }
 			goto again;
 		}
 	}
 	name = file; if (!name && (!curl || f & K_O)) { char *e = path ? path + 1 : url; if ((p = strchr(e, '?'))) *p = 0; for (name = p = e; path && *p; p++) if (*p == '/') name = p + 1; if (!path || !*name) name = "index.html"; }
-	if (curl ? code >= 400 && f & K_f : code != 200 && code != 206) { if ((p = strchr(b, '\r'))) *p = 0; sys(NR_close, fd); flush(); ofd = 2; pf("%s: the server answered %s\n", me, b + 9); flush(); ofd = 1; return curl ? 22 : 8; }
-	if (curl && f & (K_i | K_I)) { ps(b); ps("\r\n\r\n"); flush(); if (f & K_I) { sys(NR_close, fd); return 0; } }
-	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { sys(NR_close, fd); return fail(name, out); }
+	if (curl ? code >= 400 && f & K_f : code != 200 && code != 206) { if ((p = strchr(b, '\r'))) *p = 0; hang(fd); flush(); ofd = 2; pf("%s: the server answered %s\n", me, b + 9); flush(); ofd = 1; return curl ? 22 : 8; }
+	if (curl && f & (K_i | K_I)) { ps(b); ps("\r\n\r\n"); flush(); if (f & K_I) { hang(fd); return 0; } }
+	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { hang(fd); return fail(name, out); }
 	bar = !quiet && out != 1 && term(2, NULL);
 	t0 = last = seconds10();
-	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear(fd, b, 1000, line)) {
-		idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) != r) { fail(out == 1 ? "standard output" : name, n < 0 ? n : 28); sys(NR_close, fd); return 3; }
+	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear1(fd, b, 1000, line)) {
+		idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) != r) { fail(out == 1 ? "standard output" : name, n < 0 ? n : 28); hang(fd); return 3; }
 		if (bar && seconds10() - last >= 5) last = seconds10(), progress(name, got, want, t0);
 	}
-	sys(NR_close, fd);
+	hang(fd);
 	if (bar) progress(name, got, want, t0), sys(NR_write, 2, "\n", 1);
 	if (!quiet && !curl && out != 1) { flush(); ofd = 2; pf("'%s' saved [%u]\n", name, got); flush(); ofd = 1; }
 	return want && got != want ? bad("the transfer ended early") + 3 : 0;

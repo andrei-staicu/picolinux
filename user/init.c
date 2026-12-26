@@ -47,6 +47,10 @@ static void network(void)
 	char b[176]; int n;
 	memcpy(b, "host ", 6);
 	if ((n = load("/etc/hostname", b + 5, 24)) > 0) { while (n && b[4 + n] <= ' ') n--; b[5 + n] = 0; sys(NR_sethostname, b + 5, n); pico(b, NULL, 0); }
+	if ((n = sys(NR_open, "/dev/urandom", 2, 0)) >= 0) {	/* the kernel's random numbers begin with some from the hardware */
+		struct { int bits, size; char d[64]; } e = { 256, 64 }; if (pico("newkey", b, 65) >= 64) memcpy(e.d, b, 64), sys(NR_ioctl, n, 0x40085203, &e);
+		sys(NR_close, n);
+	}
 	if (mbx->safe) return;
 	memcpy(b, "key ", 5);
 	if (!spare("/etc/ssh_host_key") && pico("newkey", b, 65) >= 0) store("/etc/ssh_host_key", b, 64);

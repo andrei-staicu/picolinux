@@ -10,7 +10,7 @@ link() { # NAME STACK SOURCES..
 	python3 ../tools/mkflat.py $O/$n.elf $R/bin/$n $st; chmod 755 $R/bin/$n
 }
 # data + bss + stack + arguments must stay under 8 KB, or every process takes 12
-link sh 3584 tools.c sh.c files.c text.c system.c less.c img.c net.c edit.c
+link sh 3584 tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c
 link init 2400 initapp.c init.c
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 cp -r etc share/* $S/; sed -i "s/@VERSION@/$VERSION/" $S/os-release; chmod 755 $S/examples/*.sh $S/etc/rc.local

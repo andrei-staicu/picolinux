@@ -3,7 +3,7 @@
 #define PICO_H
 typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8;
 typedef unsigned long long u64; typedef long long s64;
-typedef unsigned long size_t; typedef long ssize_t;
+typedef __SIZE_TYPE__ size_t; typedef long ssize_t;
 #define NULL ((void *)0)
 #include <stdarg.h>
 /* syscalls */
