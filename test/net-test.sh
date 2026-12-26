@@ -32,7 +32,7 @@ ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompt
 for i in 1 2; do ssh-keygen -q -t ed25519 -N '' -C "tester $i" -f $W/id$i; done; $S sshkey add < $W/id1.pub > /dev/null
 K="ssh $O -o BatchMode=yes -o IdentitiesOnly=yes"; ok "login with a key" "$($K -i $W/id1 root@$IP echo in)" in
 $K -i $W/id2 root@$IP true 2>/dev/null; ok "unknown key refused" $? 255
-$S sshkey add --only "'cat /etc/hostname'" < $W/id2.pub > /dev/null; ok "a key tied to a command" "$(for c in 'echo no' '' 'sh -c id'; do echo id | $K -i $W/id2 root@$IP $c 2>/dev/null; done; echo pwd | sftp -i $W/id2 -o BatchMode=yes -o IdentitiesOnly=yes $O root@$IP 2>&1 | grep -c Connected; $S 'sshkey; sshkey del 2' | sed -n 2p)" "$(printf 'pico\npico\npico\n0\n2  only: cat /etc/hostname')"
+$S sshkey add --only "'cat /etc/hostname'" < $W/id2.pub > /dev/null; ok "a key tied to a command" "$(for c in 'echo no' '' 'sh -c id'; do echo id | $K -i $W/id2 root@$IP $c 2>/dev/null; done; echo pwd | sftp -i $W/id2 -o BatchMode=yes -o IdentitiesOnly=yes $O root@$IP 2>&1 | grep -c Connected; $S 'sshkey; sshkey del 2' | sed -n '2s, *$,,p')" "$(printf 'pico\npico\npico\n0\n2  only: cat /etc/hostname')"
 if [ "$PART" = 3 ]; then python3 "$D/users.py" $IP; ok "six people at once" $? 0; exit $bad; fi	# PART=1, 2 and 3 do one part each; 3 only so
 if [ "$PART" != 2 ]; then
 $S 'crash' >/dev/null 2>&1; ok "crash over SSH stays in its session" $? 139

@@ -20,7 +20,10 @@ def reads(p, until, t=60):
             if not d: break
             o += d
     return o
-run('true'); start = free(3); print('free with nobody else:', start, 'KB')
+run('true'); print('free with nobody else:', free(3), 'KB')
+p = [ssh('', '-tt') for _ in range(6)]; [reads(x, b'# ') for x in p]
+for x in p: x.stdin.write(b'exit\r'); x.stdin.flush(); x.wait(60)
+start = free(3); print('and after the first six (the kernel keeps a little for the next time):', start, 'KB')
 # how long a key takes, with 1, 2, 4, 6 people at the prompt; all of them type
 for n in (1, 2, 4, 6):
     p = [ssh('', '-tt') for _ in range(n)]

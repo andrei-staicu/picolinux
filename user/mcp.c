@@ -247,23 +247,23 @@ static void list(void)
 	}
 	ps("]"); cache(); ps("}}\n"); flush();
 }
+static void decimal(char *b, u32 x) { char *q = b + 11; *q = 0; do *--q = '0' + x % 10; while (x /= 10); memmove(b, q, b + 12 - q); }
 static void call(void)
 {
 	const char *name = get(J->params, "name"), *g = get(J->params, "arguments"); int k; char *a[5], *s; long n; u32 secs, most; char d1[12], d2[12], d3[12];
 	if (!name || *name != '"' || (g && *g != '{')) { error(E_PARAMS, "tools/call needs a name, and arguments as an object", NULL); return; }
 	for (k = 0; *tool(k) && !same(name, tool(k)); k++) ;
 	if (!*tool(k) || (J->ro && k >= LOOKING)) { text((char *)name); error(E_PARAMS, *tool(k) ? "Not in read-only mode: " : "Unknown tool: ", name); return; }
-	#define NUM(b, v) do { u32 x = v; char *q = b + 11; *q = 0; do *--q = '0' + x % 10; while (x /= 10); memmove(b, q, b + 12 - q); } while (0)
 	secs = number(g, "timeout_s", 20, 3600); if (!secs) secs = 1; most = number(g, "max_output", 8000, 60000);
 	if (k == 0) { status_(); return; }
 	if (k == 3) { analog(number(g, "pin", 99, 99)); return; }
 	if (k == 2 || k == 7) {
 		const char *p = get(g, "pin"), *t = get(g, "state"); a[0] = "gpio"; a[1] = NULL;
-		if (p) { u32 x = number(g, "pin", 99, 99); if (x > 28 || (x > 22 && x < 26)) { tell("pin must be 0 to 22 or 26 to 28", NULL, 1); return; } NUM(d1, x); a[1] = d1; a[2] = NULL; }
+		if (p) { u32 x = number(g, "pin", 99, 99); if (x > 28 || (x > 22 && x < 26)) { tell("pin must be 0 to 22 or 26 to 28", NULL, 1); return; } decimal(d1, x); a[1] = d1; a[2] = NULL; }
 		if (k == 7) {
 			if (!p || !t) { tell("pin and state are needed", NULL, 1); return; }
 			a[3] = NULL; if (same(t, "high")) a[2] = "1"; else if (same(t, "low")) a[2] = "0"; else if (same(t, "input")) a[2] = "in"; else if (same(t, "pullup")) a[2] = "up"; else if (same(t, "pulldown")) a[2] = "down";
-			else if (same(t, "pwm")) { NUM(d2, number(g, "hertz", 1000, 37500000)); NUM(d3, number(g, "percent", 50, 100)); a[0] = "pwm"; a[2] = d2; a[3] = d3; a[4] = NULL; }
+			else if (same(t, "pwm")) { decimal(d2, number(g, "hertz", 1000, 37500000)); decimal(d3, number(g, "percent", 50, 100)); a[0] = "pwm"; a[2] = d2; a[3] = d3; a[4] = NULL; }
 			else { tell("state must be high, low, input, pullup, pulldown or pwm", NULL, 1); return; }
 		}
 		perform(a, 10, 4000); return;
@@ -279,7 +279,7 @@ static void call(void)
 	  if (k == 1) { show(s, from, len); return; } }
 	if (k == 4) { a[0] = "sh"; a[1] = "-c"; a[2] = s; a[3] = NULL; perform(a, secs, most); return; }
 	{	/* the program goes into a file; the compiler's messages name it */
-		static const char dir[] = "/tmp/mcp-", tail[] = ".lyne"; char f[32]; int fd; long r; NUM(d1, sys(NR_getpid)); memcpy(f, dir, 9); memcpy(f + 9, d1, strlen(d1)); memcpy(f + 9 + strlen(d1), tail, 6);
+		static const char dir[] = "/tmp/mcp-", tail[] = ".lyne"; char f[32]; int fd; long r; decimal(d1, sys(NR_getpid)); memcpy(f, dir, 9); memcpy(f + 9, d1, strlen(d1)); memcpy(f + 9 + strlen(d1), tail, 6);
 		if ((fd = sys(NR_open, f, 01101, 0600)) < 0) { tell(f, reason(fd), 1); return; }
 		r = whole(fd, s, n); sys(NR_close, fd); if (r < 0) { sys(NR_unlink, f); tell(f, reason(r), 1); return; }
 		a[0] = "picolyne"; a[1] = f; a[2] = NULL; perform(a, secs, most); sys(NR_unlink, f);

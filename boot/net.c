@@ -439,7 +439,7 @@ void net_poll(void)
 }
 
 void net_hangup(const char *why)
-{ for (int i = 0; i < NSLOT; i++) if (conn[i].pcb && conn[i].kind == SSH) ssh_bye(&conn[i].s, why); }
+{ for (int i = 0; i < NSLOT; i++) if (conn[i].pcb && conn[i].kind == SSH) ssh_bye(conn[i].s, why); }
 
 /* ---- names and echo requests, one at a time ---- */
 static uint8_t looked;			/* 0 no such name, 1 waiting, 2 found */

@@ -31,6 +31,7 @@
 #include <linux/tty_driver.h>
 #include <linux/tty_flip.h>
 #include "shm.h"
+#include "../tty/tty.h"
 
 /* ---- TIMER1: 64-bit, 1 MHz ---- */
 #define T_ALARM0	0x10
@@ -244,7 +245,14 @@ static int term_first(struct tty_port *t, struct tty_struct *tty)
 
 static void term_last(struct tty_port *t)
 {
-	SHM->port[t - term_port].used = 0;
+	unsigned long flags;
+
+	SHM->port[t - term_port].used = 0;	/* term_pull() leaves it alone from now on */
+	mb();
+	tty_buffer_cancel_work(t);
+	local_irq_save(flags);
+	tty_buffer_free_all(t);			/* else every terminal keeps up to a kilobyte for ever */
+	local_irq_restore(flags);
 	ring();
 }
 static const struct tty_port_operations term_port_ops = { .activate = term_first, .shutdown = term_last };
@@ -275,7 +283,7 @@ static void term_pull(int i)
 	}
 	if (!p->open)			/* the ring may be gone */
 		n = 0;
-	if (!tty || (n && tty_throttled(tty)))
+	if (!tty || !p->used || (n && tty_throttled(tty)))
 		return;
 	mb();
 	while (n) {
