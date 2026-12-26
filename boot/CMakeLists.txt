@@ -14,7 +14,7 @@ target_link_libraries(picoboot pico_stdlib pico_multicore pico_stdio_usb pico_ra
 	pico_cyw43_arch_lwip_poll pico_lwip_sntp pico_lwip_mdns)
 pico_enable_stdio_usb(picoboot 0)
 pico_enable_stdio_uart(picoboot 0)
-target_compile_definitions(picoboot PRIVATE PICO_RUNTIME_SKIP_INIT_DEFAULT_ALARM_POOL=1 PICO_HEAP_SIZE=0 PICO_STACK_SIZE=0x800
+target_compile_definitions(picoboot PRIVATE CORE1_RAM=${CORE1_RAM} PICO_RUNTIME_SKIP_INIT_DEFAULT_ALARM_POOL=1 PICO_HEAP_SIZE=0 PICO_STACK_SIZE=0x800
 	PICO_CORE1_STACK_SIZE=0 LIB_PICO_STDIO_USB=1 PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=8
 	USBD_MANUFACTURER="PicoLinux" USBD_PRODUCT="PicoLinux console")
 # Core 1 owns only the RAM Linux is not given.

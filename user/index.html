@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PicoLinux</title>
+<title>PicoLinux</title><link rel="icon" href="data:,">
 <style>
 :root{--bg:#f4f1ea;--ink:#1c2321;--dim:#66706b;--line:#cfc9bc;--hot:#c2410c;--pad:#101614}
 @media(prefers-color-scheme:dark){:root{--bg:#141a18;--ink:#e8e4da;--dim:#93a099;--line:#33403b;--hot:#fb923c;--pad:#050807}}
@@ -21,11 +21,22 @@ canvas{display:block;width:100%;background:var(--pad);image-rendering:pixelated;
 #ans{font-size:88px;line-height:1;color:var(--hot);min-height:88px}
 .bar{display:grid;grid-template-columns:2ch 1fr 5ch;gap:8px;align-items:center;font-size:13px}
 .bar i{height:8px;background:var(--hot);width:0}
+.tile{border:1px solid var(--line);border-radius:4px;padding:10px 12px 8px}.tile span{font-size:13px;color:var(--dim)}.tile b{display:block;font-size:24px;font-weight:600;line-height:1.3}
+.tile svg{display:block;width:100%;height:64px;margin-top:6px;overflow:visible;touch-action:pan-y}.tile small{color:var(--dim);font-size:12px;display:flex;justify-content:space-between}
+#pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}#pins button,#pins div{min-height:36px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-size:13px;display:flex;justify-content:space-between;color:inherit}
+#pins i{font-style:normal;color:var(--dim)}#pins .hi i{color:var(--hot);font-weight:600}
+details{margin-top:12px;font-size:13px;color:var(--dim)}td,th{text-align:right;padding:0 16px 0 0;font-weight:400}
 .msg{font-size:14px;color:var(--dim);min-height:1.5em}
 </style>
-<h1>PicoLinux</h1>
+<h1 id="name">PicoLinux</h1>
 <div id="stat">connecting</div>
 <div class="row" style="margin-top:12px"><button id="led" aria-pressed="false">LED</button></div>
+<div class="two" id="tiles"></div>
+<details id="tab"><summary>The last readings as a table</summary><table id="rows"></table></details>
+
+<h2>Pins</h2>
+<p id="pmsg">What every pin reads now.</p>
+<div id="pins"></div>
 
 <h2>Photo filters</h2>
 <p>The picture is sent to the board at 160 pixels wide; every filter runs there, on a 150 MHz microcontroller.</p>
@@ -54,11 +65,38 @@ let queue=Promise.resolve();
 const ask=(u,body)=>queue=queue.catch(()=>{}).then(async()=>{const r=await fetch(u,body?{method:'POST',body}:{});if(!r.ok)throw Error(await r.text()||r.status);return new Uint8Array(await r.arrayBuffer())});
 const text=b=>new TextDecoder().decode(b);
 
+// three graphs of the last ten minutes: temperature, processor, memory
+const NS='http://www.w3.org/2000/svg',hist=[],kinds=[['Chip temperature','°C',1,4],['Processor in use','%',0,100],['Free memory','KB',0,0]];let before=null;
+const tiles=kinds.map(([n,u])=>{const d=document.createElement('div');d.className='tile';d.innerHTML=`<span>${n}</span><b>-</b><svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="${n}"><path fill="var(--hot)" opacity=".12"/><path fill="none" stroke="var(--hot)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><line y1="0" y2="64" stroke="var(--dim)" vector-effect="non-scaling-stroke" visibility="hidden"/></svg><small><i style="font-style:normal"></i><i style="font-style:normal"></i></small>`;$('tiles').append(d);
+  const v=d.querySelector('svg');v.onpointermove=e=>{const r=v.getBoundingClientRect();point=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));graphs()};v.onpointerleave=()=>{point=null;graphs()};return d});
+let point=null;
+function graphs(){
+  if(!hist.length)return;const t1=hist.at(-1).t,t0=Math.min(hist[0].t,t1-60),span=t1-t0;
+  let at=hist.at(-1);if(point!==null)for(const h of hist)if(Math.abs(h.t-t0-point*span)<Math.abs(at.t-t0-point*span))at=h;
+  tiles.forEach((d,i)=>{const[,u,dig,room]=kinds[i],vs=hist.map(h=>h.v[i]);let lo=Math.min(...vs),hi=Math.max(...vs);
+    if(room==100)lo=0,hi=100;else if(room)lo=Math.floor(lo-1),hi=Math.max(Math.ceil(hi+1),lo+room);else lo=0,hi=hist.at(-1).total;
+    const x=t=>(t-t0)/span*300,y=v=>62-(v-lo)/(hi-lo)*60,pts=hist.map(h=>x(h.t).toFixed(1)+' '+y(h.v[i]).toFixed(1)),[area,ln,cur]=d.querySelectorAll('path,line');
+    ln.setAttribute('d','M'+pts.join('L'));area.setAttribute('d',`M${x(hist[0].t)} 64L${pts.join('L')}L300 64Z`);
+    cur.setAttribute('visibility',point===null?'hidden':'visible');cur.setAttribute('x1',x(at.t));cur.setAttribute('x2',x(at.t));
+    d.querySelector('b').textContent=at.v[i].toFixed(dig)+' '+u;const[l,r]=d.querySelectorAll('small i');l.textContent=`${lo} to ${hi} ${u}`;r.textContent=point===null?`last ${span<90?Math.round(span)+' s':Math.round(span/60)+' min'}`:`${Math.round(t1-at.t)} s ago`});
+  if($('tab').open)$('rows').innerHTML='<tr><th>seconds ago<th>°C<th>% in use<th>KB free</tr>'+hist.slice(-12).reverse().map(h=>`<tr><td>${Math.round(t1-h.t)}<td>${h.v[0].toFixed(1)}<td>${h.v[1].toFixed(0)}<td>${h.v[2]}</tr>`).join('');
+}
+$('tab').ontoggle=()=>graphs();
+let made='';
+function pins(s){
+  const key=s.may+' '+s.out;if(made!=key){made=key;$('pins').innerHTML='';for(let p=0;p<29;p++){if(p>22&&p<26)continue;const can=s.may>>p&1,e=document.createElement(can?'button':'div');e.id='p'+p;e.innerHTML=`GP${p}<i></i>`;
+      if(can)e.onclick=async()=>{try{await ask(`/pin?${p},${e.classList.contains('hi')?0:1}`);pins(JSON.parse(text(await ask('/status'))))}catch(x){$('pmsg').textContent=x.message}};$('pins').append(e)}
+    $('pmsg').textContent=s.may?'What every pin reads now. The buttons switch the pins that this board allows.':'What every pin reads now. "web on 15 16" on the board makes buttons of the pins 15 and 16.'}
+  for(let p=0;p<29;p++){const e=$('p'+p);if(!e)continue;const hi=s.in>>p&1;e.classList.toggle('hi',!!hi);e.lastChild.textContent=(s.out>>p&1?'out ':'')+(hi?'high':'low')}
+}
 async function status(){
   try{const s=JSON.parse(text(await ask('/status'))),h=Math.floor(s.up/3600),m=Math.floor(s.up/60)%60;
-    $('stat').innerHTML=`<span>chip <b>${(s.temp/10).toFixed(1)} °C</b></span><span>memory <b>${s.free} of ${s.total} KB free</b></span><span>processes <b>${s.procs}</b></span><span>up <b>${h} h ${m} min</b></span>`;
+    if(s.name)$('name').textContent=document.title=s.name+', PicoLinux '+s.version;
+    $('stat').innerHTML=`<span>up <b>${h} h ${m} min</b></span><span>processes <b>${s.procs}</b></span><span>files <b>${s.disk} of ${s.disks} KB</b></span>`;
+    if(before&&s.ms>before.ms){const busy=Math.max(0,Math.min(100,100-(s.idle-before.idle)*1000/(s.ms-before.ms)));hist.push({t:s.ms/1000,total:s.total,v:[s.temp/10,busy,s.free]});while(hist.length>1&&hist.at(-1).t-hist[0].t>600)hist.shift();graphs()}
+    if(before&&s.ms<before.ms)hist.length=0;before=s;pins(s);
   }catch(e){$('stat').textContent='no answer from the board'}
-  setTimeout(status,document.hidden?30000:5000);
+  setTimeout(status,document.hidden?30000:hist.length<3?1000:3000);
 }
 $('led').onclick=async()=>{const on=$('led').getAttribute('aria-pressed')!='true';try{await ask('/led?'+(on?1:0));$('led').setAttribute('aria-pressed',on)}catch(e){$('imsg').textContent='LED: '+e.message}};
 

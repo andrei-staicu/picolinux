@@ -19,6 +19,6 @@ cp -r etc share/* $S/; cp ../picolyne/examples/* $S/examples/; sed -i "s/@VERSIO
 gzip -9nc index.html > $S/index.html.gz
 for f in $S/etc/* $S/os-release; do ln $f $R/etc/; done	# used only when /data cannot be mounted
 ln -s bin $R/sbin; ln -s ../bin $R/usr/bin; ln -s ../bin $R/usr/sbin; ln -s /data/local $R/usr/local
-for n in console,c,5,1 tty,c,5,0 hvc0,c,229,0 null,c,1,3 zero,c,1,5 urandom,c,1,9 random,c,1,8 kmsg,c,1,11 pico,c,10,240 hvc1,c,229,1 hvc2,c,229,2; do : > "$R/dev/@$n"; done
+for n in console,c,5,1 tty,c,5,0 hvc0,c,229,0 null,c,1,3 zero,c,1,5 urandom,c,1,9 random,c,1,8 kmsg,c,1,11 pico,c,10,240 hvc1,c,229,1 hvc2,c,229,2 hvc3,c,229,3 hvc4,c,229,4; do : > "$R/dev/@$n"; done
 genromfs -a 32 -d $R -f $O/root.romfs -V picolinux
 ls -l $O/root.romfs

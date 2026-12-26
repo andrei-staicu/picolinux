@@ -5,6 +5,7 @@
 #define mbx ((struct shm *)SHM_ADDR)	/* no MMU: the mailbox is directly visible */
 static char *const envp[] = { "PATH=/usr/local/bin:/bin", "HOME=/root", "USER=root", "SHELL=/bin/sh", "TERM=xterm-256color", NULL };
 
+static struct svc svcs[NSVC];
 static const char kmsg[] = "/dev/kmsg";	/* what programs in the background print goes to the kernel's log: see dmesg */
 static int spawn(const char *tty, int raw, char *const *argv)
 {
@@ -167,7 +168,7 @@ static void __attribute__((noinline)) timetable(u32 t, int boot)
 }
 int init_main(int c, char **v)
 {
-	int pid, st, i, con = 0, spid[NSSH] = { 0 }; struct ts t, out; u32 last = 0, next, minute, set[2] = { 1 << (17 - 1) | 1 << (10 - 1) | 1, 0 };	/* SIGCHLD, SIGUSR1, SIGHUP */
+	int pid, st, i, con = 0, spid[NSLOT] = { 0 }; struct ts t, out; u32 last = 0, next, minute, set[2] = { 1 << (17 - 1) | 1 << (10 - 1) | 1, 0 };	/* SIGCHLD, SIGUSR1, SIGHUP */
 	static char *shell[] = { "-sh", NULL }, *local[] = { "sh", "/etc/rc.local", NULL };
 	(void)c; (void)v;
 	if (sys(NR_getpid) != 1) return fail("init", 1);
@@ -175,7 +176,7 @@ int init_main(int c, char **v)
 	sys(NR_mount, "tmp", "/tmp", "ramfs", 0, 0);
 	sys(NR_sigprocmask, 2, set, 0, 8);
 	sys(NR_syslog, 8, 0, 3);	/* keep kernel chatter in dmesg */
-	storage(); network();
+	mbx->svc = svcs; storage(); network();
 	if (mbx->safe) ps("\nSafe mode: the board restarted three times after errors, so the network and rc.local are off.\ndmesg tells why; reboot tries again.\n");
 	flush();
 	if (!mbx->safe) { if (spare("/etc/rc.local")) spawn(kmsg, 0, local); enabled(); timetable(0, 1); }
@@ -183,13 +184,13 @@ int init_main(int c, char **v)
 		while ((pid = sys(NR_wait4, -1, &st, 1, 0)) > 0) {
 			if (pid == con) { con = 0; nap(200); }
 			ended(pid, st);
-			for (i = 0; i < NSSH; i++) if (pid == spid[i]) {
+			for (i = 0; i < NSLOT; i++) if (pid == spid[i]) {
 				spid[i] = 0; mbx->sess[i].status = st & 127 ? 128 + (st & 127) : st >> 8 & 255; mbx->sess[i].st = 3; RING_CORE1();
 			}
 		}
 		if (mbx->attached && !con) con = spawn("/dev/hvc0", 0, shell);
 		if (!mbx->attached && con) sys(NR_kill, -con, 1);
-		for (i = 0; i < NSSH; i++) {
+		for (i = 0; i < NSLOT; i++) {
 			struct sess *s = &mbx->sess[i];
 			if (s->st == 1 && !s->hup) {
 				char tty[] = "/dev/hvc1", *cmd[] = { "sh", "-c", s->cmd, NULL }; tty[8] += i;
