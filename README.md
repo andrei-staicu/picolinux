@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo/logo.svg" width="300" alt="PicoLinux"></p>
+
 # PicoLinux
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
@@ -21,6 +23,8 @@ It behaves like a small distribution: a shell with scripts, history and job cont
 </details>
 
 (Screenshots from the emulator, with simulated signals.)
+
+<p align="center"><img src="docs/logo/story.svg" width="520" alt="A bead jumps out of a raspberry and lands on a penguin's flipper"><br><i>One small piece of the raspberry is enough for a whole Linux. The bead is also the one that surfs in the logo of <a href="picolyne/README.md">PicoLyne</a>, its language.</i></p>
 
 ## Install (macOS shown)
 1. Hold BOOTSEL, plug the board in, let go. A drive called `RP2350` appears.
