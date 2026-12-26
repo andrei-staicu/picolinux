@@ -13,7 +13,9 @@
 #define CRASHES		0x401000b0u	/* POWMAN scratch 0, always on: "SAF" and a count */
 #define CRASHES_KEY	0x53414600u
 #define NSSH		2		/* simultaneous SSH sessions */
-#define NPORT		(1 + NSSH)	/* console 0 is USB */
+#define NCALL		2		/* web requests and calls to other computers besides */
+#define NSLOT		(NSSH + NCALL)
+#define NPORT		(1 + NSLOT)	/* console 0 is USB */
 #define CMD_NONE	0u
 #define CMD_REBOOT	1u
 #define CMD_BOOTSEL	2u
@@ -32,16 +34,24 @@ struct port {				/* ring sizes are powers of two; counters run free */
 	unsigned int osz, isz;
 	unsigned char *out, *in;
 };
-/* SSH session life: 0 idle -> 1 wanted (core 1) -> 2 running (init) -> 3 ended (init) -> 0 */
+/* Session life: 0 idle -> 1 wanted (core 1) -> 2 running (init) -> 3 ended (init) -> 0 */
 struct sess {
 	volatile unsigned int st, hup, tty;
 	volatile int pid, status;
-	char cmd[600];			/* empty: interactive shell */
+	char *cmd;			/* empty: interactive shell */
+};
+#define NSVC 8			/* services: /etc/init.d/NAME, looked after by init */
+struct svc {
+	unsigned int since;		/* the second of its last start or end */
+	int pid;			/* 0 when it is not running */
+	unsigned char want, fails, code, sig;	/* 1: keep it running; how often it has failed in a row; how it ended */
+	char name[20];
 };
 struct shm {
 	unsigned int magic;
 	struct port port[NPORT];
-	struct sess sess[NSSH];
+	struct sess sess[NSLOT];
+	char line[NSSH][600];		/* commands of the SSH sessions */
 	volatile unsigned int cmd, a0, a1, a2, parked, wake, epoch, attached;
 	volatile unsigned int safe;		/* three restarts after errors in a row */
 	volatile unsigned int ping, pong;	/* core 1 asks once a second, Linux must echo */
@@ -50,5 +60,6 @@ struct shm {
 	char req[256];
 	char reply[768];
 	unsigned char out0[1024], in0[256];
+	struct svc *svc;		/* in the memory of init; `service` writes here and sends init a SIGHUP */
 };
 #endif
