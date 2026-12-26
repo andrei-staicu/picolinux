@@ -20,7 +20,7 @@ static void spot(struct win *w) { dirty(w->x, w->y, w->w + 2, w->h + 1); }
 void redraw(struct win *w) { if (w->used && !w->min) dirty(w->x, w->y, w->w, w->h); }
 static void bar(void) { dirty(0, 0, W, 1); }
 static void dock(void) { dirty((W - dock_w()) / 2, H - dock_h(), dock_w(), dock_h()); }
-void say(const char *m) { u32 n = strlen(m); if (n > 79) n = 79; memcpy(toast, m, n); toast[n] = 0; toast_end = now + 3500; dirty(0, 2, W, 3); }
+void say(const char *m) { u32 n = strlen(m); if (n > 79) n = 79; memcpy(toast, m, n); toast[n] = 0; toast_end = now + 3500; dirty(0, H - dock_h() - 4, W, 3); }
 void retitle(struct win *w, const char *t) { u32 n = 0; while (t[n] && n < 35) n++; if (n == 35) while (n && (t[n] & 0xc0) == 0x80) n--; if (strlen(w->title) == n && !strncmp(w->title, t, n)) return; memcpy(w->title, t, n); w->title[n] = 0; dirty(w->x, w->y, w->w, 1); bar(); }
 static void raise_(struct win *w) { int i; struct win *o = front(); if (o == w) return; if (o) redraw(o); for (i = 0; order[i] != w; i++) ; for (; i < nwin - 1; i++) order[i] = order[i + 1]; order[nwin - 1] = w; w->min = 0; spot(w); bar(); dock(); }
 static void fit(struct win *w)	/* stays reachable and has a sensible size */
@@ -37,7 +37,7 @@ struct win *launch(int a, const char *arg)
 }
 void shut(struct win *w) { int i; if (!w->used) return; spot(w); if (held == w) held = NULL, hold = 0; if (app[w->app]->close) app[w->app]->close(w); w->used = 0; for (i = 0; i < nwin && order[i] != w; i++) ; for (nwin--; i < nwin; i++) order[i] = order[i + 1]; moving = 0; if (front()) redraw(front()); if (w->max || covered()) all(); bar(); dock(); }
 static void ask_shut(struct win *w) { if (w->busy) { w->busy = 0; say("Not saved. Ctrl-S saves; close again to lose the changes."); } else shut(w); }
-void quit(void) { int i; for (i = 0; i < nwin; i++) if (order[i]->busy) { raise_(order[i]); order[nwin - 1]->busy = 0; say("Not saved. Ctrl-S saves; quit again to lose the changes."); return; } ending = 1; }
+void quit(void) { static u32 asked; int i; for (i = 0; i < nwin; i++) if (order[i]->busy && (!asked || now - asked > 5000)) { asked = now; raise_(order[i]); say("Not saved. Ctrl-S saves; quit again now to lose the changes."); return; } ending = 1; }
 /* ---- the furniture ---- */
 static const struct { u8 tile, low, ink; const char *row[3]; } ic[NAPPS] = {
 	{ INK, INK, WHITE, { "    ", "\xe2\x9d\xaf\xe2\x96\x81  ", "    " } }, { AMBER, AMBER, WHITE, { "\xe2\x96\x84\xe2\x96\x84  ", "\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88", "\xe2\x96\x80\xe2\x96\x80\xe2\x96\x80\xe2\x96\x80" } },
@@ -86,7 +86,7 @@ void layers(void)	/* from the back to the front; what a window hides completely 
 	int i, first = 0; for (i = nwin - 1; i > 0; i--) { struct win *w = order[i]; if (!w->min && clip.y > w->y && clip.y + clip.h <= w->y + w->h && clip.x >= w->x && clip.x + clip.w <= w->x + w->w) { first = i; break; } } if (!first) wall(); 
 	for (i = first; i < nwin; i++) { struct win *w = order[i]; if (!w->min && clip.y <= w->y + w->h && clip.y + clip.h > w->y) draw_win(w); }
 	if (!covered() && clip.y + clip.h > H - dock_h()) draw_dock(); if (!clip.y) draw_bar(); if (menu) draw_menu(); if ((prefix || moving) && clip.y + clip.h == H) draw_hint();
-	if (toast[0]) { int n = strlen(toast), x = (W - n) / 2 - 2; if (x < 0) x = 0; rounded(x, 2, n + 4 > W ? W : n + 4, 3, DEEP, DEEP); text(x + 2, 3, toast, WHITE | B, DEEP, W - 4); }
+	if (toast[0]) { int n = strlen(toast), x = (W - n) / 2 - 2; if (x < 0) x = 0; rounded(x, H - dock_h() - 4, n + 4 > W ? W : n + 4, 3, DEEP, DEEP); text(x + 2, H - dock_h() - 3, toast, WHITE | B, DEEP, W - 4); }
 }
 /* ---- facts ---- */
 #ifdef ONPC
@@ -138,7 +138,7 @@ static void mouse(int what, int x, int y)
 {
 	struct win *w; int part = 0, i; if (x < 0) x = 0; if (y < 0) y = 0; if (x >= W) x = W - 1; if (y >= H) y = H - 1;
 	if (hold && (what == MOVE || what == UP)) { w = held; if (hold == 5) { if (app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1); } else if (what == MOVE && !w->max && (x != hx || y != hy)) { spot(w); if (hold == 1) w->x += x - hx, w->y += y - hy; else { if (hold != 3) w->w += x - hx; if (hold != 2) w->h += y - hy; } hx = x; hy = y; fit(w); spot(w); } if (what == UP) hold = 0, held = NULL; return; }
-	if (what == MOVE || what == UP) return; if (what == DOWN) { if (now - tapt < 400 && x == tapx && y == tapy) what = TWICE, tapt = 0; else tapt = now; tapx = x; tapy = y; if (moving || prefix) moving = prefix = 0, hint_line(), dock(); if (toast[0] && y > 1 && y < 5) toast_end = now; }
+	if (what == MOVE || what == UP) return; if (what == DOWN) { if (now - tapt < 400 && x == tapx && y == tapy) what = TWICE, tapt = 0; else tapt = now; tapx = x; tapy = y; if (moving || prefix) moving = prefix = 0, hint_line(), dock(); if (toast[0] && y >= H - dock_h() - 4 && y < H - dock_h() - 1) toast_end = now; }
 	if (menu && what <= UP + 3) { int mx, my; if (what == WHEELUP || what == WHEELDOWN) return; menu_box(&mx, &my); x -= mx; y -= my; if (x < 0 || y < 0 || x >= MW || y >= MH) { menu_on(0); return; } if (y == MH - 1 && x > MW - 14) { quit(); return; } if (y >= 3 && y < 13 && x >= 3 && x < 47) { i = (y - 3) / 5 * 4 + (x - 3) / 11; menu_on(0); launch(i, NULL); } return; }
 	if (!y) { if (what == WHEELUP || what == WHEELDOWN) return; if (x < 14) menu_on(1); else if (x >= W - 3) other_theme(); else if (x > W * 2 / 3) launch(x > W - 20 ? APP_MON : APP_SET, NULL); return; }
 	if (!covered() && y >= H - dock_h() && (i = x - (W - dock_w()) / 2) >= 0 && i < dock_w()) { int a = (i - 1) / (big() ? 7 : 5); if (what == WHEELUP || what == WHEELDOWN || a >= NAPPS) return; for (i = nwin - 1; i >= 0; i--) if (order[i]->app == a) break; if (i < 0 || what == TWICE) launch(a, NULL); else if (order[i] == front()) minimise(order[i]); else raise_(order[i]); return; }
@@ -171,7 +171,7 @@ int desktop_main(int c, char **v)
 	{ static const u8 s[] = { 1, 2, 3, 4, 6, 7, 8, 11, 15 }; u32 sa[5] = { (u32)leave, 0, 0, 0, 0 }; for (i = 0; i < (int)sizeof s; i++) sys(NR_sigaction, s[i], sa, 0, 8); sa[0] = 1; sys(NR_sigaction, 13, sa, 0, 8); }
 	t = was; t.i = 0; t.o &= ~1; t.l = 0; t.c |= 0x30; t.cc[6] = 1; t.cc[5] = 0; now = ms(); set_theme(theme); raw_ = 1; sys(NR_ioctl, 0, 0x5404, &t); begin(); forget(); facts(); tick = now; if (start >= 0) launch(start, NULL); else pick = 0;
 	while (!ending) {
-		struct { int fd; short want, got; } p[NWIN + 1]; struct win *of[NWIN + 1]; int wait; now = ms(); if (toast[0] && (int)(now - toast_end) >= 0) toast[0] = 0, dirty(0, 2, W, 3);
+		struct { int fd; short want, got; } p[NWIN + 1]; struct win *of[NWIN + 1]; int wait; now = ms(); if (toast[0] && (int)(now - toast_end) >= 0) toast[0] = 0, dirty(0, H - dock_h() - 4, W, 3);
 		if (now - tick >= 1000) { tick = now; facts(); for (i = 0; i < nwin; i++) if (app[order[i]->app]->tick && !order[i]->min) app[order[i]->app]->tick(order[i]); if ((i = screen())) { if (i < 0) break; forget(); held = NULL; hold = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]; if (w->max) w->w = W, w->h = H - 1; fit(w); } os("\033[0m\033[2J"); } }
 		n = 1; p[0].fd = 0; p[0].want = 1; p[0].got = 0; for (i = 0; i < nwin; i++) if (order[i]->app == APP_TERM && term_fd(order[i]) >= 0) { p[n].fd = term_fd(order[i]); p[n].want = 1; p[n].got = 0; of[n++] = order[i]; }
 		wait = sys(NR_poll, p, n, 0); if (wait <= 0 || ms() - last > 60) { curx = -1; paint(); last = ms(); } if (wait <= 0) { wait = nin ? 50 : 1000 - (int)(ms() - tick); if (wait < 1) wait = 1; wait = sys(NR_poll, p, n, wait); } now = ms();

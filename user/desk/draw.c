@@ -16,9 +16,9 @@ static const struct tone tones[2][24] = { {
 	{ 0xe0246f, 162 }, { 0xb3124f, 125 }, { 0x1e9e58, 35 }, { 0xd98a00, 172 }, { 0x2f6be6, 27 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0xfff0f6, 255 }, { 0xddcbd4, 252 }, { 0xb3124f, 125 }, { 0xfaf0f4, 255 }, { 0x9a8a93, 246 } } };
 static const struct tone walls[2][24] = { {	/* sky from the top down, hills from the back to the front; then the berry */
 	{ 0x200917, 234 }, { 0x2e0b20, 235 }, { 0x480f2e, 53 }, { 0x6b153f, 89 }, { 0x941d50, 125 }, { 0xc8376e, 168 }, { 0x6a1340, 89 }, { 0x430c2b, 53 }, { 0x1f0814, 233 }, { 0xf65d9b, 205 }, { 0x3ddc84, 78 }, { 0x24945a, 29 },
-	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 89 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }, {
+	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 89 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } }, {
 	{ 0xfff3f7, 231 }, { 0xffe9f1, 255 }, { 0xffddea, 224 }, { 0xffcfe1, 224 }, { 0xffbdd7, 218 }, { 0xffa9cb, 218 }, { 0xfb92bb, 211 }, { 0xf078a8, 211 }, { 0xe05c94, 168 }, { 0xffffff, 231 }, { 0x3ddc84, 78 }, { 0x24945a, 35 },
-	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 125 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } } };
+	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 125 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } } };
 static u32 xterm(int i) { static const u8 l[] = { 0, 95, 135, 175, 215, 255 }; if (i > 231) { u32 g = 8 + (i - 232) * 10; return g << 16 | g << 8 | g; } i -= 16; return l[i / 36] << 16 | l[i / 6 % 6] << 8 | l[i % 6]; }
 static int nearest(u32 c)	/* of the 240 fixed colours; what has a colour does not turn grey */
 { u32 bd = ~0u; int i, best = 16, hi = c >> 16, lo = c >> 8 & 255; if (lo > hi) i = lo, lo = hi, hi = i; i = c & 255; if (i > hi) hi = i; if (i < lo) lo = i; hi -= lo; for (i = 16; i < 256; i++) { u32 x = xterm(i); if ((i == 52 || i == 88) && (c & 255) * 3 > c >> 16) continue;	/* plum turns to violet, not to brown */ if (hi > 44 && x >> 16 == (x & 255) && x >> 16 == (x >> 8 & 255)) continue; { int r = (int)(c >> 16) - (int)(x >> 16), g = (int)(c >> 8 & 255) - (int)(x >> 8 & 255), b = (int)(c & 255) - (int)(x & 255); u32 d = 3 * r * r + 5 * g * g + 2 * b * b; if (d < bd) bd = d, best = i; } } return best; }
@@ -78,7 +78,8 @@ void paint(void)	/* everything that is dirty */
 		int x0 = W, x1 = 0, y0 = H, y1 = 0; for (i = by; i < by + BAND && i < H; i++) if (dx1[i]) { if (dx0[i] < x0) x0 = dx0[i]; if (dx1[i] > x1) x1 = dx1[i]; if (i < y0) y0 = i; y1 = i; }
 		if (x1 <= x0) continue; clip.x = x0; clip.w = x1 - x0; clip.y = y0; clip.h = y1 - y0 + 1; layers(); if (!any++) os("\033[?2026h\033[?25l");
 		for (y = y0; y <= y1; y++) { if (!dx1[y]) continue; for (x = dx0[y]; x < dx1[y]; x++) { cell c = band[(y - by) * W + x], *f_ = front + y * W + x; if (CHAR(c.ch) == HALF && same(c.fg, c.bg)) c.ch = ' '; if (CHAR(c.ch) == ' ' && !(c.ch & LINE)) c.ch = ' ', c.fg = f_->fg; if (c.ch == f_->ch && (c.ch == ' ' || c.fg == f_->fg) && c.bg == f_->bg) continue;
-			*f_ = c; emit(x, y, c); } dx0[y] = 255; dx1[y] = 0; } }
+			*f_ = c; if (c.ch == ' ') { int m = 1; while (x + m < dx1[y]) { cell *q = band + (y - by) * W + x + m; if (!(CHAR(q->ch) == ' ' && !(q->ch & LINE)) && !(CHAR(q->ch) == HALF && same(q->fg, q->bg))) break; if (!same(q->bg, c.bg)) break; m++; }	/* a long empty run: let the terminal erase it in this colour */
+				if (m > 8) { emit(x, y, c); os("\033["); on(m - 1); oc('X'); while (--m) { x++; f_[1].ch = ' '; f_[1].bg = c.bg; f_++; } continue; } } emit(x, y, c); } dx0[y] = 255; dx1[y] = 0; } }
 	if (any) { if (curx >= 0) { os("\033["); on(cury + 1); oc(';'); on(curx + 1); os("H\033[?25h"); px = curx; py = cury; } os("\033[?2026l"); } send();
 }
 int screen(void)	/* the size of the terminal; 1: it is another one now */

@@ -68,3 +68,51 @@ class T:
         os.close(s.fd)
         try: os.waitpid(s.pid, 0)
         except OSError: pass
+def session(cmd, out=None, w=100, h=32):
+    """what a person does, with checks; prints the bytes each step sent to the terminal"""
+    t = T(cmd, w, h); big = lambda s, f=None: print('%7d bytes  %s' % (f, s), flush=True); has = lambda s: t.find(s) is not None; ok = []
+    def check(what, v): ok.append(bool(v)); print('  ', 'ok  ' if v else 'FAIL', what, flush=True)
+    def title(): return next(((l.index('\u2013'), y) for y, l in enumerate(t.scr.display) if y and '\u2013' in l and '\u00d7' in l), None)
+    n = t.wait(2, 20); big('the first picture, %d x %d' % (w, h), n); check('bar', has('PicoLinux'))
+    n = t.wait(5, 5); big('five seconds of nothing', n)
+    big('launcher opens', t.key('\x1bOP')); check('launcher', has('Type a command')); big('launcher closes', t.key('\x1b'))
+    big('files opens', t.key('\x1d2')); check('files', has('Everything')); t.hit('Examples'); check('mouse: a place', has('blink.lyne'))
+    big('one line further', t.key('\x1b[B')); x, y = title(); n = t.drag(x-20, y, x-8, y+3); big('window moved by 12, 3 in 8 steps', n); check('it moved', title() == (x+12, y+3))
+    big('maximised', t.key('\x1b[15~')); check('it fills the screen', title()[1] == 1); big('and back', t.key('\x1b[15~')); check('as before', title() == (x+12, y+3))
+    big('minimised', t.key('\x1bOR')); check('gone', not has('Everything')); t.key('\x1d2'); check('back from the dock', has('Everything')); big('closed', t.key('\x1bOS')); check('closed', not title())
+    n = t.key('\x1d1', 1.5); big('terminal opens', n); check('shell', has('#')); n = t.key('e', .5); big('one letter typed', n); t.key('cho $((6*7))\r', 1); check('it answers', has('42'))
+    n = t.key('seq 200\r', 1.5); big('200 lines run through', n); check('the last ones', has('200')); t.wheel(w//2, h//2, 0); check('the wheel shows older lines', not has('# ')); t.wheel(w//2, h//2, 1)
+    t.key('tty; stty size\r', 1); check('a real terminal', has('/dev/')); t.key('sleep 9\r', .5); t.key('\x03', .8); t.key('echo a$((1+1))b\r', .8); check('Ctrl-C stops a program', has('a2b')); t.key('exit\r', 1); check('exit closes the window', not title())
+    t.key('\x1bOP'); t.key('echo made by command; sleep 1\r', 1.6); check('a command from the launcher', has('made by command') and has('finished')); t.key('\r')
+    t.key('\x1d3'); t.key('one\rtwo'); check('the editor', has('two')); t.key('\x13'); t.key('\x15'); t.key('desk-test.txt\r'); check('saved', has('Saved') and has('desk-test.txt')); t.key('\x1bOS')
+    t.key('\x1d1', 1.5); t.key('cat /root/desk-test.txt; rm /root/desk-test.txt\r', 1); check('what was saved', has('one') and has('two')); t.key('exit\r', 1)
+    big('monitor opens', t.key('\x1d4')); n = t.wait(3, 3.2); big('three seconds of the monitor', n); check('monitor', has('Temperature')); t.key('\x1bOS')
+    t.key('\x1d5'); check('pins', has('GP15')); t.hit('27'); check('mouse: a pin', has('GP27')); t.key('\x1bOS')
+    t.key('\x1d8'); big('light theme', t.key('l')); t.key('d'); t.key('\x1bOS')
+    for i in (4, 2, 3): t.key('\x1d%d' % i)
+    big('three windows side by side', t.key('\x1da')); big('next window', t.key('\x1bOQ')); t.size(80, 24); t.wait(1.5); check('another size', has('PicoLinux')); t.size(w, h); t.wait(1.5)
+    if out: t.shot(out)
+    t.raw = b''; t.key('\x1b[21~', 1.5); e = t.raw; check('leaves the terminal as it was', all(c in e for c in (b'\x1b[?1006l', b'\x1b[?1002l', b'\x1b[?2004l', b'\x1b[?25h', b'\x1b[?1049l')))
+    return t, ok
+def fuzz(cmd, n, seed=1, w=100, h=32):
+    """random keys, mouse and sizes: the desktop has to live, and to leave in order"""
+    r = random.Random(seed); t = T(cmd, w, h); t.wait(1.5, 20); names = [b'\x1d%d' % i for i in range(1, 9)]
+    for i in range(n):
+        k = r.random()
+        if k < .3: t._m(r.choice([0, 0, 32, 32, 64, 65, 2, 35]), r.randrange(w), r.randrange(h), r.choice('MMm'))
+        elif k < .4: x, y = r.randrange(w), r.randrange(h); t._m(0, x, y); [t._m(32, r.randrange(w), r.randrange(h)) for _ in range(5)]; t._m(0, x, y, 'm')
+        elif k < .55: os.write(t.fd, r.choice(names))
+        elif k < .7: os.write(t.fd, r.choice([b'\x1b[A', b'\x1b[B', b'\x1b[C', b'\x1b[D', b'\r', b'\x1b', b'\x7f', b'\t', b'\x1b[5~', b'\x1b[6~', b'\x1b[H', b'\x1b[F', b'\x1b[Z', b'\x1b[1;2C', b'\x1b[1;5D', b'\x1b[3~']))
+        elif k < .8: os.write(t.fd, r.choice([b'\x1bOP', b'\x1bOQ', b'\x1bOR', b'\x1bOS', b'\x1b[15~', b'\x1b[17~', b'\x1b[18~', b'\x1b[20~', b'\x1da', b'\x1dr']))
+        elif k < .97: os.write(t.fd, bytes(r.choice(b'abcxyz 01[]{};"\'#\xc3\xa9\xe2\x82\xac') for _ in range(r.randrange(1, 9))))
+        else: w, h = r.randrange(20, 210), r.randrange(5, 70); t.size(w, h)
+        if i % 5 == 0: t.wait(.01, .5)
+        if t.code: return print('FAIL: ended after', i, 'seed', seed, t.scr.display[-3:]) or t
+    t.size(100, 32); t.wait(1.5); os.write(t.fd, b'\x1b\x1b'); t.wait(.3); t.raw = b''
+    for _ in range(3): os.write(t.fd, b'\x1b[21~'); t.wait(.8)
+    print('seed', seed, n, 'actions,', t.bytes, 'bytes:', 'leaves in order' if b'\x1b[?1049l' in t.raw else 'FAIL: did not leave'); return t
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if len(a) > 2 and a[1] == 'fuzz':
+        for s in range(int(a[3]) if len(a) > 3 else 1, (int(a[4]) if len(a) > 4 else 1) + 1): t = fuzz([a[0], '-c', 'desktop'], int(a[2]), s); t.end()
+    else: t, ok = session([a[0], '-c', 'desktop'], *a[1:2]); t.end(); print(sum(ok), 'of', len(ok), 'checks'); sys.exit(sum(ok) < len(ok))

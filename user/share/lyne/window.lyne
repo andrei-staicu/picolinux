@@ -1,0 +1,24 @@
+# Windows in the desktop. A program that runs there does:
+#     import window
+#     window.title("Lamp")
+#     window.label("state", "off")
+#     window.button("on", "Switch on")
+#     forever: if window.pressed() == "on": window.label("state", "on")
+# The same name again changes what the label, bar or button shows. Outside of the desktop nothing is seen of it.
+def tell(what):
+    print "\x1b]7777;" + what + "\x07", end=""
+
+def title(text):
+    tell("w;" + text)
+
+def label(name, text):
+    tell("l;" + name + ";" + str(text))
+
+def bar(name, percent):
+    tell("g;" + name + ";" + str(int(percent)))
+
+def button(name, text):
+    tell("b;" + name + ";" + text)
+
+def pressed():
+    return input()
