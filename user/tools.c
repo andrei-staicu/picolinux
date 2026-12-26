@@ -229,5 +229,5 @@ A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
 A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write]|breaks on purpose")
 GROUP("Programs")	/* in a binary of their own, ../cc */
-A("cc", other_main, "[-r] [-o NAME] FILE.c.. [ARGS]|C compiler; -r also runs the program") A("picolyne", other_main, "[-o NAME] FILE.lyne [ARGS]|runs a PicoLyne program, or makes a command of it")
+A("cc", other_main, "[-r] [-o NAME] FILE.c.. [ARGS]|C compiler; -r also runs the program") A("picolyne", other_main, "[-o NAME] [FILE.lyne] [ARGS]|runs a PicoLyne program, or makes a command of it; without a file you type at it")
 __asm__(".pushsection .rodata.applets,\"a\"\n.word 0, 0\n.popsection\n");
