@@ -1,0 +1,44 @@
+{ print $1 }	d
+{ print $NF, NF, NR }	d
+$2 > 25	d
+$3 == "paris" { n++; s += $2 } END { print n, s, s / n }	d
+/o/ && !/rome/	d
+BEGIN { FS = ":" } { print $2 "-" $3 }	e
+BEGIN { OFS = "+" } { $1 = $1; print }	d
+{ $2 = ""; print; print NF }	d
+{ $6 = "new"; print; print NF }	d
+{ a[$3] += $2 } END { for (k in a) print k, a[k] | "sort" }	SKIP
+{ a[$3] = a[$3] " " $1 } END { print a["paris"]; print ("rome" in a), ("nope" in a); delete a["rome"]; print ("rome" in a), length(a) }	d
+BEGIN { for (i = 1; i <= 5; i++) { if (i == 3) continue; if (i == 5) break; printf "%d ", i } print ""; while (j < 3) j++; do j += 2; while (j < 10); print j }	
+BEGIN { printf "%5d|%-5d|%05.1f|%s|%c|%c|%x|%e|%g|%%\n", 42, 42, 3.14159, "hi", 65, "xyz", 255, 12345.678, 0.0001 }	
+BEGIN { x = "abc"; print length(x), substr(x, 2), substr(x, 1, 2), substr(x, 0), substr(x, -1, 3), index(x, "c"), toupper(x), tolower("ABC") }	
+BEGIN { s = "foo bar foo"; n = gsub(/foo/, "[&]", s); print n, s; sub("bar", "x\\&y", s); print s; gsub(/x*/, "-", t = "abc"); print t }	
+BEGIN { t = "abc"; gsub(/x*/, "-", t); print t; t = "hello"; gsub(/l/, "L", t); print t; t = "aaa"; print sub(/a$/, "b", t), t }	
+BEGIN { n = split("a,b,c,d", p, ","); print n, p[1], p[4]; n = split("  x  y ", q); print n, q[1] q[2]; print split("", r), length(r); print split("a1b22c", s, /[0-9]+/), s[3] }	
+BEGIN { if (match("xxabbbyy", /ab+/)) print RSTART, RLENGTH; print match("abc", /z/), RSTART, RLENGTH }	
+function f(n) { return n <= 1 ? 1 : n * f(n - 1) } BEGIN { print f(10), f(5) }	
+function fill(a, n,   i) { for (i = 1; i <= n; i++) a[i] = i * i } BEGIN { fill(z, 4); print z[4], length(z), i }	
+NR == 2, NR == 3 { print NR ": " $0 }	d
+END { print NR, $0 }	d
+{ print length }	d
+$1 ~ /^[a-c]/ { print $1; next } { print "other", $1 }	d
+NR == 2 { exit 3 } { print } END { print "end" }	d
+BEGIN { while ((getline line < "d") > 0) n++; print n, line; close("d"); getline line < "d"; print line }	
+BEGIN { print 1 == 1.0, "a" < "b", 2 < 10, "2" < "10", 1 " " 2, -3 % 2, 2 ^ 10, 2 ** 3, 7 / 2, int(-3.7), 1e3, 0.1 + 0.2, 100000 * 100000, 1 / 3 }	
+{ print ($2 < 30) ? "young" : "old" }	d
+BEGIN { RS = "" } { print NR ": " $1 "/" NF }	g
+BEGIN { RS = ";" } { print NR ": " $0 }	g
+/^static/ { n++; l += length($0) } /return/ { r++ } END { print n, l, r }	n.c
+{ for (i = NF; i > 0; i--) printf "%s%s", $i, i > 1 ? " " : "\n" }	d
+BEGIN { a["x", 1] = 5; for (k in a) { split(k, p, SUBSEP); print p[1], p[2] } if (("x", 1) in a) print "yes" }	
+BEGIN { print length("a\tb"), "q\"q", "back\\slash", "a\/b"; print substr("hello", 2, 3) }	
+{ w[NR] = $1 } END { for (i = NR; i; i--) printf w[i] " "; print "" }	d
+BEGIN { "date" ; x["a"]; if ("a" in x) print "made"; print !x["b"], !!"0", !0, !"" }	
+BEGIN { i = 5; print i++ + ++i, i--, --i, -i, +"3x", i += 2, i }	
+BEGIN { $0 = "one two three"; print $2, NF; $5 = "five"; print; NF = 2; print $0 }	
+BEGIN { printf "%s %s %s\n", "a", "b", "c"; printf("%d items\n", 3) ; print(1, 2) }	
+{ sum[$3] += $2; cnt[$3]++ } END { printf "%.2f %.3f\n", sum["paris"] / cnt["paris"], sum["oslo"] }	d
+{ c += gsub(/[a-z]+/, "<&>"); print } END { print c }	d
+BEGIN { print substr("x", 1.5), index("abc", ""), 010 + 0, "0x10" + 0, 1==1 }	
+BEGIN { exit } END { print "still" }	
+!seen[$3]++	d

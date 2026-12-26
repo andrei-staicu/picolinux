@@ -190,6 +190,7 @@ int help_main(int c, char **v)
 #define A(name, fn, help) extern int fn(int, char **); __asm__(".pushsection .rodata.applets,\"a\"\n.word 9f-., " #fn "-.\n.popsection\n.pushsection .rodata.names,\"a\"\n9: .asciz \"" name "\", \"" help "\"\n.popsection\n");
 #define GROUP(name) __asm__(".pushsection .rodata.applets,\"a\"\n.word 9f-., 0\n.popsection\n.pushsection .rodata.names,\"a\"\n9: .asciz \"\\002" name "\", \"\"\n.popsection\n");
 __asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets:\n.popsection\n");
+int other_main(int c, char **v) { (void)c; (void)v; return 127; }	/* these are in a binary of their own, ../cc */
 GROUP("Files")
 A("ls", ls_main, "[-lAa1hRdFrtSi] [PATH..]|lists files") A("cp", cp_main, "[-rafinpv] FROM.. TO|copies files and directories") A("mv", mv_main, "[-finv] FROM.. TO|moves or renames")
 A("rm", rm_main, "[-rfivd] FILE..|removes files and directories") A("mkdir", mkdir_main, "[-pv] DIR..|makes directories") A("rmdir", rmdir_main, "DIR..|removes empty directories")
@@ -203,7 +204,7 @@ GROUP("Text")
 A("cat", cat_main, "[-nbsAE] [FILE..]|prints files") A("less", less_main, "[FILE..]|shows a file page by page; h in it for the keys") A("more", less_main, "[FILE..]|the same as less")
 A("nano", edit_main, "[+LINE] [FILE]|text editor; the keys are at the bottom of its screen") A("vi", edit_main, "[+LINE] [FILE]|text editor, the usual vi keys") A("edit", edit_main, "\\001[+LINE] [FILE]|text editor, the same as nano") A("vim", edit_main, "\\001[+LINE] [FILE]|the same as vi")
 A("grep", grep_main, "[-ivnclqwxohHrEF] [-A N] PATTERN [FILE..]|finds lines") A("egrep", grep_main, "\\001PATTERN [FILE..]|grep -E") A("fgrep", grep_main, "\\001TEXT [FILE..]|grep -F")
-A("sed", sed_main, "[-nEi] SCRIPT [FILE..]|edits a stream: s d p q =, with addresses") A("head", head_main, "[-n N] [-c N] [FILE..]|the first lines") A("tail", tail_main, "[-n N] [-c N] [-f] [FILE..]|the last lines; -f follows")
+A("awk", other_main, "[-F SEPARATOR] [-v NAME=VALUE] PROGRAM | -f FILE [FILE..]|works on lines and their fields") A("sed", sed_main, "[-nEi] SCRIPT [FILE..]|edits a stream: s d p q =, with addresses") A("head", head_main, "[-n N] [-c N] [FILE..]|the first lines") A("tail", tail_main, "[-n N] [-c N] [-f] [FILE..]|the last lines; -f follows")
 A("wc", wc_main, "[-lwc] [FILE..]|counts lines, words, bytes") A("sort", sort_main, "[-nrufh] [-k N] [-t C] [FILE..]|sorts lines") A("uniq", uniq_main, "[-cdui] [FILE]|leaves out repeated lines")
 A("cut", cut_main, "-d C -f LIST | -c LIST [FILE..]|columns of a text") A("tr", tr_main, "[-dsc] SET [SET]|changes characters") A("tee", tee_main, "[-a] FILE..|copies the input to files and on")
 A("xargs", xargs_main, "[-n N] [-I {}] [-0] CMD..|runs a command on the words of the input") A("echo", echo_main, "[-ne] TEXT|prints text") A("printf", printf_main, "FORMAT [ARG..]|prints with a format") A("seq", seq_main, "[FROM [STEP]] TO|counts") A("yes", yes_main, "[TEXT]|repeats a text for ever")
@@ -228,6 +229,5 @@ A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
 A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write]|breaks on purpose")
 GROUP("Programs")	/* in a binary of their own, ../cc */
-int other_main(int c, char **v) { (void)c; (void)v; return 127; }
 A("cc", other_main, "[-r] [-o NAME] FILE.c.. [ARGS]|C compiler; -r also runs the program") A("picoline", other_main, "[-o NAME] FILE.pico [ARGS]|runs a Picoline program, or makes a command of it")
 __asm__(".pushsection .rodata.applets,\"a\"\n.word 0, 0\n.popsection\n");

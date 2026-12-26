@@ -105,7 +105,7 @@ static void alternatives(int depth)
 		for (; k < hi; k++) { if (ro + n + 2 > rend) { ro = rend + 1; return; } g = ro; out1(R_SPLIT); out1(span(g, g + n + 2)); memcpy(ro, b, n); ro += n; }
 	}
 }
-static int compile(const char *s, char *o, u32 max, int ext, int fixed)
+int compile(const char *s, char *o, u32 max, int ext, int fixed)
 {
 	ro = o; rend = o + max - 2; ext_ = ext; rs = s; groups_ = 0;
 	if (fixed) for (; *s; s++) out1(ic_ ? lower(*s) : *s); else { alternatives(0); if (*rs) return -1; }
@@ -158,7 +158,7 @@ static const char *here(const char *p, const char *s, const char *bol)	/* where 
 		s++; p = n;
 	}
 }
-static const char *search(const char *re, const char *s, const char *bol, const char **end)	/* the first match */
+const char *search(const char *re, const char *s, const char *bol, const char **end)	/* the first match */
 {
 	for (;; s++) {
 		memset(CAP, 0, 72); if ((*end = here(re, s, bol))) return s;

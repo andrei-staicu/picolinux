@@ -6,4 +6,4 @@ cd "$(dirname "$0")"; O=../build; mkdir -p $O
 arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -fomit-frame-pointer -ffixed-r9 -ffixed-r10 -ffixed-r11 -ffunction-sections -fno-tree-loop-distribute-patterns -Wall -Wno-misleading-indentation \
 	-Wl,--gc-sections,--no-warn-rwx-segments -T libc.ld -o $O/libc.elf $O/table.S libc.c -lm -lgcc
 arm-none-eabi-objcopy -O binary $O/libc.elf $O/libc.bin
-grep -v '^#' libc.def | cut -d' ' -f1 > $O/libc.names; arm-none-eabi-size $O/libc.elf | tail -1
+grep -v '^#' libc.def | cut -d' ' -f1 > $O/libc.names; { echo 'enum {'; sed 's/.*/LIB_&,/' $O/libc.names; echo '};'; } > $O/libcidx.h; arm-none-eabi-size $O/libc.elf | tail -1
