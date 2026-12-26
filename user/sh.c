@@ -833,7 +833,7 @@ static void run_(const char *src) { begin(src); list(1, NULL); if (more) more = 
 
 /* ---- line editor ---- */
 static u8 ahead;			/* a key that was read too early */
-static u32 cols; static int plen;	/* width of the screen and of the prompt */
+static u32 cols, slid; static int plen;	/* width of the screen and of the prompt; how far a long line is moved to the left */
 static int key(void)			/* 256 + the letter for arrows and such */
 {
 	u8 c; if (ahead) { c = ahead; ahead = 0; return c; }
@@ -850,7 +850,7 @@ static void draw(const char *pr, const char *b, u32 n, u32 cur)	/* a long line s
 {
 	u32 off = 0, i, x = 0, room = cols > (u32)plen + 12 ? cols - plen - 1 : 11;
 	while (chars(b, off, cur) > room) for (i = 0; i < room / 2 && off < cur; i++) do off++; while ((b[off] & 0xc0) == 0x80);
-	pf("\r%s", pr); for (i = off; i < n; i++) { if ((b[i] & 0xc0) != 0x80 && x++ >= room) break; pc(b[i]); }
+	slid = off; pf("\r%s", pr); for (i = off; i < n; i++) { if ((b[i] & 0xc0) != 0x80 && x++ >= room) break; pc(b[i]); }
 	pf("\033[K\r\033[%uC", plen + chars(b, off, cur)); flush();
 }
 /* Completes the last word. The second time, or when it leads nowhere, shows what there is. */
@@ -950,7 +950,7 @@ static int __attribute__((noinline)) edit(const char *pr, char *b, u32 max)	/* l
 		}
 		else if (c >= 32 && c < 256 && c != 127 && n < max - 1) {
 			memmove(b + cur + 1, b + cur, n - cur); b[cur++] = c; n++;
-			if (cur == n && plen + chars(b, 0, n) + 1 < cols) { pc(c); flush(); continue; }
+			if (cur == n && plen + chars(b, slid, n) + 1 < cols) { pc(c); flush(); continue; }
 			if (c >= 0xc0) continue;
 		} else continue;
 		draw(pr, b, n, cur);

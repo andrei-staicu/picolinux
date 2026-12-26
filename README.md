@@ -2,9 +2,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It has a shell, Wi-Fi, an SSH server, permanent storage, a text editor, image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. About 190 of Linux's 408 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts and history, about 130 of the usual commands with their usual options, `nano`, `vi` and `less`, `/etc` and `/root` that survive a restart, Wi-Fi, an SSH server, `ping`, `wget` and `curl`. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. Of the 420 KB Linux manages, 304 KB are free once the shell is up.
 
-> **Status: 1.4, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.5, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | The oscilloscope in a terminal | The self-test after flashing |
 |---|---|
@@ -23,7 +23,7 @@ It has a shell, Wi-Fi, an SSH server, permanent storage, a text editor, image pr
 2. Copy `picolinux.uf2` to it. The board restarts by itself.
 3. In Terminal: `screen /dev/cu.usbmodem*`, then press Enter. To leave: Ctrl-A, K, Y.
 
-The first time, run `selftest`: it checks the flash image, RAM, clock, storage and radio. `help` lists the commands. `reboot bootsel` brings the USB drive back.
+The first time, run `selftest`: it checks the flash image, RAM, clock, storage and radio. `help` lists the commands and `man NAME` explains one. `reboot bootsel` brings the USB drive back. After `poweroff`, the BOOTSEL button turns the board on again.
 
 ## Wi-Fi, SSH and the web page
 The radio is 2.4 GHz only.
@@ -34,65 +34,84 @@ The radio is 2.4 GHz only.
     web on                     # starts the page at http://pico.local; off by default
     wifi country RO            # optional: allows the channels of your country (12 and 13 in Europe)
 
-From any computer on the same network (any user name works, two sessions at a time):
+From any computer on the same network (two sessions at a time):
 
-    ssh pico@pico.local
-    ssh pico@pico.local 'img /etc/moon.pgm edges'
-    ssh pico@pico.local 'cat > /data/notes' < notes.txt
-    ssh pico@pico.local 'img - blur edges' < in.pgm > out.pgm
-    ssh pico@pico.local sh < script.sh
-    scp -O script.sh pico@pico.local:/data/
+    ssh root@pico.local
+    ssh -t root@pico.local 'img /usr/share/moon.pgm edges'      # draws in the terminal
+    ssh root@pico.local 'img - blur edges' < in.pgm > out.pgm
+    ssh root@pico.local 'cat > notes' < notes.txt
+    ssh root@pico.local sh < script.sh
+    scp -O script.sh root@pico.local:
 
 To log in without typing the password, give the board your public key (up to four, ed25519 only; `ssh-keygen -t ed25519` makes one):
 
-    ssh pico@pico.local sshkey add < ~/.ssh/id_ed25519.pub
-    ssh pico@pico.local passwd off        # optional: from now on only keys can log in
+    ssh root@pico.local sshkey add < ~/.ssh/id_ed25519.pub
+    ssh root@pico.local passwd off        # optional: from now on only keys can log in
 
 OpenSSH 10.1 and newer print a warning about a missing post-quantum key exchange. The connection is encrypted (curve25519, ChaCha20-Poly1305), but the newer key exchange does not fit in this board's RAM; `WarnWeakCrypto no` for this host in `~/.ssh/config` hides the message.
 
+`hostname NAME` changes the name, also on the network (NAME.local).
+
 Whoever knows the SSH password controls the board completely, and the web page has no password at all: it offers only the board's status, the LED, the photo filters, the digit reader and the oscilloscope. Do not forward either port to the internet.
 
-## Things to try
-    img /etc/moon.pgm blur edges          # filters, drawn in the terminal
+## Using it
+What works as on any Linux:
+
+    nano /etc/rc.local                    # runs at every start
+    timedatectl set-timezone Europe/Bucharest; date
+    ps aux; top; free -h; df -h; dmesg | less; neofetch
+    find / -name '*.sh' | xargs grep -n led
+    sed -i 's/600/60/' script.sh; sort -t: -k2 -n data | uniq -c | head
+    wget http://example.com/data.csv; curl -d 'temp=21' http://192.168.1.5:8080/
+    while true; do echo "$(date) $(temp)"; sleep 10; done >> log &
+
+What only this board has:
+
+    img /usr/share/moon.pgm blur edges    # filters, drawn in the terminal
     digit photo.pgm                       # reads one handwritten digit
     while button wait; do led toggle; done   # BOOTSEL, the only button on the board
     pwm 15 1000 50; scope 0 100000        # a wire from GP15 to GP26: draws the signal
     i2c scan; i2c read 0x50 0 16          # sensors on GP4 and GP5
     uart 9600                             # serial port on GP0 and GP1
-    get http://example.com/ page; temp | nc 192.168.1.5 5000
-    edit /data/boot.sh                    # what runs at every start
-    while true; do echo $(date) $(temp); sleep 10; done >> /data/log &
     crash; crash stack; dmesg             # broken programs die alone
 
-`python3 mac/send.py picture.jpg` sends a picture over USB. `/data` (2 MB of flash) survives restarts and updates; `/data/boot.sh`, if present, runs at every start. A power cut while writing does not damage other files. `/tmp` is in RAM.
+`/usr/share/examples` has a few scripts. `python3 mac/send.py picture.jpg` sends a picture over USB.
+
+| Where | What |
+|---|---|
+| `/etc`, `/root`, `/usr/local/bin` | in flash, survive restarts and updates (they are part of `/data`, 2 MB). A power cut while writing does not damage other files |
+| `/tmp` | in RAM |
+| `/bin`, `/usr/share` | part of the image, read-only |
+
+What is different from a big distribution: everybody is root; there are no packages, no job control (Ctrl-Z, `fg`) and no https; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
 
 ## How it fits
 | Where | What |
 |---|---|
-| flash 0x10000000, 331 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
+| flash 0x10000000, 339 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
 | flash 0x1007f000 | device tree |
-| flash 0x10080000, 771 KB | kernel, executed in place |
-| flash 0x10180000, 86 KB | read-only root file system; programs also run straight from flash |
+| flash 0x10080000, 761 KB | kernel, executed in place |
+| flash 0x10180000, 175 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
 | RAM, 472 KB | Linux, on core 0 |
 | RAM, 40 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
 
 Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", reached through a mailbox in shared RAM and an inter-core interrupt, and it sleeps until there is something to do. It also writes the flash, because nothing can execute from flash during a write.
 
-A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker pool, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. That took free memory from 100 KB to about 190 KB.
+A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 304 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
 
 When something breaks:
 - a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register, since there is no MMU)
 - a kernel fault restarts the board, and `dmesg` then shows where it happened
 - each core watches the other through the hardware watchdog, so a hang ends in a restart after 8 seconds
-- after three such restarts in a row it starts in safe mode, without the network and `boot.sh`
+- after three such restarts in a row it starts in safe mode, without the network and `rc.local`
 
 ## Source
-- `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), configuration, patch
+- `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
-- `user/`: init, shell and tools, written from scratch without a C library; `digit.c` and the web page
+- `user/`: init, shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, written from scratch without a C library; `digit.c` and the web page
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 129 small scripts whose output is compared with bash and the GNU tools
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
@@ -105,6 +124,7 @@ Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-co
 Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.patch` applied:
 
     test/run.sh build/picolinux.uf2 commands.txt
+    test/pc.sh /tmp/pc && test/cases.py compare /tmp/pc/run.sh   # the programs alone, on the PC; root, qemu-user
     test/power-cut.sh build/picolinux.uf2
     RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass; through a simulated CYW43439
 
