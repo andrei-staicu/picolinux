@@ -5,6 +5,7 @@
  *
  *	/data/pkg/index		the list, checked		/data/pkg/db/NAME	version, needs, text, then its files
  *	/data/pkg/new/		a package being put in		/data/pkg/move		its name, while files are renamed
+ *	/data/pkg/drop		the name of one that is being removed
  */
 #include "pico.h"
 #include "../boot/crypto/monocypher-ed25519.h"
@@ -79,9 +80,15 @@ static int moves(const char *name)
 	if (old && new_) for (i = 0, p = old; *p; i++, p = q) { q = line(p); if (i > 2 && !owned(new_, p)) drop(p); }
 	sys(NR_unlink, DIR "old"); sys(NR_sync); sys(NR_unlink, DIR "move"); sweep(); return 0;
 }
+static int gone(const char *name)	/* the files of a package, then its entry; the note says that this has begun */
+{
+	char *b, *p, *q; int i; if ((b = whole(cat3(DB, DIR "db/", name, "")))) for (i = 0, p = b; *p; i++, p = q) { q = line(p); if (i > 2) drop(p); }
+	sys(NR_unlink, cat3(DB, DIR "db/", name, "")); sys(NR_sync); sys(NR_unlink, DIR "drop"); return 0;
+}
 static void resume(void)
 {
-	char n[40]; long r = load(DIR "move", n, 40);
+	char n[40]; long r = load(DIR "drop", n, 40); if (r > 0) pf("Finishing the removal of %s\n", n), flush(), gone(n);
+	r = load(DIR "move", n, 40);
 	if (r > 0) { pf("Finishing the installation of %s\n", n); flush(); moves(n); } else if (there(DIR "new") || there(DIR "new.tgz") || there(DIR "db.new")) sweep();
 }
 static const char *version(const char *name, char *to)	/* of what is installed */
@@ -148,15 +155,14 @@ static int unpack(const char *file, const char *name, int force)
 }
 static int remove_(const char *name)
 {
-	char other[NAMELEN] = "", *b, *p, *q; const char *w, *r; int i; u32 n;
+	char other[NAMELEN] = ""; const char *w, *r; u32 n;
 	if (!good(name) || !there(cat3(DB, DIR "db/", name, ""))) return say2(name, "not installed");
 	while (nextname(DIR "db", NULL, other, other) > 0) {	/* does somebody need it? */
 		if (load(cat3(DB, DIR "db/", other, ""), L1, 512) <= 0 || !(r = strchr(L1, '\n'))) continue;
 		for (r++; *r != '\n' && (n = word(&r, &w)); ) if (n == strlen(name) && !strncmp(w, name, n)) return say2(name, "is needed by"), say2(other, "remove that one first");
 	}
-	if (!(b = whole(cat3(DB, DIR "db/", name, "")))) return fail(name, 12);
-	for (i = 0, p = b; *p; i++, p = q) { q = line(p); if (i > 2) drop(p); }
-	sys(NR_unlink, cat3(DB, DIR "db/", name, "")); pf("%s removed\n", name); return 0;
+	if (store(DIR "drop.new", name, strlen(name))) return 1;
+	sys(NR_rename, DIR "drop.new", DIR "drop"); sys(NR_sync); gone(name); pf("%s removed\n", name); return 0;
 }
 static int update(void)
 {

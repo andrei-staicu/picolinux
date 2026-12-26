@@ -32,6 +32,7 @@ ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompt
 for i in 1 2; do ssh-keygen -q -t ed25519 -N '' -C "tester $i" -f $W/id$i; done; $S sshkey add < $W/id1.pub > /dev/null
 K="ssh $O -o BatchMode=yes -o IdentitiesOnly=yes"; ok "login with a key" "$($K -i $W/id1 root@$IP echo in)" in
 $K -i $W/id2 root@$IP true 2>/dev/null; ok "unknown key refused" $? 255
+if [ "$PART" != 2 ]; then	# PART=1 and PART=2 do one half each
 $S 'crash' >/dev/null 2>&1; ok "crash over SSH stays in its session" $? 139
 # the emulator runs slower than real time, so wait for the clients, not for a fixed time
 printf 'echo S1 $$; sleep 12; free; exit\n' | timeout 120 $S -tt > $W/s1 2>&1 & A=$!
@@ -65,6 +66,7 @@ $S 'wifi; date; free; ps'
 ok "ping" "$($S "ping -c 2 $GW" | grep -c 'time=')" 2; ok "names" "$($S 'nslookup pool.ntp.org' | grep -c "Address: $GW")" 1
 (cd $W && exec python3 -m http.server 8123 --bind $GW > /dev/null 2>&1) & H=$!; sleep 1
 $S "cd /tmp; wget -q http://$GW:8123/bin; cat bin; rm bin" | cmp - $W/bin; ok "wget" $? 0; $S "curl -s http://$GW:8123/bin" | cmp - $W/bin; ok "curl" $? 0; kill $H; pkill -f 'http.server 8123'
+fi; [ "$PART" != 1 ] || exit $bad
 ok "the shell and the text tools" "$(python3 "$D/cases.py" script | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null; rm cases' | diff - "$D/cases.out" | wc -l)" 0
 python3 - $W $GW <<'P'	# from yesterday on: the simulated board's clock falls behind
 import datetime as d, ipaddress, sys
@@ -96,7 +98,6 @@ if which mosquitto > /dev/null; then
 	printf "listener 1883 $GW\nallow_anonymous true\n" > $W/mq.conf; mosquitto -c $W/mq.conf > $W/mq.log 2>&1 & M=$!; sleep 1
 	ok "mqtt" "$($S "(sleep 3; mqtt pub -h $GW -t a/b -m 'hello there'; seq 2 | mosquitto_pub -h $GW -t a/n -l; mqtt pub -h $GW -t keep -m 21.5 -r)& mqtt sub -h $GW -t 'a/#' -v -C 3; wait; mqtt sub -h $GW -t keep -C 1" | tr '\n' '|')" "a/b hello there|a/n 1|a/n 2|21.5|"; kill $M
 fi
-$S 'ls -l /tmp; free | grep Mem; cat /proc/buddyinfo'
 for f in hello basics tricky; do ok "cc: $f.c" "$($S "cat > /tmp/t.c; cd /tmp; cc t.c -o t && ./t" < "$D/c/$f.c" 2>&1 | diff - "$D/c/$f.out" | wc -l)" 0; done
 for f in first funcs more shared events; do ok "our language: $f" "$($S "cat > /tmp/t.lyne; cd /tmp; picolyne t.lyne; rm -f t t.c" < "$D/../picolyne/test/$f.lyne" 2>&1 | diff - "$D/../picolyne/test/$f.out" | wc -l)" 0; done
 ok "tar, gzip, diff" "$($S 'cd /tmp; mkdir ta tb; cp /etc/profile /usr/share/moon.pgm ta; tar czf t.tgz ta; tar xzf t.tgz -C tb; diff tb/ta/profile ta/profile && cmp tb/ta/moon.pgm ta/moon.pgm && tar tzf t.tgz | wc -l; rm -r ta tb t.tgz')" 3
