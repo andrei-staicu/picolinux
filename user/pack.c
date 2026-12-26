@@ -4,8 +4,11 @@ static char *more(u32 n) { long r = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); return 
 /* ---- unpacking ---- */
 struct z {
 	int in, out; u32 got, at, bits, nbits, crc, w; u8 eof, bad; u8 ib[1024];
-	u8 win[32768]; u16 lcnt[16], lsym[288], dcnt[16], dsym[32]; int (*sink)(struct z *, const u8 *, u32); void *who;
+	u8 *win; u16 lcnt[16], lsym[288], dcnt[16], dsym[32]; int (*sink)(struct z *, const u8 *, u32); void *who;
 };
+/* two pieces: the kernel finds 32 KB in one more easily than 64 */
+static struct z *zopen(void) { struct z *z = (struct z *)more(sizeof *z); if (z && !(z->win = (u8 *)more(32768))) sys(NR_munmap, z, sizeof *z), z = NULL; return z; }
+static void zclose(struct z *z) { sys(NR_munmap, z->win, 32768); sys(NR_munmap, z, sizeof *z); }
 static u32 crc(u32 c, const u8 *p, u32 n)
 {
 	static const u32 t[16] = { 0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c };
@@ -119,14 +122,14 @@ static int gzfile(const char *n, int in, int out, int un)
 {
 	int r = 0;
 	if (un) {
-		struct z *z = (struct z *)more(sizeof *z); int any = 0; if (!z) return fail(n, 12);
+		struct z *z = zopen(); int any = 0; if (!z) return fail(n, 12);
 		z->in = in; z->out = out; z->sink = tofd;
 		for (;;) {	/* several packed files in a row are one */
 			int a = byte(z); if (a < 0 && any) break;
 			if (a != 0x1f || byte(z) != 0x8b) { if (!any) r = complain(n, "not in gzip format"); break; }
 			any = 1; if (inflate(z)) { r = complain(n, "the packed data is damaged"); break; }
 		}
-		sys(NR_munmap, z, sizeof *z); return r;
+		zclose(z); return r;
 	}
 	{ struct d *d = (struct d *)more(sizeof *d); u8 *b = (u8 *)more(4096); long k; if (!d || !b) return fail(n, 12); d->out = out; begin(d); while ((k = sys(NR_read, in, b, 4096)) > 0) pack(d, b, k); finish(d); sys(NR_munmap, d, sizeof *d); sys(NR_munmap, b, 4096); return k < 0 ? fail(n, k) : 0; }
 }
@@ -258,7 +261,7 @@ int tar_main(int c, char **v)
 		memset(t->b, 0, 512); tput(t, t->b, 512); tput(t, t->b, 512); if (t->d) finish(t->d);
 		return r;
 	}
-	if (!(q = (struct z *)more(sizeof *q))) return fail("tar", 12);
+	if (!(q = zopen())) return fail("tar", 12);
 	if (file && (q->in = sys(NR_open, file, 0, 0)) < 0) return fail(file, q->in);
 	if (dir && (r = sys(NR_chdir, dir)) < 0) return fail(dir, r);
 	t->list = mode == 't'; t->only = v + i; t->nonly = c - i; t->out = -1; q->sink = zfeed; q->who = t; r = 0;
@@ -356,6 +359,6 @@ static int paged(struct z *z, const u8 *p, u32 n)
 }
 int manual(const char *name)	/* prints what there is about a command; 1: something */
 {
-	struct z *z = (struct z *)more(sizeof *z); struct page g = { name, 0, 1, 0, 0, "", 0 }; int fd = sys(NR_open, "/usr/share/man.gz", 0, 0); if (!z || fd < 0) return 0;
-	z->in = fd; z->sink = paged; z->who = &g; byte(z); byte(z); inflate(z); sys(NR_close, fd); sys(NR_munmap, z, sizeof *z); return g.hit;
+	struct z *z = zopen(); struct page g = { name, 0, 1, 0, 0, "", 0 }; int fd = sys(NR_open, "/usr/share/man.gz", 0, 0); if (!z || fd < 0) return 0;
+	z->in = fd; z->sink = paged; z->who = &g; byte(z); byte(z); inflate(z); sys(NR_close, fd); zclose(z); return g.hit;
 }

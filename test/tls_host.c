@@ -4,6 +4,7 @@ const struct applet applets[1]; char scratch[1920];
 long pico(const char *q, char *r, u32 max) { u8 b[32]; int fd = sys(NR_open, "/dev/urandom", 0, 0), i; sys(NR_read, fd, b, 32); sys(NR_close, fd); for (i = 0; i < 32; i++) r[2 * i] = "0123456789abcdef"[b[i] >> 4], r[2 * i + 1] = "0123456789abcdef"[b[i] & 15]; r[64] = 0; return 64; }
 long hear(int fd, char *b, u32 n, const char *line) { long k = sys(NR_read, fd, b, n); return k > 0 ? k : -1; }
 int say(int fd, const char *b, u32 n) { return sys(NR_write, fd, b, n) == (long)n ? 0 : -1; }
+int dial(const char *host, const char *port, char *line) { return -111; }
 int init_main(int, char **);
 int run_main(int c, char **v)
 {
