@@ -118,9 +118,9 @@ Experimental, on the branch `desktop`. Type `desktop` on the USB console or over
 | `F6` `F7` `F9` `F10` | move and resize with the arrows, side by side, light or dark, quit |
 | `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what |
 
-There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), PicoLyne programs and settings. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied.
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne and settings. CodeLyne is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open; `F5` saves, compiles and runs, the output is below and takes input, `Shift-F5` stops; when the compiler complains, the line is marked. `F8` changes between text and output, `Ctrl-O` goes to the list. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied.
 
-A PicoLyne program can open a window of its own with `import window`; `lamp.lyne` in the examples shows how.
+The icons are drawn in `tools/icons.py`. A PicoLyne program can open a window of its own with `import window`; `lamp.lyne` in the examples shows how.
 
 ## Programming on the board
     cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes

@@ -92,6 +92,8 @@ def session(cmd, out=None, w=100, h=32):
     t.key('\x1bOP'); t.key('echo made by command; sleep 1\r', 1.6); check('a command from the launcher', has('made by command') and has('finished')); t.key('\r')
     t.key('\x1d3'); t.key('one\rtwo'); check('the editor', has('two')); t.key('\x13'); t.key('\x15'); t.key('desk-test.txt\r'); check('saved', has('Saved') and has('desk-test.txt')); t.key('\x1bOS')
     t.key('\x1d1', 1.5); t.key('cat /root/desk-test.txt; rm /root/desk-test.txt\r', 1); check('what was saved', has('one') and has('two')); t.key('exit\r', 1)
+    t.key('\x1d7'); t.until('EXAMPLES'); t.key('\x0e'); t.key('a = 1\r\rprint tepm()'); t.key('\x13'); t.key('desk-test.lyne\r'); t.key('\x1b[15~'); t.until('ended'); check('CodeLyne: the line of an error', has('there is no function') and has('error: there is'))
+    t.key('\x1b[F' + 6*'\x7f' + '6*7'); t.key('\x1b[D'*0); t.key('\x1b[15~'); t.until('ended'); print(t.find('42'), t.find('error')) if not has('42') else None; check('repaired, it runs', has('42')); t.key('\x1b'); t.key('\x1bOS'); t.key('\x1d1', 1.5); t.key('rm /root/desk-test.lyne; exit\r', 1)
     big('monitor opens', t.key('\x1d4')); n = t.wait(3, 3.2); big('three seconds of the monitor', n); check('monitor', has('Temperature')); t.key('\x1bOS')
     t.key('\x1d5'); check('pins', has('GP15')); p = t.find('21 20 19'); t.click(p[0], p[1]); check('mouse: a pin', has('GP21')); t.key('\x1bOS')
     t.key('\x1d8'); big('light theme', t.key('l')); t.key('d'); t.key('\x1bOS')
@@ -115,7 +117,9 @@ def fuzz(cmd, n, seed=1, w=100, h=32):
         if i % 5 == 0: t.wait(.01, .5)
         if t.code: return print('FAIL: ended after', i, 'seed', seed, t.scr.display[-3:]) or t
     t.size(100, 32); t.wait(1.5); os.write(t.fd, b'\x1b\x1b'); t.wait(.3); t.raw = b''
-    for _ in range(3): os.write(t.fd, b'\x1b[21~'); t.wait(.8)
+    for _ in range(20):
+        if b'\x1b[?1049l' in t.raw or t.code: break
+        os.write(t.fd, b'\x1b\x1b[21~'); t.wait(.8)
     print('seed', seed, n, 'actions,', t.bytes, 'bytes:', 'leaves in order' if b'\x1b[?1049l' in t.raw else 'FAIL: did not leave'); return t
 if __name__ == '__main__':
     a = sys.argv[1:]

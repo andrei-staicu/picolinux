@@ -19,19 +19,20 @@ static const struct tone walls[2][24] = { {	/* sky from the top down, hills from
 	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 89 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } }, {
 	{ 0xfff3f7, 231 }, { 0xffe9f1, 255 }, { 0xffddea, 224 }, { 0xffcfe1, 224 }, { 0xffbdd7, 218 }, { 0xffa9cb, 218 }, { 0xfb92bb, 211 }, { 0xf078a8, 211 }, { 0xe05c94, 168 }, { 0xffffff, 231 }, { 0x3ddc84, 78 }, { 0x24945a, 35 },
 	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 125 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } } };
+#include "icons.h"
 static u32 xterm(int i) { static const u8 l[] = { 0, 95, 135, 175, 215, 255 }; if (i > 231) { u32 g = 8 + (i - 232) * 10; return g << 16 | g << 8 | g; } i -= 16; return l[i / 36] << 16 | l[i / 6 % 6] << 8 | l[i % 6]; }
 static int nearest(u32 c)	/* of the 240 fixed colours; what has a colour does not turn grey */
 { u32 bd = ~0u; int i, best = 16, hi = c >> 16, lo = c >> 8 & 255; if (lo > hi) i = lo, lo = hi, hi = i; i = c & 255; if (i > hi) hi = i; if (i < lo) lo = i; hi -= lo; for (i = 16; i < 256; i++) { u32 x = xterm(i); if ((i == 52 || i == 88) && (c & 255) * 3 > c >> 16) continue;	/* plum turns to violet, not to brown */ if (hi > 44 && x >> 16 == (x & 255) && x >> 16 == (x >> 8 & 255)) continue; { int r = (int)(c >> 16) - (int)(x >> 16), g = (int)(c >> 8 & 255) - (int)(x >> 8 & 255), b = (int)(c & 255) - (int)(x & 255); u32 d = 3 * r * r + 5 * g * g + 2 * b * b; if (d < bd) bd = d, best = i; } } return best; }
 static void tone(int i, u32 c, int x)
 {
 	u32 s; rgb[i][0] = c >> 16; rgb[i][1] = c >> 8; rgb[i][2] = c; near_[i] = x ? x : nearest(c); s = theme ? 200 : 118;	/* how much light the shadow leaves, of 256 */
-	if (deep == 1) c = xterm(near_[i]); c = (c >> 16) * s >> 8 << 16 | (c >> 8 & 255) * s >> 8 << 8 | ((c & 255) * s >> 8); i += SHADE; rgb[i][0] = c >> 16; rgb[i][1] = c >> 8; rgb[i][2] = c; near_[i] = nearest(c);
+	if (i >= SHADE) return; if (deep == 1) c = xterm(near_[i]); c = (c >> 16) * s >> 8 << 16 | (c >> 8 & 255) * s >> 8 << 8 | ((c & 255) * s >> 8); i += SHADE; rgb[i][0] = c >> 16; rgb[i][1] = c >> 8; rgb[i][2] = c; near_[i] = nearest(c);
 }
 static void palette(void)
 {
 	int i; static const u8 l[] = { 0, 95, 175, 255 }; const struct tone *a = theme ? ansi_light : ansi;
 	for (i = 0; i < 16; i++) tone(i, a[i].rgb, a[i].x); for (i = 0; i < 24; i++) tone(BAR + i, tones[theme][i].rgb, tones[theme][i].x), tone(WALL + i, walls[theme][i].rgb, walls[theme][i].x);
-	for (i = 0; i < 64; i++) tone(CUBE + i, l[i >> 4] << 16 | l[i >> 2 & 3] << 8 | l[i & 3], 0);
+	for (i = 0; i < 64; i++) tone(CUBE + i, l[i >> 4] << 16 | l[i >> 2 & 3] << 8 | l[i & 3], 0); for (i = 0; i < TONES; i++) tone(CUBE + SHADE + i, icon_tones[i].rgb, icon_tones[i].x);	/* icons stand in no shadow, and pictures use other colours of the cube there */
 }
 void *get(u32 n) { long p = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); return BADPTR(p) ? NULL : (void *)p; } void giveback(void *p, u32 n) { if (p) sys(NR_munmap, p, n); }
 /* ---- to the terminal ---- */
@@ -59,7 +60,7 @@ static u32 utf(const char **s) { const u8 *p = (const u8 *)*s; u32 c = *p++; int
 int text(int x, int y, const char *s, int fg, int bg, int max) { int n = 0, a = fg >> 8 & 3; if (y < by || y >= by + BAND) { while (*s && n < max) utf(&s), n++; return n; } while (*s && n < max) { u32 c = utf(&s); if (c < 32) c = '?'; put(x + n++, y, c | a << 14, fg & 255, bg); } return n; }
 void fill(int x, int y, int w, int h, int bg) { int i, j; for (j = y < by ? by : y; j < y + h && j < by + BAND; j++) for (i = x; i < x + w; i++) put(i, j, ' ', TEXT, bg); }
 void dot(int x, int y2, int col) { cell *c = at(x, y2 >> 1); int up, lo; if (!c) return; up = behind(c, 0); lo = behind(c, 1); if (y2 & 1) lo = col; else up = col; if (up == lo) c->ch = ' ', c->fg = up; else c->ch = HALF, c->fg = up; c->bg = lo; }
-static int dark(int c) { return c < SHADE ? c + SHADE : c; }
+static int dark(int c) { return c < CUBE ? c + SHADE : c < SHADE ? CUBE + ((c - CUBE) >> 1 & 0x15) : c; }	/* of the cube: the level that is half as light */
 void shadow(int x, int y, int w, int h)	/* below and to the right of a window */
 {
 	int i; cell *c; for (i = y + 1; i < y + h; i++) { if ((c = at(x + w, i))) c->fg = dark(c->fg), c->bg = dark(c->bg); if ((c = at(x + w + 1, i))) c->fg = dark(c->fg), c->bg = dark(c->bg); }
@@ -68,6 +69,8 @@ void shadow(int x, int y, int w, int h)	/* below and to the right of a window */
 static void corner(int x, int y, u32 ch, int lower, int col) { cell *c = at(x, y); if (!c) return; { int b = behind(c, lower); c->ch = ch; c->fg = col; c->bg = b; } }
 void rounded(int x, int y, int w, int h, int top, int bottom)	/* a plate without its four corners */
 { corner(x, y, 0x259f, 0, top); corner(x + w - 1, y, 0x2599, 0, top); fill(x + 1, y, w - 2, 1, top); if (h > 2) fill(x, y + 1, w, h - 2, bottom); if (h > 1) { corner(x, y + h - 1, 0x259c, 1, bottom); corner(x + w - 1, y + h - 1, 0x259b, 1, bottom); fill(x + 1, y + h - 1, w - 2, 1, bottom); } }
+void icon(int x, int y, int a, int small)
+{ int i, w = small ? 4 : 8; const u8 *q = small ? icon_small[a][0] : icon_big[a][0]; for (i = 0; i < (small ? 8 : 32); i++, q += 3) { cell *c = at(x + i % w, y + i / w); if (!c) continue; if (q[0] == 63) { if (q[2] < 255) c->ch = ' ', c->bg = q[2]; } else c->bg = q[2] < 255 ? q[2] : behind(c, 1), c->fg = q[1] < 255 ? q[1] : c->bg, c->ch = 0x2580 + q[0]; } }
 void button(int x, int y, const char *s, int on_) { int n = strlen(s), bg = on_ ? ACCENT : FIELD, fg = on_ ? WHITE : TEXT; put(x, y, ' ', fg, bg); n = text(x + 1, y, s, fg | (on_ ? B : 0), bg, 40); put(x + 1 + n, y, ' ', fg, bg); }
 void dirty(int x, int y, int w, int h) { int i, x1 = x + w; if (x < 0) x = 0; if (x1 > W) x1 = W; if (x >= x1) return; if (h > H) h = H; for (i = y < 0 ? 0 : y; i < y + h && i < H; i++) { if (x < dx0[i]) dx0[i] = x; if (x1 > dx1[i]) dx1[i] = x1; } }
 void all(void) { dirty(0, 0, W, H); }

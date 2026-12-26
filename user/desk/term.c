@@ -109,7 +109,7 @@ static int topen(struct win *w, const char *arg)
 int term_fd(struct win *w) { return w->data && !V(w)->dead ? V(w)->fd : -1; }
 void term_feed(struct win *w)
 {
-	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (!t->cmd[0] || i) { shut(w); return; } { const char *s = "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); return; }
+	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_TERM && (!t->cmd[0] || i)) { shut(w); return; } { const char *s = "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
 	for (i = 0; i < r; i++) eat(w, b[i]); redraw(w);
 }
 static void tresize(struct win *w)
@@ -136,5 +136,12 @@ static void tkey(struct win *w, int k)
 static void tmouse(struct win *w, int what, int x, int y)
 { struct vt *t = V(w); if (t->form) { int i; if (what == DOWN || what == TWICE) for (i = 0; i < t->form->n; i++) { struct item *p = t->form->i + i; if (p->kind == 'b' && y == p->y && x >= p->x && x < p->x + p->w) { press(t, i); redraw(w); break; } } return; } if (what != WHEELUP && what != WHEELDOWN) return; if (t->other) { int i; for (i = 0; i < 3; i++) tkey(w, what == WHEELUP ? K_UP : K_DOWN); return; } t->back += what == WHEELUP ? 3 : -3; if (t->back < 0) t->back = 0; redraw(w); }
 static void tclose(struct win *w) { struct vt *t = V(w); int st, i; if (t->fd >= 0) { sys(NR_close, t->fd); sys(NR_kill, -t->pid, 1); for (i = 0; i < 20 && sys(NR_wait4, t->pid, &st, 1, 0) == 0; i++) nap(10); if (i == 20) sys(NR_kill, -t->pid, 9), sys(NR_wait4, t->pid, &st, 0, 0); } unform(t); giveback(t->other, t->bytes); giveback(t->g, t->bytes); giveback(t, 4096); }
+int term_dead(struct win *w) { return V(w)->dead; }
+static int about(const char *b, const char *file, char *msg, int max) { u32 n = strlen(file); const char *p; int l; for (p = b; (p = strstr(p, file)); p++) if ((p == b || p[-1] == '/' || p[-1] == ' ') && p[n] == ':' && p[n + 1] >= '0' && p[n + 1] <= '9') { l = num(p + n + 1, &p); while (*p == ':' || *p == ' ' || (*p >= '0' && *p <= '9')) p++; while (*p && *p != '\n' && --max > 0) *msg++ = *p++; *msg = 0; return l; } return 0; }
+int term_find(struct win *w, const char *file, char *msg, int max)
+{
+	struct vt *t = V(w); char b[260]; int i, j, l; const char *p = t->hist, *e = p + t->hn; while (p < e) { for (i = 0; p < e && *p != '\n'; p++) if (i < 259) b[i++] = *p; p++; b[i] = 0; if ((l = about(b, file, msg, max))) return l; }
+	for (j = 0; j < t->h; j++) { for (i = 0; i < t->w && i < 259; i++) { u32 c = CHAR(t->g[j * t->w + i].ch); b[i] = c < 128 ? c : '?'; } while (i && b[i - 1] == ' ') i--; b[i] = 0; if ((l = about(b, file, msg, max))) return l; } return 0;
+}
 const struct app app_term = { "Terminal", 72, 21, topen, tdraw, tkey, tmouse, NULL, tclose };
 struct win *term_run(const char *cmd, const char *title) { struct win *w = launch(APP_TERM, cmd); if (w && title) retitle(w, title); return w; }
