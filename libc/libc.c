@@ -2,12 +2,13 @@
  * r9 points to the program's own state; nothing here is ever written, so one copy serves everybody. */
 #include <stdarg.h>
 #include <stddef.h>
-typedef unsigned int u32; typedef unsigned char u8; typedef long long s64; typedef unsigned long long u64;
+typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef long long s64; typedef unsigned long long u64;
 #define EOF (-1)
 struct file { int fd; u8 used, wr, eof, err, line, heap; short unget; u32 r, n, size; char *buf; };
 struct block { u32 size; struct block *next; };		/* size with bit 0 set: in use; bit 1: pages of its own */
 struct temp;
-struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; };
+struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, fell, rose; };
+_Static_assert(offsetof(struct state, failed) == 484, "FAILED in gen.c");
 _Static_assert(sizeof(struct state) <= 640, "programs leave 640 bytes for it");
 register struct state *S __asm__("r9");
 #define E S->err
@@ -149,8 +150,8 @@ static int format(struct sink *s, const char *f, va_list ap, int dbl)
 		case 'd': case 'i': { s64 v = l > 1 ? va_arg(ap, s64) : va_arg(ap, int); if (v < 0) sign = '-', v = -v; n = digits(b + 68, v, 10, 0); t = b + 68 - n; if (prec == 0 && !v) n = 0; break; }
 		case 'u': case 'x': case 'X': case 'o': case 'p': { u64 v; if (*f == 'p') l = 0, alt = 1; v = l > 1 ? va_arg(ap, u64) : va_arg(ap, u32); sign = 0; n = digits(b + 68, v, *f == 'u' ? 10 : *f == 'o' ? 8 : 16, *f == 'X'); t = b + 68 - n; if (alt && (v || *f == 'p') && *f != 'u') pre = *f == 'o' ? "0" : *f == 'X' ? "0X" : "0x"; if (prec == 0 && !v) n = 0; break; }
 		case 'c': b[0] = va_arg(ap, int); n = 1; sign = 0; prec = -1; break;
-		case 's': t = va_arg(ap, char *); if (!t) t = "(null)"; for (n = 0; (prec < 0 || n < prec) && t[n]; n++) ; sign = 0; prec = -1; zero = 0; break;
-		case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': { double v; if (dbl) v = va_arg(ap, double); else { union { u32 u; float f; } x; x.u = va_arg(ap, u32); v = x.f; } if (v < 0 || (v == 0 && 1 / v < 0)) sign = '-', v = -v; n = floating(b, v, prec < 0 ? 6 : prec, *f); prec = -1; break; }
+		case 's': t = va_arg(ap, char *); if (!t) t = dbl & 2 ? "" : "(null)"; for (n = 0; (prec < 0 || n < prec) && t[n]; n++) ; sign = 0; prec = -1; zero = 0; break;
+		case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': { double v; if (dbl & 1) v = va_arg(ap, double); else { union { u32 u; float f; } x; x.u = va_arg(ap, u32); v = x.f; } if (v < 0 || (v == 0 && 1 / v < 0)) sign = '-', v = -v; n = floating(b, v, prec < 0 ? 6 : prec, *f); prec = -1; break; }
 		case '%': put(s, '%'); continue;
 		case 0: return s->n;
 		default: put(s, '%'); put(s, *f); continue;
