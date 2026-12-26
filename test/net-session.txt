@@ -1,7 +1,7 @@
 wifi join "Test Network" secret123
 passwd\x0d\xfemoonlight\x0d\xfemoonlight\x0d
 web on
-echo 'echo started > /tmp/boot-ok; date >> /tmp/boot-ok' > /data/boot.sh; sleep 1
+echo 'echo started > /tmp/boot-ok; date >> /tmp/boot-ok' > /etc/rc.local; sleep 1
 reboot
 sleep 4; wifi; cat /tmp/boot-ok
 sleep 3; free; ps

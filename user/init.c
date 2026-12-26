@@ -3,7 +3,6 @@
 #include "../kernel/shm.h"
 #define mbx ((struct shm *)SHM_ADDR)	/* no MMU: the mailbox is directly visible */
 static char *const envp[] = { "PATH=/usr/local/bin:/bin", "HOME=/root", "USER=root", "SHELL=/bin/sh", "TERM=xterm-256color", NULL };
-struct termios { u32 i, o, c, l; u8 line, cc[19]; };
 
 static int spawn(const char *tty, int raw, char *const *argv)
 {

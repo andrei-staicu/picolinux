@@ -507,7 +507,7 @@ index 57cc096c4..cb9cb2dcb 100644
  static struct char_device_struct {
  	struct char_device_struct *next;
 diff --git a/fs/dcache.c b/fs/dcache.c
-index 34b2ee7db..062e57179 100644
+index 34b2ee7db..bd7d8d9bf 100644
 --- a/fs/dcache.c
 +++ b/fs/dcache.c
 @@ -114,7 +114,7 @@ static inline struct hlist_bl_head *d_hash(unsigned long hashlen)
@@ -519,6 +519,29 @@ index 34b2ee7db..062e57179 100644
  static struct hlist_bl_head in_lookup_hashtable[1 << IN_LOOKUP_SHIFT];
  
  static inline struct hlist_bl_head *in_lookup_hash(const struct dentry *parent,
+@@ -704,6 +704,9 @@ static inline bool retain_dentry(struct dentry *dentry, bool locked)
+ {
+ 	unsigned int d_flags;
+ 
++	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))
++		return false;	/* flash is quick, RAM is short: nothing unused is kept */
++
+ 	smp_rmb();
+ 	d_flags = READ_ONCE(dentry->d_flags);
+ 
+diff --git a/fs/inode.c b/fs/inode.c
+index a9a038c86..a66d47858 100644
+--- a/fs/inode.c
++++ b/fs/inode.c
+@@ -1856,7 +1856,7 @@ static void iput_final(struct inode *inode)
+ 	else
+ 		drop = generic_drop_inode(inode);
+ 
+-	if (!drop &&
++	if (!drop && !IS_ENABLED(CONFIG_PICOLINUX_RP2350) &&
+ 	    !(inode->i_state & I_DONTCACHE) &&
+ 	    (sb->s_flags & SB_ACTIVE)) {
+ 		__inode_add_lru(inode, true);
 diff --git a/fs/jffs2/background.c b/fs/jffs2/background.c
 index bb0ee1a59..0c8366628 100644
 --- a/fs/jffs2/background.c
@@ -702,19 +725,49 @@ index 4520ca413..1cbee70c4 100644
  	.mmap			= romfs_mmap,
  	.get_unmapped_area	= romfs_get_unmapped_area,
  	.mmap_capabilities	= romfs_mmap_capabilities,
-diff --git a/fs/romfs/super.c b/fs/romfs/super.c
-index 9b997831a..6913e9040 100644
---- a/fs/romfs/super.c
-+++ b/fs/romfs/super.c
-@@ -482,6 +482,8 @@ static int romfs_fill_super(struct super_block *sb, struct fs_context *fc)
- 	sb->s_time_min = 0;
- 	sb->s_time_max = 0;
- 	sb->s_op = &romfs_super_ops;
-+	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350))	/* names and inodes are quickly found again in flash */
-+		sb->s_d_op = &simple_dentry_operations;
+diff --git a/fs/romfs/storage.c b/fs/romfs/storage.c
+index b57b3ffcb..a03ee48f0 100644
+--- a/fs/romfs/storage.c
++++ b/fs/romfs/storage.c
+@@ -14,7 +14,37 @@
+ #error no ROMFS backing store interface configured
+ #endif
  
- #ifdef CONFIG_ROMFS_ON_MTD
- 	/* Use same dev ID from the underlying mtdblock device */
+-#ifdef CONFIG_ROMFS_ON_MTD
++#ifdef CONFIG_PICOLINUX_RP2350
++/* The image lies in flash that can be read like memory. */
++static const u8 *romfs_image(struct super_block *sb)
++{
++	static struct mtd_info *mtd;
++	static void *image;
++	size_t got;
++
++	if (mtd != sb->s_mtd && !mtd_point(sb->s_mtd, 0, sb->s_mtd->size, &got, &image, NULL))
++		mtd = sb->s_mtd;
++	return image;
++}
++
++static int romfs_mtd_read(struct super_block *sb, unsigned long pos, void *buf, size_t buflen)
++{
++	memcpy(buf, romfs_image(sb) + pos, buflen);
++	return 0;
++}
++
++static ssize_t romfs_mtd_strnlen(struct super_block *sb, unsigned long pos, size_t maxlen)
++{
++	return strnlen(romfs_image(sb) + pos, maxlen);
++}
++
++static int romfs_mtd_strcmp(struct super_block *sb, unsigned long pos, const char *str, size_t size)
++{
++	const u8 *name = romfs_image(sb) + pos;
++
++	return *name == *str && !memcmp(name, str, size) && !name[size];
++}
++#elif defined(CONFIG_ROMFS_ON_MTD)
+ #define ROMFS_MTD_READ(sb, ...) mtd_read((sb)->s_mtd, ##__VA_ARGS__)
+ 
+ /*
 diff --git a/include/linux/dev_printk.h b/include/linux/dev_printk.h
 index eb2094e43..4b9ca369a 100644
 --- a/include/linux/dev_printk.h

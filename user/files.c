@@ -111,8 +111,8 @@ static int ls_dir(char *path, u32 f, int color, u32 width, int title)
 }
 int ls_main(int c, char **v)
 {
-	u16 ws[4] = { 0 }; struct stat64 st; int i, ret = 0, dirs = 0, tty = sys(NR_ioctl, 1, 0x5413, ws) >= 0, shown = 0; char rb[80]; const char *rule = NULL; struct ts t; long r;
-	u32 f = opts(&c, &v, "lAa1hRdFrtSi", NULL), width = tty ? ws[1] ? ws[1] : 80 : 0; static char *here[] = { ".", NULL };
+	struct stat64 st; int i, ret = 0, dirs = 0, shown = 0; u32 width_ = width(1), tty = !!width_; char rb[80]; const char *rule = NULL; struct ts t; long r;
+	u32 f = opts(&c, &v, "lAa1hRdFrtSi", NULL), width = width_; static char *here[] = { ".", NULL };
 	if (!c) v = here, c = 1;
 	sys(NR_clock_gettime, 0, &t); if (f & L_L) rule = tzrule(rb);
 	for (i = 0; i < c; i++) {		/* plain files first */

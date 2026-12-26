@@ -1,2 +1,2 @@
-# Read by every login shell. Functions and variables set here are there afterwards.
+# Read by every login shell. For example: alias ll='ls -l'
 cat /etc/motd

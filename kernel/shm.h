@@ -28,6 +28,7 @@
 #define RING_CORE1()	(*(volatile unsigned int *)DOORBELL_OUT_SET = 1)
 struct port {				/* ring sizes are powers of two; counters run free */
 	volatile unsigned int out_w, out_r, in_w, in_r, open, stall, used, eof;	/* stall: Linux waits for room; used: a program has it open; eof: no more input */
+	volatile unsigned int size;	/* of the terminal: columns, rows << 16; 0 when unknown */
 	unsigned int osz, isz;
 	unsigned char *out, *in;
 };

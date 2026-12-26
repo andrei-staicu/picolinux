@@ -94,6 +94,7 @@ void ch_start(struct ssh *s, const char *cmd, size_t n)
 	e->tty = s->pty; e->hup = 0; e->status = 0; __dmb(); e->st = 1;
 	mbx->wake = 1; net_bell();
 }
+void ch_size(struct ssh *s, uint32_t cols, uint32_t rows) { port_of(s)->size = (cols & 0xffff) | rows << 16; net_bell(); }
 int ch_exit(struct ssh *s)
 { struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s); return e->st == 3 && p->out_r == p->out_w ? e->status : -1; }
 bool ssh_check_pw(const uint8_t *pw, size_t n)
@@ -123,7 +124,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 		c->pcb = pcb; c->peer_gone = false; c->kind = SSH; c->held = 0;
 		tcp_arg(pcb, c); tcp_recv(pcb, on_recv); tcp_err(pcb, on_err); tcp_nagle_disable(pcb);
 		ip_set_option(pcb, SOF_KEEPALIVE); pcb->keep_idle = 60000; pcb->keep_intvl = 10000; pcb->keep_cnt = 4;
-		ssh_open(&c->s, i);
+		ssh_open(&c->s, i); port_of(&c->s)->size = 0;
 		return ERR_OK;
 	}
 	tcp_abort(pcb);		/* all sessions taken */

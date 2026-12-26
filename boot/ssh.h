@@ -22,7 +22,6 @@ struct ssh {
 	uint32_t peer_chan, peer_win, peer_max, my_win, fail_at, born;
 	uint8_t key_in[64], key_out[64], next_in[64], next_out[64], sid[32];
 	struct sha256 vh, kh;		/* version strings; running exchange hash */
-	uint16_t cols, rows;
 	uint8_t rx[SSH_RX];
 };
 void ssh_open(struct ssh *s, int slot);
@@ -39,6 +38,7 @@ size_t ch_room(struct ssh *s);			/* free space towards the shell */
 void ch_put(struct ssh *s, const uint8_t *d, size_t n);
 size_t ch_get(struct ssh *s, uint8_t *d, size_t max);
 void ch_start(struct ssh *s, const char *cmd, size_t n);
+void ch_size(struct ssh *s, uint32_t cols, uint32_t rows);
 int ch_exit(struct ssh *s);			/* exit status, or -1 while running */
 bool ssh_check_pw(const uint8_t *pw, size_t n);
 bool ssh_check_key(const uint8_t key[32]);	/* may this ed25519 key log in? */

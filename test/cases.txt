@@ -1,0 +1,141 @@
+echo hello world
+echo $((3*4+1)) $((2**10)) $((7/2)) $((7%3)) $(( (1+2)*3 )) $((1<<4)) $((5>3)) $((5<3)) $((1&&0)) $((1||0)) $((-5+2)) $((10-3-2)) $((2+3*4-1))
+x=5; echo $((x+1)) $((x*x)) $(($x+2)); echo $((x>3?10:20)); : $((x+=3)); echo $x; echo $((x++)) $x $((++x)) $x
+a="one two"; echo $a; echo "$a"; for i in $a three; do echo "<$i>"; done
+for i in "$a" three; do echo "<$i>"; done
+set -- a "b c" d; for i in "$@"; do echo "[$i]"; done; for i in $@; do echo "[$i]"; done; echo $#; shift; echo $1 $#; echo "$*"
+set -- ; for i in "$@"; do echo "[$i]"; done; echo $#
+f() { echo "f got $1 and $2, $#"; return 3; }; f x "y z"; echo $?
+f() { local a=1; echo $a; }; f; f | cat
+g() { [ $1 -gt 0 ] && { echo $1; g $(($1-1)); }; }; g 4
+if [ 1 = 2 ]; then echo a; elif [ 2 = 2 ]; then echo b; else echo c; fi
+if false; then echo a; else echo c; fi; echo $?
+i=0; while [ $i -lt 3 ]; do echo $i; i=$((i+1)); done
+i=0; until [ $i -ge 3 ]; do echo $i; i=$((i+1)); done
+for i in 1 2 3 4 5; do if [ $i = 2 ]; then continue; fi; if [ $i = 4 ]; then break; fi; echo $i; done
+for i in 1 2; do for j in a b c; do [ $j = b ] && continue 2; echo $i$j; done; done
+for i in 1 2; do for j in a b c; do [ $j = b ] && break 2; echo $i$j; done; done; echo end
+case abc in a*) echo starts;; *) echo no;; esac
+case xyz in a*|x?z) echo yes;; *) echo no;; esac
+case "a b" in "a b") echo quoted;; esac
+case y in [Yy]*) echo yes ;; [Nn]) echo no ;; esac
+case 5 in [0-9]) echo digit;; esac; case x in [!0-9]) echo nodigit;; esac
+x=file.tar.gz; echo ${x%.gz} ${x%%.*} ${x#*.} ${x##*.} ${#x}
+unset y; echo ${y:-def} "${y:-a b}" ${y-z}; y=; echo "[${y-z}]" "[${y:-z}]"; echo ${y:=new}; echo $y; echo ${y:+alt}
+x=abcdef; echo ${x:2} ${x:1:3}
+echo "a'b" 'a"b' a\ b "a\$b" 'a\b' "a\\b"
+echo `echo back tick` "`echo quoted`"
+echo $(echo $(echo nested) twice)
+echo a; echo b & wait; echo c
+true && echo yes || echo no; false && echo yes || echo no
+! false; echo $?; ! true; echo $?
+{ echo x; echo y; } | cat -n
+(echo sub; exit 4); echo $?
+echo one > t1; echo two >> t1; cat t1; cat < t1; wc -l < t1
+ls /nonexistent 2>/dev/null; echo $?
+{ echo out; echo err >&2; } 2>&1 | sort
+echo both &> t2; cat t2
+while read a b; do echo "$b-$a"; done < t1
+printf '1 2\n3 4\n' | while read a b; do echo $((a+b)); done
+n=0; while read l; do n=$((n+1)); done < t1; echo $n
+cat <<EOF
+hello $((1+1)) $HOME
+  indented "quotes" \$x
+EOF
+cat <<'EOF'
+raw $HOME `x`
+EOF
+cat <<-EOF | tr a-z A-Z
+	tabs gone
+	EOF
+cat <<A; cat <<B
+first
+A
+second
+B
+IFS=: read a b c < /etc/passwd2; echo $a $c
+A=1 B=2 env | grep '^[AB]=' | sort
+A=5; A=6 sh -c 'echo $A'; echo $A
+echo a b c | { read x y; echo "$y"; }
+eval 'echo ev $((1+1))'; z='echo hi'; eval $z there
+touch a1.txt a2.txt b1.dat; echo *.txt; echo a?.txt; echo [ab]1*; echo no*match; ls *.dat
+for f in *.txt; do echo "file $f"; done; echo "*.txt"
+type cd | head -1; command -v cd
+test -f t1 && echo file; [ -d /tmp ] && echo dir; [ -e nothing ] || echo none; [ "a" != "b" ] && echo ne; [ -z "" ] && echo empty; [ -n "x" -a 1 -lt 2 ] && echo and; [ ! -f nothing ] && echo not
+[ 5 -eq 5 ] && [ 5 -ne 6 ] && [ 5 -le 5 ] && [ 6 -ge 5 ] && echo ok; test 3 -gt 5; echo $?
+[[ 1 -lt 2 ]] && echo dbl
+printf '%s-%d\n' a 1 b 2; printf '%05d|%-5s|%5s|%x\n' 42 ab cd 255; printf 'no newline'; echo; printf '%b\n' 'a\tb'
+echo -n x; echo y; echo -e 'a\tb\nc'
+set -e; false || true; if false; then :; fi; echo still; false; echo never
+set -x; echo traced
+cd /tmp; pwd; cd - > /dev/null; pwd | wc -l; cd /; echo $PWD $OLDPWD | wc -w
+exit 9
+echo $0 | wc -c; sh -c 'echo $0 $1 $2' a b c
+h() { for i in "$@"; do echo "($i)"; done; }; h 1 "2 3"; h
+x=$(printf 'a\nb\n\n'); echo "$x"; echo $x
+echo "${x}y"; echo "$(printf 'q w')"; for i in $(echo 1 2 3); do echo n$i; done
+if [ "$(echo a)" = a ] && ! [ b = c ]; then echo good; fi
+x=1; { x=2; }; echo $x; (x=3); echo $x
+i=5; while true; do i=$((i-1)); [ $i = 0 ] && break; done; echo $i
+echo a#b; echo c #comment
+echo "multi
+line"; echo done
+a=1; a=$a$a; echo $a; b="$a"x; echo $b; c='$a'; echo $c
+fact() { if [ $1 -le 1 ]; then echo 1; else echo $(( $1 * $(fact $(($1-1))) )); fi; }; fact 5
+echo ${HOME#/}; echo ~ | wc -l; echo "~"
+x="a  b"; echo $x; echo "$x"; y=$x; echo "$y"
+seq 3 | while read n; do case $n in 2) continue;; esac; echo $n; done
+cat t1 | (read a; echo "got $a"; cat)
+echo 1 2 3 | xargs -n1 echo n; echo a b | xargs -I{} echo "<{}>"
+exec 2>/dev/null; ls /none; echo after
+echo x | grep -q x && echo found; echo x | grep -q y || echo missing
+true; echo $? $(false; echo $?) 
+x=; [ -z $x ] && echo unq
+echo $(( 0x10 + 1 )) $((!0)) $((~5)) $((3 == 3 && 2 != 1))
+f() { echo old; }; unset -f f; f 2>/dev/null; echo $?
+command echo hi; command cd /; pwd; command -v nothing; echo $?
+printf 'b 2\na 10\nc 1\n' > f; sort f; sort -r f; sort -k2 -n f; sort -k2 f; sort -nr -k 2 f; printf '3\n1\n2\n1\n' | sort -u; printf '3\n1\n2\n1\n' | sort -n | uniq -c
+printf 'a:b:c\nd:e:f\n' | cut -d: -f2; printf 'a:b:c\nd:e:f\n' | cut -d: -f1,3; printf 'abcdef\n' | cut -c2-4; echo 'a b c' | cut -d' ' -f2-
+echo hello | tr a-z A-Z; echo hello | tr -d l; echo aabbcc | tr -s b; echo 'a b  c' | tr -s ' ' '\n'; echo abc123 | tr -cd 0-9; echo; echo Hello | tr '[:upper:]' '[:lower:]'
+printf 'one\ntwo\nthree\nfour\n' > f; head -n 2 f; tail -n 2 f; head -1 f; tail -1 f; tail -n +3 f; head -c 5 f; tail -c 5 f
+wc f 2>/dev/null | tr -s ' '; printf 'one\ntwo\n' > f; wc -l f; wc -c < f; wc -w f
+printf 'one\ntwo\nthree\n' > f; grep t f; grep -v t f; grep -c t f; grep -n o f; grep -i ONE f; grep '^t' f; grep 'e$' f; grep -E 'one|two' f; grep -o 't.' f; grep -q zzz f; echo $?; grep -w tw f; grep -x two f; grep -F 'o' f; egrep '(x)?one' f | wc -l
+printf 'aab\nab\nb\nac\n' > f; grep 'a*b' f; grep -E 'a+b' f; grep -E '^a?b$' f; grep '[^a]b' f; grep '[[:alpha:]]c' f; grep 'a.*' f; grep '\(' f; echo 'a.b' | grep 'a\.b'
+printf 'one two\ntwo three\n' > f; sed 's/two/2/' f; sed 's/o/0/g' f; sed -n '2p' f; sed '1d' f; sed '/one/d' f; sed 's/\(o\)ne/x/' f 2>/dev/null; sed -n '/two/p' f; sed 's|two|a/b|' f; sed 's/[a-z]*/<&>/' f; sed '$d' f; sed -e 's/one/1/' -e 's/two/2/' f; sed '2q' f; sed '1!d' f; sed 's/ /\n/' f
+printf 'a\nb\nc\nd\ne\n' > f; sed '2,4d' f; sed -n '2,/d/p' f; sed '/b/,/d/d' f; sed -i 's/a/A/' f; cat f; sed = f | head -4
+sed 's/x*/-/g' <<< abc; echo aaa | sed 's/a/b/2' 2>/dev/null | head -c0; echo 'foo bar' | sed -E 's/(foo|bar)+/X/'; echo hello | sed 's/l\+/L/'
+seq 5; seq 2 4; seq 1 2 7; seq 5 -1 3; seq 3 | tac 2>/dev/null | wc -l | head -c0
+printf 'a\n\n\nb\n' | cat -s; printf 'a\n\nb\n' | cat -b; printf 'a\tb\n' | cat -A; printf 'x\n' | cat -E; echo in | cat - ; echo x > f; cat f f
+echo abc > f; md5sum f; sha256sum f; md5sum < f; sha256sum f > s; sha256sum -c s; printf '' | md5sum; head -c 1000 /dev/zero | sha256sum
+printf 'hello world, this is a longer line of text to encode in base64 with wrapping of lines' | base64; echo aGVsbG8= | base64 -d; echo; printf 'a' | base64; printf 'ab' | base64
+printf 'abc' > a; printf 'abd' > b; cmp a b | tr -d ,; cmp a a; echo $?; cmp -s a b; echo $?
+mkdir -p d/e/f; touch d/x d/e/y.txt d/e/f/z.txt; find d | sort; find d -name '*.txt' | sort; find d -type d | sort; find d -maxdepth 1 | sort; find d -name x -exec echo got {} \;; find d -type f ! -name x | sort; find . -name 'y*' -delete; find d -type f | sort
+mkdir -p d/e; echo 1 > d/a; echo 2 > d/e/b; cp -r d g; find g | sort; cat g/e/b; cp d/a x; cat x; cp d/a d/e; ls d/e; cp d q 2>/dev/null; echo $?; cp -r d g; ls g; cp x y z 2>/dev/null; echo $?; cp nothing x 2>/dev/null; echo $?
+mkdir d; touch a b; mv a d; ls d; mv b c; ls; mv c d/new; ls d; mv d e; ls e; mv nothing x 2>/dev/null; echo $?; touch 1 2; mv 1 2 e; ls e
+mkdir -p a/b; touch a/f; rmdir a 2>/dev/null; echo $?; rm a 2>/dev/null; echo $?; rm -r a; ls; rm nothing 2>/dev/null; echo $?; rm -f nothing; echo $?; mkdir x y; rmdir x y; ls | wc -l; mkdir x; mkdir x 2>/dev/null; echo $?; mkdir -p x; echo $?
+echo t > a; ln -s a l; cat l; readlink l; ls -l l | cut -d' ' -f1; ln a h; echo u > h; cat a; ln -sf h l; readlink l; rm l; ls; ln -s nowhere bad; ls; test -L bad && echo link; test -e bad || echo dangling
+touch f; chmod 755 f; ls -l f | cut -c1-10; chmod u-x f; ls -l f | cut -c1-10; chmod go= f; ls -l f | cut -c1-10; chmod a+r f; ls -l f | cut -c1-10; chmod +x f; stat -c %a f 2>/dev/null | head -c0; ls -l f | cut -c1-10
+touch b a .h C; ls; ls -a; ls -A; ls -1; ls -r; mkdir d; touch d/i; ls d a; ls -d d; ls -F; ls -R
+basename /a/b/c.txt; basename /a/b/c.txt .txt; dirname /a/b/c; dirname x; dirname /x; basename /a/b/; dirname /a/b/
+date -u -d @0; date -u -d @1700000000 '+%Y-%m-%d %H:%M:%S %j %a %b %e %u %s'; date -u -d '2024-02-29 12:00' +%s; TZ=Europe/Bucharest date -d @1720000000 '+%F %T %Z %z'; TZ=Europe/Bucharest date -d @1700000000 '+%c %Z'; TZ=EST5EDT,M3.2.0,M11.1.0 date -d @1720000000; date -u -d @1700000000 -R; date -u -d @1700000000 '+%D %R %p %I %y %%'
+dd if=/dev/zero of=z bs=1k count=3 2>/dev/null; wc -c < z; printf abcdef | dd bs=1 skip=2 count=2 2>/dev/null; echo; dd if=/dev/zero bs=100 count=2 status=none | wc -c
+echo hi | tee f g; cat f g; echo more | tee -a f > /dev/null; cat f; yes | head -3; yes no | head -2
+printf 'x y\nz\n' | xargs echo; printf 'a b c d' | xargs -n 2 echo; find . -name nothing | xargs echo; printf '"a b" c\n' | xargs -n1 echo; echo a | xargs -I{} echo x{}y
+echo abc | hexdump -C; printf '0123456789abcdefXYZ' | hexdump -C
+env -i A=1 sh -c 'echo $A'; env A=2 sh -c 'echo $A'; time true 2>/dev/null; which ls; which nothing; echo $?
+kill -0 $$ && echo alive; sleep 5 & kill $!; wait $! 2>/dev/null; echo gone; kill -l 9 2>/dev/null | head -c0
+printf 'k v\nk2 v2\n' > f; while read -r k v; do echo "$v=$k"; done < f; read x < f; echo $x; printf 'a b  c \n' | { read p q; echo "[$p][$q]"; }; printf 'no newline' | { read z; echo $? $z; }; printf 'a\\nb\n' | { read -r z; echo "$z"; }
+uniq -d <<< $'a\na\nb'; uniq -u <<< $'a\na\nb'; printf 'A\na\n' | uniq -i
+sort -t: -k2 <<< $'a:3\nb:1\nc:2'; printf '10\n9\n-1\n1.5\n' | sort -n; printf '1K\n2M\n3\n' | sort -h | head -c0; printf 'b\nA\nc\n' | sort -f
+printf 'foo123bar\nabcabc\nx.y\n2024-01-02\n' > f; sed 's/\([a-z]*\)\([0-9]*\)/\2\1/' f; sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\3.\2.\1/' f; sed -E 's/(abc)\1/twice/' f; sed 's/[0-9]\{2\}/#/g' f; sed -E 's/[0-9]{2,3}/#/' f
+echo 'baaac' | sed 's/a*/x/g'; echo abc | sed 's/x*/-/g'; echo aaa | sed 's/a/b/2'; echo aaaa | sed 's/a/b/2g'; echo Hello | sed 's/hello/x/I'; echo 'a/b/c' | sed 's/\//-/g'; echo 'a/b' | sed 's#/#:#'
+echo 'one two three' | sed -E 's/(\w+) (\w+)/\2 \1/'; echo 'one two' | sed 's/\bt/T/; s/\<o/O/'; echo '  lead' | sed 's/^ *//'; echo 'trail  ' | sed 's/ *$//'; echo a.b.c | sed 's/\./,/g'; echo '[x]' | sed 's/[][]//g'; echo 'a]b' | sed 's/[]]/-/'
+printf 'a\nb\nc\n' | sed '2a new'; printf 'a\nb\nc\n' | sed '2i new'; printf 'a\nb\nc\n' | sed '2c new'; echo hello | sed 'y/el/ip/'; printf 'a\nb\nc\nd\n' | sed -n 'n;p'; printf 'a\nb\n' | sed -n '$='
+echo 'xaby' | grep -oE '(a|ab)(c|bcd|b)?'; printf 'ab\nabab\nababab\nba\n' | grep -E '^(ab)+$'; printf 'ab\nabab\nababab\n' | grep -E '^(ab){2}$'; printf 'ab\nabab\nababab\n' | grep -E '^(ab){2,}$'; printf 'color\ncolour\ncolr\n' | grep -E 'colou?r'; printf 'a\nb\nc\n' | grep -E '^(a|c)$'
+printf '192.168.1.1\n1.2.3\n' | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; printf 'cat\ndog\nbird\n' | grep -vE 'cat|dog'; echo 'foo(bar)' | grep 'foo(bar)'; echo 'foo(bar)' | grep -E 'foo\(bar\)'; echo 'a+b' | grep 'a+b'; echo 'aab' | grep -E 'a+b'; echo '$5' | grep '\$5'; echo 'x*y' | grep '\*'; echo 'a|b' | grep 'a|b'
+echo '' | grep -c '^$'; printf 'a b\n' | grep -E '^[^ ]+ [^ ]+$'; echo 'key = value' | sed -E 's/^([^= ]+) *= *(.*)$/\1:\2/'; echo 'path/to/file.txt' | sed 's/.*\///; s/\..*//'; echo abcd | sed 's/\(.\)\(.\)/\2\1/g'; echo x | sed 's/x/a\nb/'; echo x | sed 's/x/[&][&]/'; echo x | sed 's/x/\&/'
+echo 'aXbXc' | sed 's/X/\n/g'; echo aaa | grep -o a | wc -l; echo '((a))' | sed 's/(//g'; echo 'tel: 0721-123-456' | grep -oE '[0-9]+(-[0-9]+)*'; echo '<b>x</b><b>y</b>' | sed 's/<[^>]*>//g'; echo 'a,b;c' | sed 's/[,;]/ /g'; echo ABC | sed 's/[[:upper:]]/x/2'
+printf '1\n2\n3\n4\n5\n6\n' | sed -n '2,4p;6p'; printf '1\n2\n3\n4\n5\n' | sed '/2/,/4/s/^/> /'; printf '1\n2\n3\n' | sed '$!d'; printf '1\n2\n3\n' | sed '1~2d' 2>/dev/null | head -c0; printf 'a\nb\n' | sed 's/a/x/;s/b/y/'; printf 'a\nb\n' | sed -n -e '/a/p' -e '/b/p'
+echo abc > f; md5sum f > s; sha256sum -c <<< "$(sha256sum f)"; md5sum -c s; echo x > f; md5sum -c s 2>/dev/null; echo $?
+printf 'aaa bbb\nccc ddd\n' | grep -E '(^| )b+'; printf 'The the\n' | grep -oi the; printf 'foobar\n' | grep -E 'foo(bar|baz)'; printf 'xyz\n' | grep -E '(x(y)z)'; echo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab' | grep -cE '^a*b$'; echo 1,2,3,4,5,6 | grep -oE '^([0-9],)*'
+echo "a  b" | sed -E 's/\s+/_/g'; echo 'don'"'"'t' | sed "s/'/\"/"; echo 'v=1.5' | grep -oE '[0-9]+\.[0-9]+'; echo 'q1' | sed -E 's/q([0-9])/Q\1!/'; printf 'l1\nl2\nl3\n' | sed '/l2/!s/$/ end/'; echo end | sed '/start/,/stop/d'

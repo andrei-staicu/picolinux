@@ -208,6 +208,8 @@ static int term_first(struct tty_port *t, struct tty_struct *tty)
 	if (t != term_port)
 		tty_ldisc_flush(tty);	/* what the session before did not read */
 	SHM->port[t - term_port].used = 1;
+	tty->winsize.ws_col = SHM->port[t - term_port].size;
+	tty->winsize.ws_row = SHM->port[t - term_port].size >> 16;
 	return 0;
 }
 
@@ -238,6 +240,10 @@ static void term_pull(int i)
 	mb();
 	n = p->in_w - p->in_r;
 
+	if (tty && p->size) {		/* what the other side says about its window */
+		tty->winsize.ws_col = p->size;
+		tty->winsize.ws_row = p->size >> 16;
+	}
 	if (!tty || (n && tty_throttled(tty)))
 		return;
 	mb();

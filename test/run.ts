@@ -97,6 +97,7 @@ const radio: Cyw43 | null = process.env.RADIO ? new Cyw43(mcu, [
   { ssid: 'Modern', pass: 'secret123', rssi: -60, ch: 13, on: true, wpa3: true } ],
   process.env.RADIO === 'tap' ? tap((f) => radio!.receive(f)) : () => {}, (s) => process.stderr.write(`[radio ${simt()}: ${s}]\n`)) : null;
 for (const c of (process.env.AIR || '').split(';')) if (c) radio?.control(c); // AIR="loss 0.05;delay 5000;credit 2"
+let timed = 0;
 const PACED = !!process.env.NET || process.env.RADIO === 'tap';
 function batch() {
   for (let k = 0; k < 40; k++) {
@@ -117,7 +118,11 @@ function batch() {
   { const m = Buffer.from(mcu.sram.buffer, 0x80000, 8).readUInt32LE(4); if (m < lastw) { process.stderr.write('[chip reset seen]\n'); cdc = plug(); } lastw = m; }
   if (out.length !== last) { last = out.length; idleAt = Date.now(); }
   const tail = out.slice(seen);
-  if (!q.length && mcu.clock.nanos >= until && /(\x1b\[0m#|>) (\x1b\[K\r\x1b\[\d+C)?$/.test(tail)) {
+  if (!q.length && li < lines.length && lines[li].startsWith('!!')) {	// !!SECONDS button 1|0: without waiting for a prompt
+    const m = /^!!([\d.]+) button ([01])/.exec(lines[li])!; if (!timed) timed = mcu.clock.nanos + +m[1] * 1e9;
+    if (mcu.clock.nanos >= timed) { mcu.qspi[1].setInputValue(m[2] !== '1'); timed = 0; li++; seen = out.length; }
+  }
+  else if (!q.length && mcu.clock.nanos >= until && /(\x1b\[0m#|>) (\x1b\[K\r\x1b\[\d+C)?$/.test(tail)) {
     seen = out.length;
     while (li < lines.length && lines[li][0] === '!') { const c = lines[li++].slice(1); if (c.startsWith('sleep ')) { until = mcu.clock.nanos + +c.slice(6) * 1e9; seen = 0; break; } if (c.startsWith('button ')) mcu.qspi[1].setInputValue(c[7] !== '1'); else radio?.control(c); }
     if (mcu.clock.nanos < until) {}

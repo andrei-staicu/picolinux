@@ -84,6 +84,9 @@ u32 opts(int *c, char ***v, const char *set, const char **val);
 int run(char *const *argv);		/* runs a command and waits: its exit status */
 char *readall(int fd, u32 *len, u32 *room);	/* a whole file in memory, 0-terminated; NULL without memory */
 const char *env(const char *name);
+struct termios { u32 i, o, c, l; u8 line, cc[19]; };
+int term(int fd, struct termios *t);	/* a terminal for people? A command that ssh runs without -t has a bare line instead */
+u32 width(int fd);			/* its columns, 0 when it is none */
 /* time */
 struct when { int y, mo, d, h, mi, s, wd, yd, off; char zone[8]; };
 const char *tzrule(char *buf);		/* the rule in force; buf has 80 bytes */

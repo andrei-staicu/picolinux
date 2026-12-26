@@ -23,6 +23,7 @@ size_t ch_room(struct ssh *s) { return 512; }
 void ch_put(struct ssh *s, const uint8_t *d, size_t n) { while (n) { ssize_t r = write(pt, d, n); if (r > 0) d += r, n -= r; } }
 size_t ch_get(struct ssh *s, uint8_t *d, size_t m) { ssize_t r = pt < 0 ? 0 : read(pt, d, m); return r > 0 ? r : 0; }
 void ch_start(struct ssh *s, const char *c, size_t n) { char *cmd = c ? strndup(c, n) : NULL; st = -1; pid = forkpty(&pt, 0, 0, 0); if (!pid) { if (cmd) execl("/bin/sh", "sh", "-c", cmd, NULL); execl("/bin/sh", "sh", NULL); } fcntl(pt, F_SETFL, O_NONBLOCK); }
+void ch_size(struct ssh *s, uint32_t c, uint32_t r) { }
 int ch_exit(struct ssh *s) { int w; struct pollfd p = { pt, POLLIN }; if (st < 0 && waitpid(pid, &w, WNOHANG) == pid) st = WIFEXITED(w) ? WEXITSTATUS(w) : 128 + WTERMSIG(w); if (st >= 0 && poll(&p, 1, 0) > 0 && p.revents & POLLIN) return -1; return st; }
 static uint8_t good[32]; /* the key in KEY=hex may log in */
 bool ssh_check_key(const uint8_t *k) { return !memcmp(k, good, 32); } const char *ssh_methods(void) { return "publickey,password"; }

@@ -1,7 +1,6 @@
 /* nano and vi: one small full-screen editor with two sets of keys. The text is one block in RAM; the
  * screen is redrawn from the line that changed. UTF-8 is understood as far as the cursor needs it. */
 #include "pico.h"
-struct termios { u32 i, o, c, l; u8 line, cc[19]; };
 static char *t, *clip, *old;		/* text, cut lines, the text before the last change */
 static u32 n, room, cur, top, left, rows, cols, want, nclip, dirty, full, oldn, oldcur, oldroom;
 static u8 vi, ins, r0, nr;		/* vi keys; inserting; rows above the text; rows of text */
@@ -15,14 +14,21 @@ static const char *note; static char *path;
 #define last ((u16 *)(scratch + 128 + 2 * REC))
 static u8 nrec, nlast, play, redo, changed;
 static int key1(void);
+static int resized(void)
+{
+	u16 ws[4] = { 0 }; u32 r = rows, c = cols; sys(NR_ioctl, 0, 0x5413, ws); rows = ws[0] > 4 ? ws[0] : 24; cols = ws[1] > 19 ? ws[1] : 80;
+	r0 = vi ? 0 : 1; nr = vi ? rows - 1 : rows - (rows > 9 ? 4 : 2); if (r == rows && c == cols) return 0;
+	full = 1; return 1;
+}
 static int key(void)
 {
 	int k; if (play) { k = last[nlast - play]; play--; return k; }
-	k = key1(); if (vi && nrec < REC) rec[nrec++] = k; return k;
+	k = key1(); if (vi && nrec < REC && k != -2) rec[nrec++] = k; return k;
 }
 static int key1(void)
 {
 	u8 c, d[4]; int i; struct { int fd; short ev, re; } p = { 0, 1, 0 };
+	while (sys(NR_poll, &p, 1, 400) == 0) if (resized()) return -2;	/* look now and then whether the window changed */
 	if (sys(NR_read, 0, &c, 1) != 1) return -1;
 	if (c != 27) return c;
 	for (i = 0; i < 3 && sys(NR_poll, &p, 1, 60) > 0 && sys(NR_read, 0, d + i, 1) == 1; i++) if (i ? (d[i] | 32) >= 'a' || d[i] == '~' : d[0] != '[' && d[0] != 'O') { i++; break; }
@@ -311,10 +317,10 @@ static int vi_key(int k)
 }
 int edit_main(int c, char **v)
 {
-	struct termios was, raw; struct stat64 st; u16 ws[4] = { 0 }; int fd, k; long r; u32 line = 0; char name[128];
+	struct termios was, raw; struct stat64 st; int fd, k; long r; u32 line = 0; char name[128];
 	vi = me[0] == 'v';
 	for (; c > 1 && (v[1][0] == '+' || (v[1][0] == '-' && v[1][1])); c--, v++) if (v[1][0] == '+') line = v[1][1] ? num(v[1] + 1, NULL) : ~0u;
-	if (sys(NR_ioctl, 0, 0x5401, &was) < 0) return fail("standard input", 25);
+	if (!term(0, &was)) return fail("standard input", 25);
 	path = name; name[0] = 0; if (c > 1) { if (strlen(v[1]) > 119) return fail(v[1], 36); memcpy(name, v[1], strlen(v[1]) + 1); }
 	room = 4096; fd = name[0] ? sys(NR_open, path, 0, 0) : -2;
 	if (fd >= 0) { sys(NR_stat64, path, &st); if (ISDIR(st.mode)) return fail(path, 21); while (room < (u32)st.size + 1024) room += 4096; }
@@ -323,19 +329,12 @@ int edit_main(int c, char **v)
 	r = sys(NR_mmap2, 0, room, 3, 0x22, -1, 0); if (BADPTR(r)) return fail(path, r);
 	t = (char *)r; r = sys(NR_mmap2, 0, 4096, 3, 0x22, -1, 0); if (BADPTR(r)) return fail(path, r); clip = (char *)r;
 	if (fd >= 0) { while (n < room && (r = sys(NR_read, fd, t + n, room - n)) > 0) n += r; sys(NR_close, fd); }
-	raw = was; raw.i = 0; raw.l = 0; raw.cc[6] = 0; raw.cc[5] = 3; sys(NR_ioctl, 0, 0x5402, &raw);
-	sys(NR_ioctl, 0, 0x5413, ws); rows = ws[0] ? ws[0] : 24; cols = ws[1] ? ws[1] : 80;
-	if (!ws[0]) {	/* a serial line does not know its size: the far corner's position tells */
-		char a[16]; u32 k = 0; const char *p; ps("\033[999;999H\033[6n"); flush();
-		while (k < 15 && (r = sys(NR_read, 0, a + k, 1)) == 1 && a[k++] != 'R') ;
-		a[k] = 0; if ((p = strchr(a, '['))) { u32 h = num(p + 1, &p); if (*p == ';' && h >= 5) { rows = h; h = num(p + 1, &p); if (h >= 20) cols = h; } }
-	}
-	raw.cc[6] = 1; raw.cc[5] = 0; sys(NR_ioctl, 0, 0x5402, &raw);
-	r0 = vi ? 0 : 1; nr = vi ? rows - 1 : rows - (rows > 9 ? 4 : 2);
+	raw = was; raw.i = 0; raw.l = 0; raw.cc[6] = 1; raw.cc[5] = 0; sys(NR_ioctl, 0, 0x5402, &raw); resized();
 	if (line) cur = line == ~0u ? n : linepos(line);
 	ps("\033[?1049h");		/* the other screen: what was there comes back at the end */
 	for (full = 1; ; ) {
-		draw(); if ((k = key()) < 0) break;
+		draw(); if ((k = key()) == -2) { ps("\033[2J"); continue; }
+		if (k < 0) break;
 		if (!vi) { int m = k >= 256 && k < 512 && k != 256 + 'X' ? move(k) : 0; if (m == 2) continue; if (!m && nano_key(k)) break; if (k == 25 || k == 22) continue; }
 		else {
 			int m; if (!ins && !redo) nrec = 1, rec[0] = k, changed = 0;

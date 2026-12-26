@@ -213,7 +213,7 @@ int grep_main(int c, char **v)
 	if (!a[0]) { if (!c) return usage() + 1; a[0] = *v++; c--; }
 	if (a[1]) gafter = num(a[1], NULL);
 	ic_ = !!(gf & G_i); if (compile(a[0], RE, 380, !!(gf & G_E), !!(gf & G_F))) return bad("cannot use this pattern") + 1;
-	gcolor = sys(NR_ioctl, 1, 0x5401, LB) >= 0; gname = gf & G_H || (c > 1 && !(gf & G_h)) || (gf & (G_r | G_R) && !(gf & G_h));
+	gcolor = term(1, NULL); gname = gf & G_H || (c > 1 && !(gf & G_h)) || (gf & (G_r | G_R) && !(gf & G_h));
 	if (gf & (G_r | G_R)) {
 		char path[128]; static char *dot[] = { ".", NULL }; if (!c) v = dot, c = 1;
 		for (; i < c; i++) { u32 l = strlen(v[i]); if (l > 120) continue; memcpy(path, v[i], l + 1); while (l > 1 && path[l - 1] == '/') path[--l] = 0; err |= grep_tree(path, 0); }

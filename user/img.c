@@ -131,7 +131,7 @@ int img_main(int c, char **v)
 	sys(NR_clock_gettime, 1, &t0);
 	for (i = 2; i < c; i += k + 1) if ((k = apply(v + i)) < 0) return fail(v[i], 22);
 	n = since(&t0);
-	if (!img_raw && sys(NR_ioctl, 1, 0x5401, scratch) >= 0) {
+	if (!img_raw && term(1, NULL)) {
 		a[0] = W; a[1] = H;
 		show(); pf("%ux%u", a[0], a[1]);
 		if (c > 2) pf(", filters: %u.%03u ms", n / 1000, n % 1000);

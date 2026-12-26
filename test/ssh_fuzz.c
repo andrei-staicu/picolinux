@@ -11,7 +11,8 @@ uint8_t ssh_host_key[64], ssh_host_pub[32]; static uint32_t now; static long out
 size_t ssh_room(struct ssh *s) { return 2000; } void ssh_out(struct ssh *s, const void *d, size_t n) { volatile uint8_t x = 0; for (size_t i = 0; i < n; i++) x ^= ((uint8_t *)d)[i]; outs++; }
 size_t ch_room(struct ssh *s) { return 512; } void ch_put(struct ssh *s, const uint8_t *d, size_t n) { if (n > 512) abort(); volatile uint8_t x = 0; while (n--) x ^= *d++; }
 size_t ch_get(struct ssh *s, uint8_t *d, size_t m) { size_t n = rand() % 3 ? 0 : rand() % (m + 1); memset(d, 'x', n); return n; }
-void ch_start(struct ssh *s, const char *c, size_t n) { if (n >= 200) abort(); } int ch_exit(struct ssh *s) { return rand() % 9 ? -1 : 0; }
+void ch_start(struct ssh *s, const char *c, size_t n) { if (n >= 600) abort(); } void ch_size(struct ssh *s, uint32_t c, uint32_t r) { }
+int ch_exit(struct ssh *s) { return rand() % 9 ? -1 : 0; }
 bool ssh_check_key(const uint8_t *k) { return rand() & 1; } const char *ssh_methods(void) { return "publickey,password"; }
 bool ssh_check_pw(const uint8_t *p, size_t n) { return rand() & 1; } void ssh_rand(void *d, size_t n) { memset(d, 5, n); } uint32_t ssh_ms(void) { return now; }
 static size_t pk(uint8_t *o, const uint8_t *p, size_t n) { size_t pad = 8 - (n + 5) % 8, l; if (pad < 4) pad += 8; l = 1 + n + pad; o[0] = 0; o[1] = 0; o[2] = l >> 8; o[3] = l; o[4] = pad; memcpy(o + 5, p, n); memset(o + 5 + n, 0, pad); return 4 + l; }

@@ -142,6 +142,8 @@ int cmain(int argc, char **argv, char **envp)
 	if (sys(NR_ioctl, 1, 0x540f, &fg) >= 0 && fg == sys(NR_getpgid, 0)) sys(NR_ioctl, 1, 0x5409, 1);
 	return r;
 }
+int term(int fd, struct termios *t) { struct termios x; if (!t) t = &x; return sys(NR_ioctl, fd, 0x5401, t) >= 0 && t->l; }
+u32 width(int fd) { u16 w[4] = { 0 }; if (!term(fd, NULL)) return 0; sys(NR_ioctl, fd, 0x5413, w); return w[1] ? w[1] : 80; }
 const char *env(const char *n)
 { int i; u32 l = strlen(n); for (i = 0; environ[i]; i++) if (!strncmp(environ[i], n, l) && environ[i][l] == '=') return environ[i] + l + 1; return NULL; }
 void nap(u32 ms) { struct ts t = { ms / 1000, ms % 1000 * 1000000 }; sys(NR_nanosleep, 1, 0, &t, 0); }

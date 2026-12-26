@@ -1,0 +1,906 @@
+=== 0
+hello world
+rc 0
+=== 1
+13 1024 3 1 9 16 1 0 0 1 -3 5 13
+rc 0
+=== 2
+6 25 7
+10
+8
+8 9 10 10
+rc 0
+=== 3
+one two
+one two
+<one>
+<two>
+<three>
+rc 0
+=== 4
+<>
+<three>
+rc 0
+=== 5
+[a]
+[b c]
+[d]
+[a]
+[b]
+[c]
+[d]
+3
+b c 2
+b c d
+rc 0
+=== 6
+0
+rc 0
+=== 7
+f got x and y z, 2
+3
+rc 0
+=== 8
+1
+1
+rc 0
+=== 9
+4
+3
+2
+1
+rc 1
+=== 10
+b
+rc 0
+=== 11
+c
+0
+rc 0
+=== 12
+0
+1
+2
+rc 0
+=== 13
+0
+1
+2
+rc 0
+=== 14
+1
+3
+rc 0
+=== 15
+1a
+2a
+rc 0
+=== 16
+1a
+end
+rc 0
+=== 17
+starts
+rc 0
+=== 18
+yes
+rc 0
+=== 19
+quoted
+rc 0
+=== 20
+yes
+rc 0
+=== 21
+digit
+nodigit
+rc 0
+=== 22
+file.tar file tar.gz gz 11
+rc 0
+=== 23
+def a b z
+[] [z]
+new
+new
+alt
+rc 0
+=== 24
+cdef bcd
+rc 0
+=== 25
+a'b a"b a b a$b a\b a\b
+rc 0
+=== 26
+back tick quoted
+rc 0
+=== 27
+nested twice
+rc 0
+=== 28
+a
+b
+c
+rc 0
+=== 29
+yes
+no
+rc 0
+=== 30
+0
+1
+rc 0
+=== 31
+     1	x
+     2	y
+rc 0
+=== 32
+sub
+4
+rc 0
+=== 33
+one
+two
+one
+two
+2
+rc 0
+=== 34
+2
+rc 0
+=== 35
+err
+out
+rc 0
+=== 36
+both
+rc 0
+=== 37
+-one
+-two
+rc 0
+=== 38
+3
+7
+rc 0
+=== 39
+2
+rc 0
+=== 40
+hello 2 /root
+  indented "quotes" $x
+rc 0
+=== 41
+raw $HOME `x`
+rc 0
+=== 42
+TABS GONE
+rc 0
+=== 43
+first
+second
+rc 0
+=== 44
+r y:z
+rc 0
+=== 45
+A=1
+B=2
+rc 0
+=== 46
+6
+5
+rc 0
+=== 47
+b c
+rc 0
+=== 48
+ev 2
+hi there
+rc 0
+=== 49
+a1.txt a2.txt
+a1.txt a2.txt
+a1.txt b1.dat
+no*match
+b1.dat
+rc 0
+=== 50
+file *.txt
+*.txt
+rc 0
+=== 51
+cd is a shell builtin
+cd
+rc 0
+=== 52
+file
+dir
+none
+ne
+empty
+and
+not
+rc 0
+=== 53
+ok
+1
+rc 0
+=== 54
+dbl
+rc 0
+=== 55
+a-1
+b-2
+00042|ab   |   cd|ff
+no newline
+a	b
+rc 0
+=== 56
+xy
+a	b
+c
+rc 0
+=== 57
+still
+rc 1
+=== 58
+traced
+rc 0
+=== 59
+/tmp
+1
+2
+rc 0
+=== 60
+rc 9
+=== 61
+5
+a b c
+rc 0
+=== 62
+(1)
+(2 3)
+rc 0
+=== 63
+a
+b
+a b
+rc 0
+=== 64
+y
+q w
+n1
+n2
+n3
+rc 0
+=== 65
+good
+rc 0
+=== 66
+2
+2
+rc 0
+=== 67
+0
+rc 0
+=== 68
+a#b
+c
+rc 0
+=== 69
+multi
+line
+done
+rc 0
+=== 70
+11
+11x
+$a
+rc 0
+=== 71
+120
+rc 0
+=== 72
+root
+1
+~
+rc 0
+=== 73
+a b
+a  b
+a  b
+rc 0
+=== 74
+1
+3
+rc 0
+=== 75
+got one
+two
+rc 0
+=== 76
+n 1
+n 2
+n 3
+<a b>
+rc 0
+=== 77
+after
+rc 0
+=== 78
+found
+missing
+rc 0
+=== 79
+0 1
+rc 0
+=== 80
+unq
+rc 0
+=== 81
+17 1 -6 1
+rc 0
+=== 82
+127
+rc 0
+=== 83
+hi
+/
+1
+rc 0
+=== 84
+a 10
+b 2
+c 1
+c 1
+b 2
+a 10
+c 1
+b 2
+a 10
+c 1
+a 10
+b 2
+a 10
+b 2
+c 1
+1
+2
+3
+      2 1
+      1 2
+      1 3
+rc 0
+=== 85
+b
+e
+a:c
+d:f
+bcd
+b c
+rc 0
+=== 86
+HELLO
+heo
+aabcc
+a
+b
+c
+123
+hello
+rc 0
+=== 87
+one
+two
+three
+four
+one
+four
+three
+four
+one
+tfour
+rc 0
+=== 88
+2 f
+8
+2 f
+rc 0
+=== 89
+two
+three
+one
+2
+1:one
+2:two
+one
+two
+three
+one
+three
+one
+two
+tw
+th
+1
+two
+one
+two
+1
+rc 0
+=== 90
+aab
+ab
+b
+aab
+ab
+ab
+b
+ac
+aab
+ab
+ac
+a.b
+rc 0
+=== 91
+one 2
+2 three
+0ne tw0
+tw0 three
+two three
+two three
+two three
+x two
+two three
+one two
+two three
+one a/b
+a/b three
+<one> two
+<two> three
+one two
+1 2
+2 three
+one two
+two three
+one two
+one
+two
+two
+three
+rc 0
+=== 92
+a
+e
+b
+c
+d
+a
+e
+A
+b
+c
+d
+e
+1
+A
+2
+b
+rc 0
+=== 93
+-a-b-c-
+X bar
+heLo
+rc 0
+=== 94
+1
+2
+3
+4
+5
+2
+3
+4
+1
+3
+5
+7
+5
+4
+3
+rc 0
+=== 95
+a
+
+b
+     1	a
+
+     2	b
+a^Ib$
+x$
+in
+x
+x
+rc 0
+=== 96
+0bee89b07a248e27c83fc3d5951213c1  f
+edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  f
+0bee89b07a248e27c83fc3d5951213c1  -
+f: OK
+d41d8cd98f00b204e9800998ecf8427e  -
+541b3e9daa09b20bf85fa273e5cbd3e80185aa4ec298e765db87742b70138a53  -
+rc 0
+=== 97
+aGVsbG8gd29ybGQsIHRoaXMgaXMgYSBsb25nZXIgbGluZSBvZiB0ZXh0IHRvIGVuY29kZSBpbiBi
+YXNlNjQgd2l0aCB3cmFwcGluZyBvZiBsaW5lcw==
+hello
+YQ==
+YWI=
+rc 0
+=== 98
+a b differ: byte 3 line 1
+0
+1
+rc 0
+=== 99
+d
+d/e
+d/e/f
+d/e/f/z.txt
+d/e/y.txt
+d/x
+d/e/f/z.txt
+d/e/y.txt
+d
+d/e
+d/e/f
+d
+d/e
+d/x
+got d/x
+d/e/f/z.txt
+d/e/y.txt
+d/e/f/z.txt
+d/x
+rc 0
+=== 100
+g
+g/a
+g/e
+g/e/b
+2
+1
+a
+b
+1
+a
+d
+e
+1
+1
+rc 0
+=== 101
+a
+c
+d
+t1
+a
+new
+a
+new
+1
+1
+2
+a
+new
+rc 0
+=== 102
+1
+1
+t1
+1
+0
+1
+1
+0
+rc 0
+=== 103
+t
+a
+lrwxrwxrwx
+u
+h
+a
+h
+t1
+a
+bad
+h
+t1
+link
+dangling
+rc 0
+=== 104
+-rwxr-xr-x
+-rw-r-xr-x
+-rw-------
+-rw-r--r--
+-rwxr-xr-x
+rc 0
+=== 105
+C
+a
+b
+t1
+.
+..
+.h
+C
+a
+b
+t1
+.h
+C
+a
+b
+t1
+C
+a
+b
+t1
+t1
+b
+a
+C
+a
+
+d:
+i
+d
+C
+a
+b
+d/
+t1
+.:
+C
+a
+b
+d
+t1
+
+./d:
+i
+rc 0
+=== 106
+c.txt
+c
+/a/b
+.
+/
+b
+/a
+rc 0
+=== 107
+Thu Jan  1 00:00:00 UTC 1970
+2023-11-14 22:13:20 318 Tue Nov 14 2 1700000000
+1709208000
+2024-07-03 12:46:40 EEST +0300
+Wed Nov 15 00:13:20 2023 EET
+Wed Jul  3 05:46:40 EDT 2024
+Tue, 14 Nov 2023 22:13:20 +0000
+11/14/23 22:13 PM 10 23 %
+rc 0
+=== 108
+3072
+cd
+200
+rc 0
+=== 109
+hi
+hi
+hi
+hi
+more
+y
+y
+y
+no
+no
+rc 0
+=== 110
+x y z
+a b
+c d
+
+a b
+c
+xay
+rc 0
+=== 111
+00000000  61 62 63 0a                                       |abc.|
+00000004
+00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  |0123456789abcdef|
+00000010  58 59 5a                                          |XYZ|
+00000013
+rc 0
+=== 112
+1
+2
+/bin/ls
+1
+rc 0
+=== 113
+alive
+gone
+rc 0
+=== 114
+v=k
+v2=k2
+k v
+[a][b  c]
+1 no newline
+a\nb
+rc 0
+=== 115
+a
+b
+A
+rc 0
+=== 116
+b:1
+c:2
+a:3
+-1
+1.5
+9
+10
+A
+b
+c
+rc 0
+=== 117
+123foobar
+abcabc
+x.y
+2024-01-02
+foo123bar
+abcabc
+x.y
+02.01.2024
+foo123bar
+twice
+x.y
+2024-01-02
+foo#3bar
+abcabc
+x.y
+##-#-#
+foo#bar
+abcabc
+x.y
+#4-01-02
+rc 0
+=== 118
+xbxcx
+-a-b-c-
+aba
+abbb
+x
+a-b-c
+a:b
+rc 0
+=== 119
+two one three
+One Two
+lead
+trail
+a,b,c
+x
+a-b
+rc 0
+=== 120
+a
+b
+new
+c
+a
+new
+b
+c
+a
+new
+c
+hippo
+b
+d
+2
+rc 0
+=== 121
+ab
+ab
+abab
+ababab
+abab
+abab
+ababab
+color
+colour
+a
+c
+rc 0
+=== 122
+192.168.1.1
+bird
+foo(bar)
+foo(bar)
+a+b
+aab
+$5
+x*y
+a|b
+rc 0
+=== 123
+1
+a b
+key:value
+file
+badc
+a
+b
+[x][x]
+&
+rc 0
+=== 124
+a
+b
+c
+3
+a))
+0721-123-456
+xy
+a b c
+AxC
+rc 0
+=== 125
+2
+3
+4
+6
+1
+> 2
+> 3
+> 4
+5
+3
+x
+y
+a
+b
+rc 0
+=== 126
+f: OK
+f: OK
+f: FAILED
+1
+rc 0
+=== 127
+aaa bbb
+The
+the
+foobar
+xyz
+1
+1,2,3,4,5,
+rc 0
+=== 128
+a_b
+don"t
+1.5
+Q1!
+l1 end
+l2
+l3 end
+end
+rc 0

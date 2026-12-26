@@ -47,13 +47,12 @@ static int ps1(struct proc *p, void *a)
 	command_line(p, o->width > 40 ? o->width - (o->style ? 60 : 21) : 200); pc('\n'); return 0;
 }
 static u32 mem(const char *k) { char *p = strstr(FB, k); return p ? num(skip(p, 1), NULL) : 0; }
-static u32 screen(void) { u16 ws[4] = { 0 }; return sys(NR_ioctl, 1, 0x5413, ws) < 0 ? 0 : ws[1] ? ws[1] : 80; }
 int ps_main(int c, char **v)
 {
 	struct psopt o = { 0 }; char rb[80]; struct ts t; int i;
 	for (i = 1; i < c; i++) { if (strchr(v[i], 'u') || strchr(v[i], 'x')) o.style = 1; if (strchr(v[i], 'f') || strchr(v[i], 'l')) o.style = 2; }
 	load("/proc/meminfo", FB, 1024); o.total = mem("MemTotal"); if (!o.total) o.total = 1;
-	o.now = up_ticks(); sys(NR_clock_gettime, 0, &t); o.wall = t.s; o.rule = tzrule(rb); o.width = screen();
+	o.now = up_ticks(); sys(NR_clock_gettime, 0, &t); o.wall = t.s; o.rule = tzrule(rb); o.width = width(1);
 	ps(o.style == 0 ? "  PID USER      TIME COMMAND\n" : o.style == 1 ? "USER       PID %CPU %MEM    VSZ   RSS TTY     STAT START  TIME COMMAND\n" : "UID        PID  PPID  C STIME TTY         TIME CMD\n");
 	return procs(ps1, &o);
 }
@@ -68,8 +67,8 @@ static int top1(struct proc *p, void *a)
 static void uptime_line(void);
 int top_main(int c, char **v)
 {
-	struct termios { u32 i, o, c, l; u8 line, cc[19]; } was, raw; struct topt t; const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "bn:d:", a), left = a[0] ? num(a[0], NULL) : ~0u, wait = a[1] ? num(a[1], NULL) * 1000 : 2000, last = 0, now, total, w = screen(), idle0 = 0, idle; int i, j, tty; struct { int fd; short ev, re; } p = { 0, 1, 0 }; u16 ws[4] = { 0 }; int batch = f & 1; char k = 0;
-	t.nold = 0; tty = !batch && sys(NR_ioctl, 0, 0x5401, &was) >= 0; if (tty) { raw = was; raw.l &= ~(2 | 8); raw.cc[6] = 1; raw.cc[5] = 0; sys(NR_ioctl, 0, 0x5402, &raw); sys(NR_ioctl, 1, 0x5413, ws); ps("\033[?1049h"); }
+	struct termios was, raw; struct topt t; const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "bn:d:", a), left = a[0] ? num(a[0], NULL) : ~0u, wait = a[1] ? num(a[1], NULL) * 1000 : 2000, last = 0, now, total, w = width(1), idle0 = 0, idle; int i, j, tty; struct { int fd; short ev, re; } p = { 0, 1, 0 }; u16 ws[4] = { 0 }; int batch = f & 1; char k = 0;
+	t.nold = 0; tty = !batch && w && term(0, &was); if (tty) { raw = was; raw.l &= ~(2 | 8); raw.cc[6] = 1; raw.cc[5] = 0; sys(NR_ioctl, 0, 0x5402, &raw); sys(NR_ioctl, 1, 0x5413, ws); ps("\033[?1049h"); }
 	if (!w) w = 80;
 	for (; left--; ) {
 		int running = 0, shown; u32 el, busy;
@@ -184,7 +183,7 @@ int hostname_main(int c, char **v)
 int whoami_main(int c, char **v) { (void)c; (void)v; ps("root\n"); return 0; }
 int id_main(int c, char **v) { u32 f = opts(&c, &v, "ugnG", NULL); ps(!f ? "uid=0(root) gid=0(root) groups=0(root)\n" : f & 4 ? "root\n" : "0\n"); return 0; }
 int nproc_main(int c, char **v) { (void)c; (void)v; ps("1\n"); return 0; }
-int tty_main(int c, char **v) { long r = sys(NR_readlink, "/proc/self/fd/0", FB, 80), t = sys(NR_ioctl, 0, 0x5401, FB + 100); (void)c; (void)v; if (t < 0 || r <= 0) { ps("not a tty\n"); return 1; } FB[r] = 0; pf("%s\n", FB); return 0; }
+int tty_main(int c, char **v) { long r = sys(NR_readlink, "/proc/self/fd/0", FB, 80), t = term(0, NULL); (void)c; (void)v; if (!t || r <= 0) { ps("not a tty\n"); return 1; } FB[r] = 0; pf("%s\n", FB); return 0; }
 int env_main(int c, char **v)
 {
 	char *e[24]; int i = 1, n = 0, k;
@@ -303,9 +302,18 @@ int clear_main(int c, char **v) { (void)c; (void)v; ps(me[0] == 'r' ? "\033c" : 
 int true_main(int c, char **v) { (void)c; (void)v; return 0; }
 int false_main(int c, char **v) { (void)c; (void)v; return 1; }
 /* test: ! E, E -a E, E -o E over the simple forms */
+static int __attribute__((noinline)) newer(const char *a, const char *b) { struct stat64 x, y; return sys(NR_stat64, a, &x) >= 0 && (sys(NR_stat64, b, &y) < 0 || x.mt > y.mt); }
+static int __attribute__((noinline)) unary(int op, const char *f)
+{
+	struct stat64 st;
+	if (op == 't') return !term(num(f, NULL), NULL);
+	if (sys(op == 'L' || op == 'h' ? NR_lstat64 : NR_stat64, f, &st) < 0) return 1;
+	switch (op) { case 'e': case 'r': case 'w': return 0; case 'd': return !ISDIR(st.mode); case 'f': return !ISREG(st.mode); case 's': return !st.size; case 'x': return !(st.mode & 0111); case 'L': case 'h': return !ISLNK(st.mode); case 'c': return !ISCHR(st.mode); }
+	return 2;
+}
 static int test1(int c, char **v)	/* 0 yes, 1 no, 2 wrong */
 {
-	struct stat64 st, s2; const char *o; int i; u16 w[4];
+	const char *o; int i;
 	if (!c) return 1;
 	for (i = 1; i + 1 < c; i++) if (!strcmp(v[i], "-o")) { int r = test1(i, v); return r != 1 ? r : test1(c - i - 1, v + i + 1); }
 	for (i = 1; i + 1 < c; i++) if (!strcmp(v[i], "-a")) { int r = test1(i, v); return r ? r : test1(c - i - 1, v + i + 1); }
@@ -315,10 +323,7 @@ static int test1(int c, char **v)	/* 0 yes, 1 no, 2 wrong */
 		if ((o = v[0])[0] != '-' || !o[1] || o[2]) return 2;
 		if (o[1] == 'n') return !v[1][0];
 		if (o[1] == 'z') return !!v[1][0];
-		if (o[1] == 't') return sys(NR_ioctl, num(v[1], NULL), 0x5413, w) < 0;
-		if (sys(o[1] == 'L' || o[1] == 'h' ? NR_lstat64 : NR_stat64, v[1], &st) < 0) return 1;
-		switch (o[1]) { case 'e': case 'r': case 'w': return 0; case 'd': return !ISDIR(st.mode); case 'f': return !ISREG(st.mode); case 's': return !st.size; case 'x': return !(st.mode & 0111); case 'L': case 'h': return !ISLNK(st.mode); case 'c': return !ISCHR(st.mode); }
-		return 2;
+		return unary(o[1], v[1]);
 	}
 	if (c == 3) {
 		const char *a = v[0], *b = v[2]; int x, y; o = v[1];
@@ -326,7 +331,7 @@ static int test1(int c, char **v)	/* 0 yes, 1 no, 2 wrong */
 		if (!strcmp(o, "!=")) return !strcmp(a, b);
 		if (!strcmp(o, "<")) return !(strcmp(a, b) < 0);
 		if (!strcmp(o, ">")) return !(strcmp(a, b) > 0);
-		if (!strcmp(o, "-nt") || !strcmp(o, "-ot")) { if (o[1] == 'o') { const char *t = a; a = b; b = t; } return !(sys(NR_stat64, a, &st) >= 0 && (sys(NR_stat64, b, &s2) < 0 || st.mt > s2.mt)); }
+		if (!strcmp(o, "-nt") || !strcmp(o, "-ot")) { if (o[1] == 'o') { const char *t = a; a = b; b = t; } return !newer(a, b); }
 		x = *a == '-' ? -(int)num(a + 1, NULL) : (int)num(a, NULL); y = *b == '-' ? -(int)num(b + 1, NULL) : (int)num(b, NULL);
 		if (o[0] != '-' || strlen(o) != 3) return 2;
 		if (o[1] == 'e') return x != y;

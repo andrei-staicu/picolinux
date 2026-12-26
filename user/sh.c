@@ -8,7 +8,6 @@
 #define arena (scratch + LINE)		/* words of the command being run */
 #define ARENA (sizeof scratch - LINE)
 #define PAGE 4096u
-struct termios { u32 i, o, c, l; u8 line, cc[19]; };
 char scratch[1920];
 static struct termios cooked;
 static char envbuf[512], *env_[NENV + 1];
@@ -251,12 +250,12 @@ static void on_tty(int raw)
 {
 	struct termios t = cooked;
 	if (!tty) return;
-	if (raw) t.l &= ~(1 | 2 | 8), t.i &= ~0x100;	/* no ISIG ICANON ECHO, keep CR as is */
+	if (raw) t.l &= ~(1 | 2 | 8);	/* no ISIG ICANON ECHO */
 	t.cc[6] = 1; t.cc[5] = 0;
 	sys(NR_ioctl, 0, 0x5403, &t);
 }
 struct redir { char *in, *out, *err; int here; u8 append, eapp, dup; };	/* dup: 1 = 2>&1 after >FILE, 2 = 2>&1 before it, 3 = >&2 */
-struct cmd { char *argv[NARG + 1]; int argc; struct redir r; };
+struct cmd { char **argv; int argc, max; struct redir r; };	/* max: room in argv, without the end */
 static const char *find(const char *n, char *b)
 {
 	struct stat64 st; const char *d = getvar("PATH", 4); u32 l = strlen(n), k;
@@ -304,7 +303,7 @@ static int spawn(struct cmd *c, int in, int out, int bg, int last)
 		if (out != 1) sys(NR_dup2, out, 1), sys(NR_close, out);
 		if (apply(&c->r)) sys(NR_exit, 1);
 		err = sys(NR_execve, path, c->argv, env_);
-		if (err == -8 && c->argc < NARG) {	/* a script without #! */
+		if (err == -8 && c->argc < c->max) {	/* a script without #! */
 			memmove(c->argv + 1, c->argv, 4 * (c->argc + 1)); c->argv[0] = "sh"; c->argv[1] = (char *)path;
 			err = sys(NR_execve, "/bin/sh", c->argv, env_);
 		}
@@ -327,7 +326,7 @@ static void await(int pid)
 		else if (s == 9) ps("Killed\n"); else if (s == 15) ps("Terminated\n"); else if (s == 11 || s == 7 || s == 4) ps("Segmentation fault (see dmesg)\n"); else pf("Killed by signal %u\n", s); flush(); }
 	else status = st >> 8 & 255;
 }
-static void arg(struct cmd *c, char *w) { if (c->argc < NARG) c->argv[c->argc++] = w; else over = 1; }
+static void arg(struct cmd *c, char *w) { if (c->argc < c->max) c->argv[c->argc++] = w, c->argv[c->argc] = NULL; else over = 1; }
 /* A shell for a piece of text: it gets the functions as one string, and $1.. */
 static void subshell(struct cmd *c, char *text)
 {
@@ -366,8 +365,9 @@ static void subst(int end)
 	if (!*p) { more = 1; return; }
 	p++;
 	if (skip || dry) return;
-	memset(&c, 0, sizeof c); subshell(&c, (char *)q);
-	if (sys(NR_pipe2, fd, 02000000) < 0) return;
+	ap = (char *)(((u32)ap + 3) & ~3u); c.argv = (char **)ap; c.max = (aend - ap) / 4 - 1; if (c.max < 8) { over = 1; return; }
+	c.argc = 0; memset(&c.r, 0, sizeof c.r); subshell(&c, (char *)q); ap = from;
+	if (over || sys(NR_pipe2, fd, 02000000) < 0) return;
 	{ char *g = copied(&c, p - 1), z = p[-1]; if (!g) ((char *)p)[-1] = 0; onestring(1); pid = spawn(&c, 0, fd[1], 0, 0); onestring(0); if (g) sys(NR_munmap, g, PAGE); else ((char *)p)[-1] = z; }
 	sys(NR_close, fd[1]);
 	while ((n = sys(NR_read, fd[0], b, sizeof b)) > 0) for (i = 0; i < n; i++) if (b[i] > 5 || b[i] < 0) put(b[i]);
@@ -431,7 +431,7 @@ static int simple(struct cmd *c)
 	cut = NULL; ctop = NULL; blanks();
 	if (*p == '(') { w = ap; t = (char *)++p; if (list(0, (const char *const[]){ ")", 0 }) < 0) return -2; ap = w; cut = (char *)p - 1; cutc = *cut; }
 	else if (iscompound()) { w = ap; t = (char *)p; if (compound(0) < 0) return -2; ap = w; cut = (char *)p; cutc = *p; }
-	memset(c, 0, sizeof *c); if (t) ctop = cut == p ? t : NULL, subshell(c, t);	/* c was in use for what is inside */
+	c->argc = 0; c->argv[0] = NULL; memset(&c->r, 0, sizeof c->r); if (t) ctop = cut == p ? t : NULL, subshell(c, t);	/* c was in use for what is inside */
 	for (;;) {
 		if ((r = redir(&c->r)) < 0) return -1;
 		if (r) continue;
@@ -465,6 +465,7 @@ static void define(const char *n, u32 l, const char *b, u32 k)
 	u32 i, m; char *o;
 	if (!funcs && !(funcs = page())) { fail("sh", 12); return; }
 	for (i = 0; i < nfuncs; i += m) { o = funcs + i; m = strlen(o) + 1; m += strlen(o + m) + 1; if (strlen(o) == l && !strncmp(o, n, l)) { memmove(o, o + m, nfuncs - i - m); nfuncs -= m; break; } }
+	if (!b) return;
 	if (nfuncs + l + k + 2 > PAGE) { bad("no room for this function"); status = 1; return; }
 	o = funcs + nfuncs; memcpy(o, n, l); o[l] = 0; memcpy(o + l + 1, b, k); o[l + 1 + k] = 0; nfuncs += l + k + 2; status = 0;
 }
@@ -484,7 +485,7 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 {
 	char **v = c->argv + 1, *m = ap, *b, *e; int raw = 0, quiet = 0, n = 0, eof = 0, esc = 0; const char *ifs = getvar("IFS", 3); u8 ch; struct { int fd; short ev, re; } pl = { 0, 1, 0 }; struct termios t;
 	for (; *v && v[0][0] == '-'; v++) { if (strchr(*v, 'r')) raw = 1; if (strchr(*v, 's')) quiet = 1; if (strchr(*v, 'p') && v[1]) { flush(); ofd = 2; ps(*++v); flush(); ofd = 1; } }
-	quiet = quiet && sys(NR_ioctl, 0, 0x5401, &t) >= 0; if (quiet) { struct termios u = t; u.l &= ~8; sys(NR_ioctl, 0, 0x5402, &u); }
+	quiet = quiet && term(0, &t); if (quiet) { struct termios u = t; u.l &= ~8; sys(NR_ioctl, 0, 0x5402, &u); }
 	if (!ifs) ifs = " \t\n";
 	for (b = ap; ; ) {
 		while (interactive && sys(NR_poll, &pl, 1, 200) == 0 && !pending()) ;
@@ -504,18 +505,35 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 	}
 	ap = m; return eof && !*m ? 1 : eof;
 }
-static const char names[] = "cd\0pwd\0exit\0export\0set\0unset\0wait\0:\0.\0source\0read\0shift\0break\0continue\0return\0eval\0exec\0type\0command\0history\0local\0umask\0logout\0true\0false\0echo\0printf\0test\0[\0";
+static const char names[] = "cd\0pwd\0exit\0export\0set\0unset\0wait\0:\0.\0source\0read\0shift\0break\0continue\0return\0eval\0exec\0type\0command\0history\0local\0umask\0logout\0alias\0unalias\0true\0false\0echo\0printf\0test\0[\0";
+#define APPLET 25			/* from here on they exist as programs too */
 static int own(const char *n) { const char *q; int k = 0; for (q = names; *q && strcmp(q, n); q += strlen(q) + 1) k++; return *q ? k : -1; }
-static void builtin(struct cmd *c, int k)
+static int __attribute__((noinline)) cd(const char *d)
 {
-	const char *q, *n = c->argv[0]; char b[128], **v = c->argv; int i, r, a = c->argc;
-	if (k > 22) { me = n; status = k == 23 ? 0 : k == 24 ? 1 : k == 25 ? echo_main(a, v) : k == 26 ? printf_main(a, v) : test_main(a, v); me = "sh"; return; }
+	char b[108], t[100]; int r;
+	if (d && !strcmp(d, "-")) { d = getvar("OLDPWD", 6); if (d) pf("%s\n", d); }
+	if (!d) return fail("HOME", 2);
+	if (strlen(d) > 99) return fail(d, 36);
+	memcpy(t, d, strlen(d) + 1); memcpy(b, "OLDPWD=", 8); sys(NR_getcwd, b + 7, 100);
+	if ((r = sys(NR_chdir, t)) < 0) { me = "cd"; fail(t, r); me = "sh"; return 1; }
+	setvar(b); memcpy(b, "PWD=", 5); sys(NR_getcwd, b + 4, 100); setvar(b); return 0;
+}
+static int __attribute__((noinline)) type(char **v, int n, int say)
+{
+	char b[96]; int i, ret = 0; const char *f;
+	for (i = 0; i < n; i++) {
+		if (function(v[i])) pf(say ? "%s is a function\n" : "%s\n", v[i]); else if (own(v[i]) >= 0) pf(say ? "%s is a shell builtin\n" : "%s\n", v[i]);
+		else if ((f = find(v[i], b))) { if (say) pf("%s is %s\n", v[i], f); else pf("%s\n", f); } else { ret = 1; if (say) pf("%s: not found\n", v[i]); }
+	}
+	return ret;
+}
+static void __attribute__((noinline)) builtin(struct cmd *c, int k)
+{
+	const char *q, *n = c->argv[0]; char **v = c->argv; int i, r, a = c->argc; u32 l_;
+	if (k >= APPLET) { k -= APPLET; me = n; status = k < 2 ? k : k == 2 ? echo_main(a, v) : k == 3 ? printf_main(a, v) : test_main(a, v); me = "sh"; return; }
 	switch (k) {
-	case 0: {
-		char *d = a > 1 ? v[1] : getvar("HOME", 4), *o; if (d && !strcmp(d, "-")) { d = getvar("OLDPWD", 6); if (d) pf("%s\n", d); }
-		memcpy(b, "OLDPWD=", 8); r = sys(NR_getcwd, b + 7, 100); if (d) { char t[100]; if (strlen(d) > 99) { status = fail(d, 36); break; } memcpy(t, d, strlen(d) + 1); o = t; r = sys(NR_chdir, o); if (r < 0) { me = "cd"; status = fail(o, r); me = "sh"; break; } }
-		setvar(b); memcpy(b, "PWD=", 5); sys(NR_getcwd, b + 4, 100); setvar(b); status = 0; break; }
-	case 1: sys(NR_getcwd, b, sizeof b); pf("%s\n", b); status = 0; break;
+	case 0: status = cd(a > 1 ? v[1] : getvar("HOME", 4)); break;
+	case 1: { char *d = ap; put(0); if (sys(NR_getcwd, d, aend - d) > 0) pf("%s\n", d); ap = d; status = 0; break; }
 	case 22: case 2: exiting = 1; if (a > 1) status = num(v[1], NULL) & 255; break;
 	case 20: case 3: for (i = 1; i < a; i++) if (strchr(v[i], '=')) setvar(v[i]); if (a < 2) print_sorted(); status = 0; break;
 	case 4:
@@ -528,7 +546,14 @@ static void builtin(struct cmd *c, int k)
 			pos = w; npos = m; if (old) sys(NR_munmap, old, PAGE); old = g;
 		}
 		status = 0; break;
-	case 5: for (i = 1; i < a; i++) if (v[i][0] != '-') setvar(v[i]); status = 0; break;
+	case 24: case 5: for (i = 1; i < a; i++) if (v[i][0] != '-') { if (k == 24 || function(v[i])) define(v[i], strlen(v[i]), NULL, 0); else setvar(v[i]); } status = 0; break;
+	case 23:			/* alias A='B C' is the function A() { B C "$@"; } */
+		for (status = 0, i = 1; i < a; i++) {
+			char *m = ap, *e = strchr(v[i], '='); u32 l; if (!e) continue;
+			l = e++ - v[i]; puts_("{ ", 1); if (!strncmp(e, v[i], l) && !isname(e[l])) puts_("command ", 1); puts_(e, 1); puts_(" \"$@\"\n}", 1); put(0); if (over) over = 0, status = bad("alias: too long"); else define(v[i], l, m, strlen(m)); ap = m;
+		}
+		if (a < 2) for (l_ = 0; l_ < nfuncs; ) { const char *b = funcs + l_ + strlen(funcs + l_) + 1; pf("%s() %s\n", funcs + l_, b); l_ = b + strlen(b) + 1 - funcs; }
+		break;
 	case 6: if (a > 1) await(num(v[1], NULL)); else { while ((r = sys(NR_wait4, -1, 0, 1, 0)) >= 0 && !pending()) if (!r) nap(50); status = 0; } break;
 	case 7: status = 0; break;
 	case 8: case 9: { char **op = pos; int on = npos; if (a < 2) { status = fail(n, 22); break; } if (a > 2) pos = v + 1, npos = a - 1; if ((i = source(v[1])) < 0) status = fail(v[1], i); ret = 0; pos = op; npos = on; break; }
@@ -538,12 +563,8 @@ static void builtin(struct cmd *c, int k)
 	case 14: ret = 1; if (a > 1) status = num(v[1], NULL) & 255; break;
 	case 15: { char *m = ap; for (i = 1; i < a; i++) { if (i > 1) put(' '); puts_(v[i], 1); } put(0); if (over) { over = 0; status = bad("eval: too long"); } else within(m); ap = m; break; }
 	case 16: if (a > 1) { memmove(v, v + 1, 4 * a); c->argc--; memset(&c->r, 0, sizeof c->r); spawn(c, 0, 1, 0, 1); } break;
-	case 18: if (a > 1 && strcmp(v[1], "-v") && strcmp(v[1], "-V")) { memmove(v, v + 1, 4 * a); c->argc--; memset(&c->r, 0, sizeof c->r); r = spawn(c, 0, 1, 0, 0); if (r > 0) await(r); break; } /* fall through */
-	case 17: for (status = 0, i = k == 18 ? 2 : 1; i < a; i++) {
-			const char *f; int say = k == 17;
-			if (function(v[i])) pf(say ? "%s is a function\n" : "%s\n", v[i]); else if (own(v[i]) >= 0) pf(say ? "%s is a shell builtin\n" : "%s\n", v[i]);
-			else if ((f = find(v[i], b))) { if (say) pf("%s is %s\n", v[i], f); else pf("%s\n", f); } else { status = 1; if (say) pf("%s: not found\n", v[i]); }
-		} break;
+	case 18: if (a > 1 && strcmp(v[1], "-v") && strcmp(v[1], "-V")) { memmove(v, v + 1, 4 * a); c->argc--; memset(&c->r, 0, sizeof c->r); if ((r = own(v[0])) >= 0) { builtin(c, r); break; } r = spawn(c, 0, 1, 0, 0); if (r > 0) await(r); break; } /* fall through */
+	case 17: status = k == 18 ? type(v + 2, a > 2 ? a - 2 : 0, 0) : type(v + 1, a - 1, 1); break;
 	case 19: if (a > 1 && !strcmp(v[1], "-c")) { nhist = 0; histnew = 1; } else { u32 x, l = 1; for (x = 0; x < nhist; x += strlen(hist + x) + 1) pf("%5u  %s\n", l++, hist + x); } status = 0; break;
 	case 21: if (a > 1) { u32 m = 0; for (q = v[1]; *q >= '0' && *q <= '7'; q++) m = m * 8 + *q - '0'; sys(60, m); } else { r = sys(60, 0); sys(60, r); pf("%04o\n", r); } status = 0; break;
 	}
@@ -587,7 +608,8 @@ static void __attribute__((noinline)) only_vars(struct cmd *c, int k, int was, c
 }
 static int __attribute__((noinline)) pipeline(int run)
 {
-	static struct cmd c; int in = 0, fd[2], pids[8], n = 0, i, k, bg = 0, pid, cnt = 0, not = 0, first = 0, was; const char *q; char *mark = ap, **late = NULL; int nlate = 0;
+	static char *words[NARG + 1]; static struct cmd c; int in = 0, fd[2], pids[8], n = 0, i, k, bg = 0, pid, cnt = 0, not = 0, first = 0, was; const char *q; char *mark = ap, **late = NULL; int nlate = 0;
+	c.argv = words; c.max = NARG;
 	while (eat("!")) not ^= 1;
 	q = p;
 	if (run) {	/* walk to the end first: is it in the background? */
@@ -611,11 +633,11 @@ static int __attribute__((noinline)) pipeline(int run)
 		}
 		f = cu ? NULL : function(c.argv[k]); own_ = cu || f ? -1 : own(c.argv[k]);
 		if (k) {	/* A=1 CMD: for a program it is `env A=1 CMD` */
-			if (f || (own_ >= 0 && own_ < 23)) { for (i = 0; i < k; i++) setvar(c.argv[i]); memmove(c.argv, c.argv + k, 4 * (c.argc - k + 1)); c.argc -= k; }
-			else if (c.argc < NARG) { memmove(c.argv + 1, c.argv, 4 * (c.argc + 1)); c.argv[0] = "env"; c.argc++; own_ = -1; }
+			if (f || (own_ >= 0 && own_ < APPLET)) { for (i = 0; i < k; i++) setvar(c.argv[i]); memmove(c.argv, c.argv + k, 4 * (c.argc - k + 1)); c.argc -= k; }
+			else if (c.argc < c.max) { memmove(c.argv + 1, c.argv, 4 * (c.argc + 1)); c.argv[0] = "env"; c.argc++; own_ = -1; }
 		}
 		if (own_ == 16 && !piped && !in && !bg && redirected(&c.r)) { flush(); if (apply(&c.r)) status = 1; done(&c.r); memset(&c.r, 0, sizeof c.r); }	/* exec >FILE */
-		if ((f || own_ >= 0 || top) && !piped && !bg && (!late || (own(late[0]) > 22 && !function(late[0])))) {
+		if ((f || own_ >= 0 || top) && !piped && !bg && (!late || (own(late[0]) >= APPLET && !function(late[0])))) {
 			if (late) { if ((i = early(late, first)) > 0) pids[n++] = i; sys(NR_close, first); late = NULL; }	/* two cannot take turns here */
 			cnt++; inside(&c, own_, f, top, in, 0); in = 0; goto next; }
 		if (piped && (i = sys(NR_pipe2, fd, 02000000)) < 0) { fail("pipe", i); break; }
@@ -625,7 +647,7 @@ static int __attribute__((noinline)) pipeline(int run)
 		}
 		if (f) {			/* a function between others: `sh -c 'NAME "$@"'` */
 			char *t = ap; int m = c.argc; puts_(c.argv[0], 1); puts_(" \"$@\"", 1); put(0); ap = (char *)(((u32)ap + 3) & ~3u);
-			if (m > NARG - 6 || !nfuncs) { over = 1; goto next; }
+			if (m > c.max - 6 || !nfuncs) { over = 1; goto next; }
 			memmove(c.argv + 5, c.argv, 4 * (m + 1)); c.argv[0] = "sh"; c.argv[1] = "-F"; c.argv[2] = funcs; c.argv[3] = "-c"; c.argv[4] = t; c.argc = m + 5;
 		}
 		cnt++; { char *g = cu ? copied(&c, cu) : NULL; if (cu && !g) *cu = 0;
@@ -810,10 +832,12 @@ static int complete(const char *src)	/* 1 when no more input is needed */
 static void run_(const char *src) { begin(src); list(1, NULL); if (more) more = 0, syntax(); brk = ret = intr = 0; flush(); }
 
 /* ---- line editor ---- */
+static u8 ahead;			/* a key that was read too early */
 static u32 cols; static int plen;	/* width of the screen and of the prompt */
 static int key(void)			/* 256 + the letter for arrows and such */
 {
-	u8 c; if (sys(NR_read, 0, &c, 1) != 1) return -1;
+	u8 c; if (ahead) { c = ahead; ahead = 0; return c; }
+	if (sys(NR_read, 0, &c, 1) != 1) return -1;
 	if (c != 27) return c;
 	if (sys(NR_read, 0, &c, 1) != 1) return -1;
 	if (c != '[' && c != 'O') return 512 + c;	/* Alt */
@@ -821,13 +845,13 @@ static int key(void)			/* 256 + the letter for arrows and such */
 	if (c >= '0' && c <= '9') { u8 d = c; while (sys(NR_read, 0, &d, 1) == 1 && d != '~' && (d | 32) < 'a') ; if (d != '~') return 256 + d; return 256 + (c == '3' ? 'X' : c == '1' || c == '7' ? 'H' : c == '4' || c == '8' ? 'F' : 'Z'); }
 	return 256 + c;
 }
-static u32 width(const char *b, u32 a, u32 z) { u32 n = 0; for (; a < z; a++) n += (b[a] & 0xc0) != 0x80; return n; }
+static u32 chars(const char *b, u32 a, u32 z) { u32 n = 0; for (; a < z; a++) n += (b[a] & 0xc0) != 0x80; return n; }
 static void draw(const char *pr, const char *b, u32 n, u32 cur)	/* a long line slides sideways */
 {
 	u32 off = 0, i, x = 0, room = cols > (u32)plen + 12 ? cols - plen - 1 : 11;
-	while (width(b, off, cur) > room) for (i = 0; i < room / 2 && off < cur; i++) do off++; while ((b[off] & 0xc0) == 0x80);
+	while (chars(b, off, cur) > room) for (i = 0; i < room / 2 && off < cur; i++) do off++; while ((b[off] & 0xc0) == 0x80);
 	pf("\r%s", pr); for (i = off; i < n; i++) { if ((b[i] & 0xc0) != 0x80 && x++ >= room) break; pc(b[i]); }
-	pf("\033[K\r\033[%uC", plen + width(b, off, cur)); flush();
+	pf("\033[K\r\033[%uC", plen + chars(b, off, cur)); flush();
 }
 /* Completes the last word. The second time, or when it leads nowhere, shows what there is. */
 static u32 tab(char *b, u32 n, u32 max, int again)
@@ -893,8 +917,8 @@ static u32 search(char *b, u32 max)	/* Ctrl-R: the line found, in b; its length 
 }
 static int __attribute__((noinline)) edit(const char *pr, char *b, u32 max)	/* length, or -1 at EOF, -2 on ^C */
 {
-	u32 n = 0, cur = 0, h = nhist, nk = 0, a; int c, last = 0; u16 ws[4] = { 0 }; char kill[64];
-	sys(NR_ioctl, 1, 0x5413, ws); cols = ws[1] ? ws[1] : 80;
+	u32 n = 0, cur = 0, h = nhist, nk = 0, a; int c, last = 0; char kill[64];
+	cols = width(1); if (!cols) cols = 80;
 	{ const char *q; for (plen = 0, q = pr; *q; q++) if (*q == 27) while (*q != 'm') q++; else plen += (*q & 0xc0) != 0x80; }
 	draw(pr, b, 0, 0);
 	for (;; last = c) {
@@ -926,7 +950,7 @@ static int __attribute__((noinline)) edit(const char *pr, char *b, u32 max)	/* l
 		}
 		else if (c >= 32 && c < 256 && c != 127 && n < max - 1) {
 			memmove(b + cur + 1, b + cur, n - cur); b[cur++] = c; n++;
-			if (cur == n && plen + width(b, 0, n) + 1 < cols) { pc(c); flush(); continue; }
+			if (cur == n && plen + chars(b, 0, n) + 1 < cols) { pc(c); flush(); continue; }
 			if (c >= 0xc0) continue;
 		} else continue;
 		draw(pr, b, n, cur);
@@ -948,7 +972,7 @@ static void history(int save)
 	if (save && histnew) { for (i = 0; i < nhist; i++) if (!hist[i]) hist[i] = '\n'; store(f, hist, nhist); }
 	if (!save && (fd = sys(NR_open, f, 0, 0)) >= 0) { if ((r = sys(NR_read, fd, hist, PAGE - 1)) > 0) { nhist = r; if (hist[r - 1] != '\n') hist[nhist++] = '\n'; for (i = 0; i < nhist; i++) if (hist[i] == '\n') hist[i] = 0; } sys(NR_close, fd); }
 }
-static void interact(void)
+static void __attribute__((noinline)) interact(void)
 {
 	char pr[128]; int r, pid, dead; u32 n = 0;
 	if (tty && (hist = page())) history(0);
@@ -979,10 +1003,21 @@ static int source(const char *f)
 	b = readall(fd, &n, &room); sys(NR_close, fd); if (!b) return -12;
 	within(b); sys(NR_munmap, b, room); return 0;
 }
+/* The USB line does not know the size of the window: the place of its far corner tells. */
+int resize_main(int c, char **v)
+{
+	struct stat64 st; struct termios was, raw; u16 ws[4] = { 0 }; char a[16]; u32 k = 0, h; const char *q; (void)v;
+	if (!term(0, &was) || (!c && (sys(NR_ioctl, 0, 0x5413, ws) < 0 || ws[0] || sys(197, 0, &st) < 0 || (u32)st.rdev & 255))) return 1;
+	raw = was; raw.l = 0; raw.cc[6] = 0; raw.cc[5] = 3; sys(NR_ioctl, 0, 0x5402, &raw); ps("\0337\033[999;999H\033[6n\0338"); flush();
+	while (k < 15 && sys(NR_read, 0, a + k, 1) == 1 && a[k++] != 'R') if (a[0] != 27) { ahead = a[0]; break; }	/* somebody types already */
+	sys(NR_ioctl, 0, 0x5402, &was); a[k] = 0; if (!(q = strchr(a, '['))) return 1;
+	h = num(q + 1, &q); if (*q != ';' || h < 4) return 1;
+	ws[0] = h; ws[1] = num(q + 1, NULL); return sys(NR_ioctl, 0, 0x5414, ws) < 0;
+}
 int sh_main(int c, char **v)
 {
 	int i;
-	low = (char *)__builtin_frame_address(0) - 2700; env_[0] = NULL; me = "sh";
+	low = (char *)__builtin_frame_address(0) - 2600; env_[0] = NULL; me = "sh";
 	for (i = 0; environ[i]; i++) if (i < NENV) { env_[i] = environ[i]; env_[i + 1] = NULL; }
 	setvar("_");				/* moves them all into our own buffer */
 	ap = arena; aend = arena + ARENA;
@@ -996,8 +1031,9 @@ int sh_main(int c, char **v)
 		pos = v + 1; npos = c - 1; run_(b); return status;
 	}
 	pos = v; npos = 1;
-	tty = sys(NR_ioctl, 0, 0x5401, &cooked) >= 0 && cooked.l & 2;	/* `ssh host sh` without a terminal is raw */
+	tty = term(0, &cooked);
 	if (tty) { u32 set[2] = { 6, 0 }; interactive = v[0][0] == '-' ? 2 : 1; sys(NR_sigprocmask, 0, set, 0, 8); }
+	if (interactive == 2) resize_main(0, v);
 	if (v[0][0] == '-') run_(". /etc/profile");
 	interact();
 	return status;

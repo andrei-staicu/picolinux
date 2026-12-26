@@ -1,9 +1,8 @@
 /* network commands: wifi, ip, ping, wget, curl, nc, passwd, sshkey */
 #include "pico.h"
-struct termios { u32 i, o, c, l; u8 line, cc[19]; };
 static int ask(const char *q, char *b, u32 max, int hide)
 {
-	struct termios t; int tty = sys(NR_ioctl, 0, 0x5401, &t) >= 0; long r;
+	struct termios t; int tty = term(0, &t); long r;
 	ps(q); flush();
 	if (tty && hide) { t.l &= ~8; sys(NR_ioctl, 0, 0x5402, &t); }
 	r = sys(NR_read, 0, b, max - 1);
@@ -189,7 +188,7 @@ again:
 	if (curl ? code >= 400 && f & K_f : code != 200 && code != 206) { if ((p = strchr(b, '\r'))) *p = 0; sys(NR_close, fd); flush(); ofd = 2; pf("%s: the server answered %s\n", me, b + 9); flush(); ofd = 1; return curl ? 22 : 8; }
 	if (curl && f & (K_i | K_I)) { ps(b); ps("\r\n\r\n"); flush(); if (f & K_I) { sys(NR_close, fd); return 0; } }
 	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { sys(NR_close, fd); return fail(name, out); }
-	bar = !quiet && out != 1; { u16 ws[4]; if (sys(NR_ioctl, 2, 0x5413, ws) < 0) bar = 0; }
+	bar = !quiet && out != 1 && term(2, NULL);
 	t0 = last = seconds10();
 	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear(fd, b, 1000, line)) {
 		idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) != r) { fail(out == 1 ? "standard output" : name, n < 0 ? n : 28); sys(NR_close, fd); return 3; }
