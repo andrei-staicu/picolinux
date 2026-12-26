@@ -150,7 +150,7 @@ void nap(u32 ms) { struct ts t = { ms / 1000, ms % 1000 * 1000000 }; sys(NR_nano
 const char *whereis(const char *n, char *b)	/* where a command is, in $PATH; b has 120 bytes */
 {
 	const char *d; u32 k, l = strlen(n); struct stat64 st; if (strchr(n, '/')) return n;
-	for (d = env("PATH"); d && *d; d += k + (d[k] == ':')) { for (k = 0; d[k] && d[k] != ':'; k++) ; if (k + l > 117) continue; memcpy(b, d, k); b[k] = '/'; memcpy(b + k + 1, n, l + 1); if (sys(NR_stat64, b, &st) >= 0 && ISREG(st.mode)) return b; }
+	d = env("PATH"); for (d = d ? d : "/usr/local/bin:/bin"; *d; d += k + (d[k] == ':')) { for (k = 0; d[k] && d[k] != ':'; k++) ; if (k + l > 117) continue; memcpy(b, d, k); b[k] = '/'; memcpy(b + k + 1, n, l + 1); if (sys(NR_stat64, b, &st) >= 0 && ISREG(st.mode)) return b; }
 	return n;
 }
 int run(char *const *argv)
