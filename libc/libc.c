@@ -7,7 +7,7 @@ typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; 
 struct file { int fd; u8 used, wr, eof, err, line, heap; short unget; u32 r, n, size; char *buf; };
 struct block { u32 size; struct block *next; };		/* size with bit 0 set: in use; bit 1: pages of its own */
 struct temp;
-struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, fell, rose; int asked, got; };
+struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, fell, rose; int asked, got; struct temp *late; };
 _Static_assert(offsetof(struct state, failed) == 484, "FAILED in gen.c");
 _Static_assert(sizeof(struct state) <= 640, "programs leave 640 bytes for it");
 register struct state *S __asm__("r9");
