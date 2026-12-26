@@ -52,6 +52,9 @@
 #define SNTP_UPDATE_DELAY 3600000
 void net_set_time(unsigned int sec);
 #define SNTP_SET_SYSTEM_TIME(sec) net_set_time(sec)
+struct pbuf; struct netif;
+int net_ip4_input(struct pbuf *p, struct netif *n);
+#define LWIP_HOOK_IP4_INPUT(p, n) net_ip4_input(p, n)
 #define LWIP_RAND() ((u32_t)get_rand_32())
 #include "pico/rand.h"
 #endif

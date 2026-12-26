@@ -1,4 +1,4 @@
-/* wifi, passwd, date, df */
+/* network commands: wifi, ip, ping, wget, curl, nc, passwd, sshkey */
 #include "pico.h"
 struct termios { u32 i, o, c, l; u8 line, cc[19]; };
 static int ask(const char *q, char *b, u32 max, int hide)
@@ -12,7 +12,6 @@ static int ask(const char *q, char *b, u32 max, int hide)
 	while (r && (b[r - 1] == '\n' || b[r - 1] == '\r')) r--;
 	b[r] = 0; return r;
 }
-static void nap(u32 ms) { struct ts t = { ms / 1000, ms % 1000 * 1000000 }; sys(NR_nanosleep, 1, 0, &t, 0); }
 int wifi_main(int c, char **v)
 {
 	char *const b = scratch, *const q = scratch + 800; long r; int i; char *p;
@@ -37,45 +36,45 @@ int wifi_main(int c, char **v)
 		else ask("Wi-Fi password (empty if none): ", p, 64, 1);
 		if (*p && strlen(p) < 8) { ps("Wi-Fi passwords have at least 8 characters\n"); return 1; }
 		if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r);
-		if (store("/data/etc/wifi", q + 5, strlen(q + 5))) return 1;
+		if (store("/etc/wifi", q + 5, strlen(q + 5))) return 1;
 	}
 	else if (!strcmp(v[1], "country") && c == 3 && strlen(v[2]) == 2) {	/* which channels are allowed */
 		memcpy(q, "country ", 8); memcpy(q + 8, v[2], 3); if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r);
-		if (store("/data/etc/country", v[2], 2)) return 1;
+		if (store("/etc/country", v[2], 2)) return 1;
 		ps("saved; it counts from the next start of the radio (reboot if it is on)\n"); return 0;
 	}
-	else if (!strcmp(v[1], "on")) { memcpy(q, "join\n", 6); if ((r = load("/data/etc/wifi", q + 5, 100)) <= 0) return fail("no saved network, use wifi join NAME", 2); if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r); }
+	else if (!strcmp(v[1], "on")) { memcpy(q, "join\n", 6); if ((r = load("/etc/wifi", q + 5, 100)) <= 0) return fail("no saved network, use wifi join NAME", 2); if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r); }
 	else if (!strcmp(v[1], "off")) return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0;
-	else if (!strcmp(v[1], "forget")) { sys(NR_unlink, "/data/etc/wifi"); return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0; }
-	else { ps("usage: wifi [scan | join NAME [PASSWORD] | on | off | forget | country XX]\n"); return 1; }
+	else if (!strcmp(v[1], "forget")) { sys(NR_unlink, "/etc/wifi"); return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0; }
+	else return usage();
 	for (i = 0; i < 100; i++) { nap(250); if (pico("net", b, 768) < 0 || strstr(b, ", connected") || strstr(b, ", wrong") || (i > 60 && strstr(b, "not found"))) break; }
 	ps(b); return strstr(b, ", connected") ? 0 : 1;
 }
 int passwd_main(int c, char **v)
 {
 	char *const q = scratch, *const a = scratch + 200, *const r = scratch + 400; long e;
-	if (c > 1) {
-		if (strcmp(v[1], "off")) { ps("usage: passwd [off]\n"); return 1; }
+	if (c > 1 && strcmp(v[1], "root")) {
+		if (strcmp(v[1], "off")) return usage();
 		if (pico("nopw", NULL, 0) < 0) { ps("add a key first, with sshkey\n"); return 1; }
-		sys(NR_unlink, "/data/etc/ssh_password"); ps("Only keys can log in now.\n"); return 0;
+		sys(NR_unlink, "/etc/ssh_password"); ps("Only keys can log in now.\n"); return 0;
 	}
 	memcpy(q, "passwd ", 8);
-	if (ask("New SSH password (6 or more characters): ", q + 7, 100, 1) < 6) { ps("too short, nothing changed\n"); return 1; }
-	ask("Again: ", a, 100, 1);
+	if (ask("New password for root over SSH (6 or more characters): ", q + 7, 100, 1) < 6) { ps("too short, nothing changed\n"); return 1; }
+	ask("Retype new password: ", a, 100, 1);
 	if (strcmp(q + 7, a)) { ps("they differ, nothing changed\n"); return 1; }
 	e = pico(q, r, 97); memset(q, 0, 400);
 	if (e < 0) return fail("passwd", e);
-	if (strlen(r) != 96 || store("/data/etc/ssh_password", r, 96)) return 1;
-	ps("Saved. SSH: ssh pico@pico.local\n"); return 0;
+	if (strlen(r) != 96 || store("/etc/ssh_password", r, 96)) return 1;
+	{ char (*u)[65] = (void *)scratch; sys(NR_uname, u); pf("passwd: password updated successfully\nFrom the other computer: ssh root@%s.local\n", u[1]); } return 0;
 }
 /* Keys that may log in: up to four, one line of KEYREC characters each. */
 static int b64(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
 int sshkey_main(int c, char **v)
 {
-	char *const f = scratch, *const in = scratch + 400, *p, *e, q[80]; long n = load("/data/etc/ssh_keys", f, 4 * KEYREC + 1), r, i, k = 0, bits = 0; u32 a = 0; u8 *const o = (u8 *)scratch + 1000;
+	char *const f = scratch, *const in = scratch + 400, *p, *e, q[80]; long n = load("/etc/ssh_keys", f, 4 * KEYREC + 1), r, i, k = 0, bits = 0; u32 a = 0; u8 *const o = (u8 *)scratch + 1000;
 	if (n < 0) n = 0;
 	n /= KEYREC;
-	if (c == 1) { for (i = 0; i < n; i++) { f[(i + 1) * KEYREC - 1] = 0; pf("%d  %s\n", (int)i + 1, f + i * KEYREC + 65); } if (!n) ps("no keys; from the other computer: ssh pico@pico.local sshkey add < ~/.ssh/id_ed25519.pub\n"); return 0; }
+	if (c == 1) { for (i = 0; i < n; i++) { f[(i + 1) * KEYREC - 1] = 0; pf("%d  %s\n", (int)i + 1, f + i * KEYREC + 65); } if (!n) ps("no keys; from the other computer: ssh root@pico.local sshkey add < ~/.ssh/id_ed25519.pub\n"); return 0; }
 	if (!strcmp(v[1], "del") && c == 3 && (i = num(v[2], NULL)) > 0 && i <= n) memmove(f + (i - 1) * KEYREC, f + i * KEYREC, (n - i) * KEYREC), n--;
 	else if (!strcmp(v[1], "add")) {
 		if (n == 4) { ps("four keys already; sshkey del 1 makes room\n"); return 1; }
@@ -90,11 +89,11 @@ int sshkey_main(int c, char **v)
 		for (i = 0; i < 32; i++) e[2 * i] = "0123456789abcdef"[o[19 + i] >> 4], e[2 * i + 1] = "0123456789abcdef"[o[19 + i] & 15];
 		memcpy(e + 65, *p ? p : "key", *p ? strlen(p) : 3); e[KEYREC - 1] = '\n';
 	}
-	else { ps("usage: sshkey [add [KEY] | del NUMBER]\n"); return 1; }
-	if (store("/data/etc/ssh_keys", f, n * KEYREC)) return 1;
+	else return usage();
+	if (store("/etc/ssh_keys", f, n * KEYREC)) return 1;
 	for (i = 0; i < 4; i++) { memcpy(q, "sshkey 0", 9); q[7] += i; if (i < n) q[8] = ' ', memcpy(q + 9, f + i * KEYREC, 64), q[73] = 0; if ((r = pico(q, NULL, 0)) < 0) return fail("sshkey", r); }
 	pf("%d of 4 keys may log in\n", (int)n);
-	if (!n && load("/data/etc/ssh_password", in, 2) < 0) ps("There is no password either: set one now with passwd, or only USB will work.\n");
+	if (!n && load("/etc/ssh_password", in, 2) < 0) ps("There is no password either: set one now with passwd, or only USB will work.\n");
 	return 0;
 }
 /* A TCP connection as a file descriptor, or a negative error. */
@@ -128,8 +127,8 @@ static int say(int fd, const char *b, u32 n)
 int nc_main(int c, char **v)
 {
 	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0;
-	if (c != 3) { ps("usage: nc HOST PORT   (keyboard or pipe in, answers out)\n"); return 1; }
-	if ((fd = dial(v[1], v[2], line)) < 0) return fail(v[1], fd);
+	if (c != 3 && !(c == 2 && me[0] == 't')) return usage();
+	if ((fd = dial(v[1], c == 3 ? v[2] : "23", line)) < 0) return fail(v[1], fd);
 	for (p[0].fd = fd; quiet < 15; ) {	/* after the input ends, stay until it is silent for 3 s */
 		if (sys(NR_poll, p, n, 200) < 0) break;
 		if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; }
@@ -137,62 +136,129 @@ int nc_main(int c, char **v)
 	}
 	sys(NR_close, fd); return 0;
 }
-int get_main(int c, char **v)
+/* wget and curl: HTTP/1.0 without encryption */
+enum { W_q = 1, W_O = 2 };				/* wget -q -O FILE */
+enum { K_s = 1, K_S = 2, K_f = 4, K_L = 8, K_i = 16, K_I = 32, K_O = 64, K_o = 128, K_X = 256, K_d = 512, K_H = 1024, K_k = 2048, K_v = 4096 };
+static char *add(char *p, const char *s) { u32 n = strlen(s); if (p && p + n < scratch + 1000) { memcpy(p, s, n); return p + n; } return NULL; }
+static u32 seconds10(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 10 + (u32)t.ns / 100000000; }
+static void progress(const char *name, u32 got, u32 want, u32 t0)
 {
-	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path; const char *port = "80"; int fd, out = 1, hops = 0, code, idle; long r, n; u32 got = 0, want = 0;
-	if (c < 2 || c > 3 || strlen(v[1]) > 500) { ps("usage: get http://HOST/PATH [FILE]\n"); return 1; }
-	memcpy(url, v[1], strlen(v[1]) + 1);
+	u32 t = seconds10() - t0; flush(); ofd = 2; pf("\r%-24s ", name);
+	if (want) pf("%3u%%  ", want > 100000 ? got / (want / 100) : got * 100 / want);
+	pf("%u KB  %u KB/s\033[K", (got + 1023) / 1024, t ? got / t * 10 / 1024 : 0); flush(); ofd = 1;
+}
+int wget_main(int c, char **v)
+{
+	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[4] = { NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
+	int fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet; long r, n; u32 got, want, t0, last, f;
+	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kv", a) : opts(&c, &v, "qO:", a);
+	if (c != 1) return usage();
+	if (strlen(v[0]) > 500) return fail(v[0], 36);
+	memcpy(url, v[0], strlen(v[0]) + 1); if (curl) file = a[0], data = a[2]; else file = a[0];
+	method = curl && a[1] ? a[1] : curl && f & K_I ? "HEAD" : data ? "POST" : "GET"; quiet = curl ? f & K_s : f & W_q;
 again:
-	h = url; port = "80";
-	if (!strncmp(h, "https://", 8)) { ps("get: https is not supported, only http\n"); return 1; }
+	h = url; port = "80"; got = want = 0;
+	if (!strncmp(h, "https://", 8)) return bad(hops ? "the address moved to https, which needs encryption that is not here" : "https needs encryption that is not here; only http works") + 3;
 	if (!strncmp(h, "http://", 7)) h += 7;
-	path = strchr(h, '/');
-	/* request: built in b, with the path sent straight from the URL */
-	memcpy(b, "GET /", 5); n = 5; if (path) { *path++ = 0; r = strlen(path); memcpy(b + n, path, r); n += r; }
-	r = strlen(h); memcpy(b + n, " HTTP/1.0\r\nHost: ", 17); n += 17; memcpy(b + n, h, r); n += r;
-	memcpy(b + n, "\r\nUser-Agent: PicoLinux\r\nConnection: close\r\n\r\n", 48); n += 48;
-	if ((p = strchr(h, ':'))) *p = 0, port = p + 1;
-	if ((fd = dial(h, port, line)) < 0) return fail(h, fd);
-	if (say(fd, b, n)) return fail(h, 32);
+	if ((path = strchr(h, '/'))) *path = 0;
+	if ((q = strchr(h, '#'))) *q = 0;
+	p = add(add(b, method), " /"); if (path) { if ((q = strchr(path + 1, '#'))) *q = 0; p = add(p, path + 1); }
+	p = add(add(add(p, " HTTP/1.0\r\nHost: "), h), curl ? "\r\nUser-Agent: curl/8 (PicoLinux)\r\nAccept: */*\r\nConnection: close\r\n" : "\r\nUser-Agent: Wget (PicoLinux)\r\nAccept: */*\r\nConnection: close\r\n");
+	for (char **x = args; curl && x < v; x++) if (!strcmp(x[0], "-H")) p = add(add(p, x[1]), "\r\n");
+	if (data) { char d[12], *e = d + 11; u32 x = strlen(data); *e = 0; do *--e = '0' + x % 10; while (x /= 10); p = add(add(add(p, "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: "), e), "\r\n"); }
+	if (!(p = add(p, "\r\n"))) return bad("the request is too long");
+	n = p - b; if (path) *path = '/';
+	{ char host[72]; u32 k = 0; while (h[k] && h[k] != '/' && k < 71) host[k] = h[k], k++; host[k] = 0; if ((q = strchr(host, ':'))) *q = 0, port = q + 1;
+	  if ((fd = dial(host, port, line)) < 0) return fail(host, fd) + 3;
+	  if (say(fd, b, n) || (data && say(fd, data, strlen(data)))) return fail(host, 32); }
 	for (n = 0, idle = 0, q = NULL; n < 1000 && !q && idle < 75; ) { r = hear(fd, b + n, 1000 - n, line); if (r < 0) break; idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(b, "\r\n\r\n"); }
 	if (!q || n < 12) { sys(NR_close, fd); return fail(h, 71); }
 	*q = 0; q += 4; code = num(b + 9, NULL);
-	for (p = b; (p = strchr(p, '\n')); ) { p++; if (!strncmp(p, "Content-Length: ", 16) || !strncmp(p, "content-length: ", 16)) want = num(p + 16, NULL);
-		if (code / 100 == 3 && hops < 4 && (!strncmp(p, "Location: ", 10) || !strncmp(p, "location: ", 10))) {
-			char *e = p + 10; for (r = 0; e[r] && e[r] != '\r' && r < 500; r++) ; if (e[0] == '/') { ps("get: moved to "); e[r] = 0; ps(e); pc('\n'); sys(NR_close, fd); return 1; }
-			memcpy(url, e, r); url[r] = 0; sys(NR_close, fd); hops++; goto again; } }
-	if (code != 200) { if ((p = strchr(b, '\r'))) *p = 0; pf("get: %s\n", b); sys(NR_close, fd); return 1; }
-	if (c > 2 && (out = sys(NR_open, v[2], 01101, 0644)) < 0) { sys(NR_close, fd); return fail(v[2], out); }
-	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear(fd, b, 1024, line)) { idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) < 0) { fail(v[2], n); got = 0; break; } }
-	sys(NR_close, fd);
-	if (c > 2) pf("%u bytes\n", got);
-	return !got || (want && got != want);
-}
-static const u8 mdays[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-int date_main(int c, char **v)
-{
-	static const char wd[] = "ThuFriSatSunMonTueWed", mn[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-	struct ts t; u32 s, d, y = 1970, m = 0, l, i; const char *tz = NULL; int off = 2, dst = 1, pass; (void)c; (void)v;
-	for (i = 0; environ[i]; i++) if (!strncmp(environ[i], "TZ=", 3)) tz = environ[i] + 3;
-	if (tz) { dst = 0; off = *tz == '-' ? -(int)num(tz + 1, NULL) : (int)num(tz, NULL); }
-	sys(NR_clock_gettime, 0, &t);
-	if (t.s < 1700000000) ps("(clock not set yet, it needs the network)\n");
-	for (pass = 0; pass < 2; pass++) {	/* second pass if EU summer time applies */
-		s = (u32)t.s + off * 3600 + (pass ? 3600 : 0); d = s / 86400; s %= 86400; y = 1970; m = 0;
-		for (i = d; ; y++) { l = y % 4 == 0 && (y % 100 || y % 400 == 0); if (i < 365 + l) break; i -= 365 + l; }
-		for (; ; m++) { u32 k = mdays[m] + (m == 1 && l); if (i < k) break; i -= k; }
-		if (!dst || pass) break;
-		{	/* last Sunday of March 01:00 UTC to last Sunday of October 01:00 UTC */
-			u32 last = 31 - (d + (31 - (i + 1)) + 4) % 7, utc = (i + 1) * 24 + s / 3600 - off;
-			if (!((m > 2 && m < 9) || (m == 2 && utc >= last * 24 + 1) || (m == 9 && utc < last * 24 + 1))) break;
+	for (p = b; (p = strchr(p, '\n')); ) {
+		p++;
+		if (!strncmp(p + 1, "ontent-", 7) && !strncmp(p + 9, "ength: ", 7)) want = num(p + 16, NULL);
+		if (code / 100 == 3 && hops < 5 && (!curl || f & K_L) && !strncmp(p + 1, "ocation: ", 9)) {
+			char *e = p + 10; for (r = 0; e[r] && e[r] != '\r' && r < 500; r++) ;
+			sys(NR_close, fd); hops++; e[r] = 0;
+			if (e[0] == '/') { n = path ? path - url : (long)strlen(url); if (n + r > 500) return fail(e, 36); memcpy(url + n, e, r + 1); } else memcpy(url, e, r + 1);
+			if (!quiet && !curl) { flush(); ofd = 2; pf("Location: %s\n", url); flush(); ofd = 1; }
+			goto again;
 		}
 	}
-	pf("%c%c%c %u %c%c%c %u  %02u:%02u:%02u\n", wd[d % 7 * 3], wd[d % 7 * 3 + 1], wd[d % 7 * 3 + 2], i + 1, mn[m * 3], mn[m * 3 + 1], mn[m * 3 + 2], y, s / 3600, s / 60 % 60, s % 60);
+	name = file; if (!name && (!curl || f & K_O)) { char *e = path ? path + 1 : url; if ((p = strchr(e, '?'))) *p = 0; for (name = p = e; path && *p; p++) if (*p == '/') name = p + 1; if (!path || !*name) name = "index.html"; }
+	if (curl ? code >= 400 && f & K_f : code != 200 && code != 206) { if ((p = strchr(b, '\r'))) *p = 0; sys(NR_close, fd); flush(); ofd = 2; pf("%s: the server answered %s\n", me, b + 9); flush(); ofd = 1; return curl ? 22 : 8; }
+	if (curl && f & (K_i | K_I)) { ps(b); ps("\r\n\r\n"); flush(); if (f & K_I) { sys(NR_close, fd); return 0; } }
+	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { sys(NR_close, fd); return fail(name, out); }
+	bar = !quiet && out != 1; { u16 ws[4]; if (sys(NR_ioctl, 2, 0x5413, ws) < 0) bar = 0; }
+	t0 = last = seconds10();
+	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear(fd, b, 1000, line)) {
+		idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) != r) { fail(out == 1 ? "standard output" : name, n < 0 ? n : 28); sys(NR_close, fd); return 3; }
+		if (bar && seconds10() - last >= 5) last = seconds10(), progress(name, got, want, t0);
+	}
+	sys(NR_close, fd);
+	if (bar) progress(name, got, want, t0), sys(NR_write, 2, "\n", 1);
+	if (!quiet && !curl && out != 1) { flush(); ofd = 2; pf("'%s' saved [%u]\n", name, got); flush(); ofd = 1; }
+	return want && got != want ? bad("the transfer ended early") + 3 : 0;
+}
+/* ---- names and addresses ---- */
+static int lookup(const char *name, char *ip)		/* 0 or a negative error */
+{
+	char q[80] = "look "; u32 n = strlen(name), i; long r; if (n > 63) return -36;
+	memcpy(q + 5, name, n + 1); if ((r = pico(q, NULL, 0)) < 0) return r;
+	for (i = 0; i < 100; i++, nap(i < 10 ? 20 : 100)) { if ((r = pico("looked", ip, 20)) < 0) return r; if (ip[0] == '-') return -113; if (ip[0] != 'b') return 0; }
+	return -110;
+}
+int nslookup_main(int c, char **v)
+{
+	char ip[20], *w[8]; int r, i = 0; char *p = scratch; if (c < 2) return usage();
+	if (me[0] == 'n' && pico("ifcfg", scratch, 300) > 0) { while (*p && i < 8) { w[i++] = p; if ((p = strchr(p, ' '))) *p++ = 0; else break; } if (i > 4) pf("Server:\t\t%s\n\n", w[4]); }
+	if ((r = lookup(v[1], ip)) < 0) return fail(v[1], r);
+	pf(me[0] == 'n' ? "Name:\t%s\nAddress: %s\n" : "%s has address %s\n", v[1], ip); return 0;
+}
+int ping_main(int c, char **v)
+{
+	const char *a[2] = { NULL, NULL }; char ip[20], q[40] = "ping ", r[40], *p; const char *e; u32 count, every = 1000, seq, sent = 0, got = 0, min = ~0u, max = 0, sum = 0, f = opts(&c, &v, "c:i:nqW:", a), i; long x; u32 set[2] = { 1 << (2 - 1), 0 }; struct ts none = { 0, 0 }; (void)f;
+	if (c != 1) return usage();
+	count = a[0] ? num(a[0], NULL) : ~0u; if (a[1]) { every = num(a[1], &e) * 1000; if (*e == '.') every += num(e + 1, NULL) * 100; if (every < 100) every = 100; }
+	if ((x = lookup(v[0], ip)) < 0) return fail(v[0], x) + 1;
+	pf("PING %s (%s) 56 data bytes\n", v[0], ip); flush();
+	sys(NR_sigprocmask, 0, set, 0, 8);		/* Ctrl-C ends the loop, then come the totals */
+	for (seq = 1; seq <= count; seq++) {
+		u32 l = strlen(ip), s = seq; memcpy(q + 5, ip, l); q[5 + l] = ' '; p = r + 11; *p = 0; do *--p = '0' + s % 10; while (s /= 10); memcpy(q + 6 + l, p, strlen(p) + 1);
+		if ((x = pico(q, NULL, 0)) < 0) { fail(ip, x); if (sent) break; return 2; }
+		sent++;
+		for (i = 0; i < every; i += 10) {
+			nap(10); if (s != 1 && pico("pinged", r, 40) > 0 && r[0] != '-') { u32 us = num(r, &e), ttl = num(e + 1, NULL); s = 1; got++; sum += us; if (us < min) min = us; if (us > max) max = us; pf("64 bytes from %s: seq=%u ttl=%u time=%u.%03u ms\n", ip, seq, ttl, us / 1000, us % 1000); flush(); if (seq == count) goto end; }
+			if (sys(NR_sigtimedwait, set, 0, &none, 8) == 2) goto end;
+		}
+	}
+end:	pf("\n--- %s ping statistics ---\n%u packets transmitted, %u received, %u%% packet loss\n", v[0], sent, got, sent ? (sent - got) * 100 / sent : 0);
+	if (got) pf("round-trip min/avg/max = %u.%03u/%u.%03u/%u.%03u ms\n", min / 1000, min % 1000, sum / got / 1000, sum / got % 1000, max / 1000, max % 1000);
+	return !got;
+}
+/* "up IP MASK GATEWAY DNS MAC SIGNAL NETWORK", or down or off instead of up */
+static int ifcfg(char **w)
+{ int i = 0; char *p = scratch; long r = pico("ifcfg", scratch, 300); if (r < 0) return fail("wlan0", r); for (; i < 8; i++) w[i] = ""; for (i = 0; p && i < 8; i++) { w[i] = p; if (i < 7 && (p = strchr(p, ' '))) *p++ = 0; } return 0; }
+static u32 prefix(const char *m) { u32 n = 0, x; for (; ; m++) { for (x = num(m, &m); x & 128; x = x << 1 & 255) n++; if (*m != '.') return n; } }
+int ifconfig_main(int c, char **v)
+{
+	char *w[8]; (void)c; (void)v; if (ifcfg(w)) return 1;
+	pf("wlan0: %s  mtu 1500\n", w[0][0] == 'u' ? "UP,BROADCAST,RUNNING,MULTICAST" : "DOWN");
+	if (w[0][0] == 'u') pf("        inet %s  netmask %s  gateway %s\n        dns %s  signal %s dBm  network %s\n", w[1], w[2], w[3], w[4], w[6], w[7]);
+	if (w[0][0] != 'o') pf("        ether %s\n", w[5]);
 	return 0;
 }
-int df_main(int c, char **v)
+int ip_main(int c, char **v)
 {
-	struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 f[2], nl, fr, fl, sp[4]; } s; long r; (void)c; (void)v;
-	if ((r = sys(266, "/data", 88, &s)) < 0) return fail("/data", r);
-	pf("/data  %u KB total  %u KB free\n", (u32)s.blocks * (s.bs / 1024), (u32)s.bavail * (s.bs / 1024)); return 0;
+	char *w[8]; const char *k = c > 1 ? v[1] : "a"; int up; if (ifcfg(w)) return 1;
+	up = w[0][0] == 'u';
+	if (k[0] == 'r') { if (up) {
+		const char *a = w[1], *m = w[2]; u32 n = prefix(w[2]), i; pf("default via %s dev wlan0\n", w[3]);
+		for (i = 0; i < 4; i++, a++, m++) { u32 x = num(a, &a) & num(m, &m); pf(i ? ".%u" : "%u", x); }
+		pf("/%u dev wlan0 src %s\n", n, w[1]);
+	} return 0; }
+	if (k[0] != 'a' && k[0] != 'l') return usage();
+	pf("2: wlan0: <BROADCAST,MULTICAST%s> mtu 1500 state %s\n", up ? ",UP,LOWER_UP" : "", up ? "UP" : "DOWN"); if (w[0][0] != 'o') pf("    link/ether %s\n", w[5]);
+	if (up && k[0] == 'a') pf("    inet %s/%u scope global dynamic wlan0\n", w[1], prefix(w[2]));
+	return 0;
 }

@@ -20,6 +20,7 @@
 #define CMD_REQ		3u		/* text request in req[], answer in reply[] */
 #define CMD_ERASE	4u		/* a0 = flash offset (one 4 KiB sector) */
 #define CMD_BUTTON	6u		/* is the BOOTSEL button pressed? */
+#define CMD_HALT	7u		/* off, until the BOOTSEL button is pressed */
 #define CMD_PROG	5u		/* a0 = flash offset, a1 = RAM source, a2 = length, within a page */
 /* Each core wakes the other with its SIO doorbell (interrupt 26 on both). */
 #define DOORBELL_OUT_SET 0xd0000180u
@@ -34,7 +35,7 @@ struct port {				/* ring sizes are powers of two; counters run free */
 struct sess {
 	volatile unsigned int st, hup, tty;
 	volatile int pid, status;
-	char cmd[200];			/* empty: interactive shell */
+	char cmd[600];			/* empty: interactive shell */
 };
 struct shm {
 	unsigned int magic;

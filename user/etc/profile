@@ -1,0 +1,2 @@
+# Read by every login shell. Functions and variables set here are there afterwards.
+cat /etc/motd

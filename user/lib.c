@@ -26,11 +26,11 @@ u32 num(const char *s, const char **end)
 	if (end) *end = s;
 	return v;
 }
-static char obuf[192]; static u32 on;
+static char obuf[192]; static u32 on; u8 ofd = 1;
 void flush(void)
 {
 	u32 i = 0; long r;
-	while (i < on && (r = sys(NR_write, 1, obuf + i, on - i)) > 0) i += r;
+	while (i < on && (r = sys(NR_write, ofd, obuf + i, on - i)) > 0) i += r;
 	on = 0;
 }
 void pc(int c) { obuf[on++] = c; if (on == sizeof obuf) flush(); }
@@ -65,15 +65,18 @@ void pf(const char *f, ...)
 }
 /* number in octal, text: one string, because a table of pointers would live in RAM */
 static const char errs[] =
-	"\001" "not permitted\0" "\002" "no such file or directory\0" "\003" "no such process\0"
-	"\005" "I/O error\0" "\010" "not executable\0" "\011" "bad descriptor\0" "\012" "no children\0"
-	"\013" "try again\0" "\014" "out of memory\0" "\015" "permission denied\0" "\020" "busy\0"
-	"\021" "already exists\0" "\023" "no such device\0" "\024" "not a directory\0"
-	"\025" "is a directory\0" "\026" "invalid argument\0" "\031" "needs a terminal\0"
-	"\034" "no space left\0" "\036" "read-only file system\0" "\040" "broken pipe\0"
-	"\044" "name too long\0" "\046" "not supported\0" "\047" "directory not empty\0"
-	"\107" "not an HTTP answer\0" "\145" "the network is off, see wifi\0" "\150" "connection lost\0"
-	"\156" "no answer\0" "\177" "unknown command, see help\0" "\157" "connection refused\0";
+	"\001" "Operation not permitted\0" "\002" "No such file or directory\0" "\003" "No such process\0"
+	"\004" "Interrupted\0" "\005" "Input/output error\0" "\010" "Exec format error\0" "\011" "Bad file descriptor\0" "\012" "No child processes\0"
+	"\013" "Resource temporarily unavailable\0" "\014" "Cannot allocate memory\0" "\015" "Permission denied\0" "\020" "Device or resource busy\0"
+	"\021" "File exists\0" "\022" "Invalid cross-device link\0" "\023" "No such device\0" "\024" "Not a directory\0"
+	"\025" "Is a directory\0" "\026" "Invalid argument\0" "\031" "Not a terminal\0"
+	"\034" "No space left on device\0" "\036" "Read-only file system\0" "\040" "Broken pipe\0"
+	"\044" "File name too long\0" "\046" "Function not implemented\0" "\047" "Directory not empty\0" "\050" "Too many levels of symbolic links\0"
+	"\107" "Not an HTTP answer\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
+	"\156" "Connection timed out\0" "\157" "Connection refused\0" "\161" "Name or service not known\0" "\177" "command not found\0";
+const char *me = "";
+static void to2(const char *s) { sys(NR_write, 2, s, strlen(s)); }
+int bad(const char *m) { flush(); if (*me) to2(me), to2(": "); to2(m); to2("\n"); return 1; }
 int fail(const char *what, long e)
 {
 	char b[8]; const char *m = NULL;
@@ -81,36 +84,224 @@ int fail(const char *what, long e)
 	if (e < 0) e = -e;
 	{ const char *q; for (q = errs; *q; q += strlen(q) + 1) if (*q == e) m = q + 1; }
 	if (!m) { char *p = b + 7; *p = 0; do *--p = '0' + e % 10; while (e /= 10); m = p; }
-	sys(NR_write, 2, what, strlen(what)); sys(NR_write, 2, ": ", 2);
-	sys(NR_write, 2, m, strlen(m)); sys(NR_write, 2, "\n", 1);
+	if (*me && strcmp(me, what)) to2(me), to2(": ");
+	to2(what); to2(": "); to2(m); to2("\n");
 	return 1;
+}
+const struct applet *command(const char *n)
+{ const struct applet *a; for (a = applets; a->name; a++) if (!strcmp(APP_NAME(a), n)) return a; return NULL; }
+const char *helptext(const struct applet *a, const char **what)	/* the arguments, up to *what - 1; then what it does */
+{
+	const char *h = APP_NAME(a), *q; h += strlen(h) + 1; if (*h == 1) h++;
+	for (*what = q = h; *q; q++) if (*q == '|') *what = q + 1;
+	return h;
+}
+static void describe(void)
+{
+	const struct applet *a = command(me); const char *h, *w; if (!a) return;
+	h = helptext(a, &w); pf("usage: %s ", me); while (h < w - 1) pc(*h++);
+	pf("\n%s\n", w);
+}
+int usage(void) { flush(); ofd = 2; describe(); flush(); ofd = 1; return 1; }
+u32 opts(int *c, char ***v, const char *set, const char **val)
+{
+	char **a = *v + 1; u32 got = 0;
+	for (; *a && a[0][0] == '-' && a[0][1]; a++) {
+		const char *p = a[0] + 1, *q; int bit, k;
+		if (*p == '-') { if (!p[1]) { a++; break; } if (!strncmp(p, "-color", 6)) continue; goto unknown; }
+		for (; *p; p++) {
+			for (q = set, bit = k = 0; *q && *q != *p; q++) { if (q[1] == ':') q++, k++; bit++; }
+			if (!*q || *p == ':') goto unknown;
+			got |= 1u << bit;
+			if (q[1] == ':') {
+				if (p[1]) val[k] = p + 1; else if (a[1]) val[k] = *++a; else goto unknown;
+				break;
+			}
+		}
+		continue;
+	unknown:
+		flush(); to2(me); to2(": unknown option "); to2(a[0]); to2("\n"); usage(); sys(NR_exit, 2);
+	}
+	*c -= a - *v; *v = a; return got;
 }
 int cmain(int argc, char **argv, char **envp)
 {
-	const char *n, *p; const struct applet *a; int r;
+	const char *n, *p; const struct applet *a; int r, fg = 0;
 	environ = envp;
 	if (argc < 1) return 127;
 	for (n = p = argv[0]; *p; p++) if (*p == '/') n = p + 1;
 	if (*n == '-') n++;
-	for (a = applets; a->name; a++)
-		if (!strcmp(APP_NAME(a), n)) {
-			int fg = 0;
-			r = APP_RUN(a)(argc, argv); flush();
-			/* let the terminal take the last bytes before it is closed */
-			if (sys(NR_ioctl, 1, 0x540f, &fg) >= 0 && fg == sys(132, 0)) sys(NR_ioctl, 1, 0x5409, 1);
-			return r;
+	me = n;
+	if (!(a = command(n))) return fail(n, 127), 127;
+	if (argc == 2 && argv[1][0] == '-' && argv[1][1] == '-' && strcmp(n, "echo") && strcmp(n, "test") && strcmp(n, "[")) {
+		if (!strcmp(argv[1] + 2, "help")) { describe(); flush(); return 0; }
+		if (!strcmp(argv[1] + 2, "version")) { pf("%s (PicoLinux %s)\n", me, VERSION); flush(); return 0; }
+	}
+	r = APP_RUN(a)(argc, argv); flush();
+	/* let the terminal take the last bytes before it is closed */
+	if (sys(NR_ioctl, 1, 0x540f, &fg) >= 0 && fg == sys(NR_getpgid, 0)) sys(NR_ioctl, 1, 0x5409, 1);
+	return r;
+}
+const char *env(const char *n)
+{ int i; u32 l = strlen(n); for (i = 0; environ[i]; i++) if (!strncmp(environ[i], n, l) && environ[i][l] == '=') return environ[i] + l + 1; return NULL; }
+void nap(u32 ms) { struct ts t = { ms / 1000, ms % 1000 * 1000000 }; sys(NR_nanosleep, 1, 0, &t, 0); }
+int run(char *const *argv)
+{
+	char path[80] = "/bin/"; int st = 0, pid; volatile long err = 0; const char *n = argv[0];
+	flush();
+	if (!strchr(n, '/')) { if (strlen(n) > 60) return 127; memcpy(path + 5, n, strlen(n) + 1); n = path; }
+	if (!(pid = vfork())) { err = sys(NR_execve, n, argv, environ); sys(NR_exit, 127); }
+	if (pid < 0) return fail("vfork", pid);
+	while (sys(NR_wait4, pid, &st, 0, 0) == -4) ;
+	if (err) return fail(argv[0], err == -2 ? 127 : err), 127;
+	return st & 127 ? 128 + (st & 127) : st >> 8 & 255;
+}
+char *readall(int fd, u32 *len, u32 *room)
+{
+	u32 size = 4096, n = 0; long r; struct stat64 st; char *b;
+	if (sys(197, fd, &st) >= 0 && ISREG(st.mode)) while (size < (u32)st.size + 1) size += 4096;	/* a known size is asked for at once */
+	b = (char *)sys(NR_mmap2, 0, size, 3, 0x22, -1, 0);
+	if (BADPTR(b)) return NULL;
+	while ((r = sys(NR_read, fd, b + n, size - 1 - n)) > 0)
+		if ((n += r) == size - 1) {
+			char *m = (char *)sys(NR_mmap2, 0, size * 2, 3, 0x22, -1, 0);
+			if (BADPTR(m)) { sys(NR_munmap, b, size); return NULL; }
+			memcpy(m, b, n); sys(NR_munmap, b, size); b = m; size *= 2;
 		}
-	return fail(n, 2);
+	b[n] = 0; *len = n; if (room) *room = size; return b;
+}
+/* ---- time ---- */
+u32 days(int y, int m, int d)	/* civil date to days since 1970 */
+{
+	u32 e, a, doe; if (m <= 2) y--, m += 12;
+	e = y / 400; a = y - e * 400; doe = a * 365 + a / 4 - a / 100 + (153 * (m - 3) + 2) / 5 + d - 1;
+	return e * 146097 + doe - 719468;
+}
+static void civil(u32 t, struct when *w)
+{
+	u32 z = t / 86400, e, doe, a, dy, mp;
+	t %= 86400; w->h = t / 3600; w->mi = t / 60 % 60; w->s = t % 60; w->wd = (z + 4) % 7; dy = z;
+	z += 719468; e = z / 146097; doe = z - e * 146097; a = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	z = doe - (365 * a + a / 4 - a / 100); mp = (5 * z + 2) / 153;
+	w->d = z - (153 * mp + 2) / 5 + 1; w->mo = mp < 10 ? mp + 3 : mp - 9; w->y = a + e * 400 + (w->mo <= 2);
+	w->yd = dy - days(w->y, 1, 1);
+}
+static const char *zname(const char *p, char *n)
+{
+	int q = *p == '<', k = 0; p += q;
+	for (; *p && (q ? *p != '>' : (*p | 32) >= 'a' && (*p | 32) <= 'z'); p++) if (k < 7) n[k++] = *p;
+	n[k] = 0; return p + (q && *p);
+}
+static const char *zoff(const char *p, int *o)	/* [+-]h[:m[:s]] */
+{
+	int neg = *p == '-', u = 3600; if (*p == '-' || *p == '+') p++;
+	for (*o = 0; ; u /= 60, p++) { *o += num(p, &p) * u; if (*p != ':' || u == 1) break; }
+	if (neg) *o = -*o;
+	return p;
+}
+static const char *edge(const char *p, int y, int west, u32 *t)	/* ,Mmonth.week.day[/time] in the year y */
+{
+	int m, w, d, at = 7200; u32 first, day;
+	if (p[0] != ',' || p[1] != 'M') { *t = 0; return p; }
+	m = num(p + 2, &p); w = num(p + 1, &p); d = num(p + 1, &p); if (*p == '/') p = zoff(p + 1, &at);
+	first = days(y, m, 1); day = first + (d + 7 - (first + 4) % 7) % 7 + (w - 1) * 7;
+	while (day >= days(y + m / 12, m % 12 + 1, 1)) day -= 7;
+	*t = day * 86400 + at + west; return p;
+}
+void when(u32 t, const char *p, struct when *w)
+{
+	int west = 0, dw; char dn[8]; u32 a, b;
+	p = zname(p, w->zone); p = zoff(p, &west);
+	if ((int)t < west) t = west;
+	civil(t - west, w); w->off = -west;
+	if (!*p || *p == ',') return;
+	p = zname(p, dn); dw = west - 3600; if (*p && *p != ',') p = zoff(p, &dw);
+	if (!*p) p = ",M3.2.0,M11.1.0";
+	p = edge(p, w->y, west, &a); edge(p, w->y, dw, &b);
+	if (a < b ? t >= a && t < b : t >= a || t < b) { civil(t - dw, w); w->off = -dw; memcpy(w->zone, dn, 8); }
+}
+/* The rule of a named zone, from /usr/share/zones (lines "Europe/Bucharest EET-2EEST,.."); NULL when unknown */
+const char *zone(const char *z, char *b)
+{
+	int fd, i = 0; long r; u32 l = strlen(z), k = 0; char in[64];
+	if ((fd = sys(NR_open, "/usr/share/zones", 0, 0)) < 0) return NULL;
+	for (r = 0; (r = sys(NR_read, fd, in, sizeof in)) > 0; ) {
+		long j; for (j = 0; j < r; j++) {	/* i: characters of the name that fit so far, -1 no, -2 copying the rule */
+			char c = in[j];
+			if (i == -2) { if (c == '\n') { b[k] = 0; sys(NR_close, fd); return b; } if (k < 63) b[k++] = c; }
+			else if (c == '\n') i = 0;
+			else if (i >= 0) i = (u32)i < l && c == z[i] ? i + 1 : (u32)i == l && c == ' ' ? -2 : -1;
+		}
+	}
+	sys(NR_close, fd); return NULL;
+}
+/* TZ, or /etc/TZ, holds a rule such as EET-2EEST,M3.5.0/3,M10.5.0/4 or a name such as Europe/Bucharest */
+const char *tzrule(char *b)
+{
+	const char *z = env("TZ"); long n;
+	if (z && *z == ':') z++;
+	if (z && strchr(z, '/')) return (z = zone(z, b)) ? z : "UTC0";
+	if (z && *z) return *z >= '0' && *z <= '9' ? "UTC0" : z;
+	if ((n = load("/etc/TZ", b, 64)) <= 0) return "UTC0";
+	while (n && b[n - 1] <= ' ') b[--n] = 0;
+	return b;
+}
+void stamp(const char *f, u32 t, const struct when *w)
+{
+	static const char wd[] = "SunMonTueWedThuFriSat", mn[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+	int i, o = w->off < 0 ? -w->off : w->off;
+	for (; *f; f++) {
+		if (*f != '%' || !f[1]) { pc(*f); continue; }
+		switch (*++f) {
+		case 'Y': pf("%d", w->y); break;
+		case 'y': pf("%02d", w->y % 100); break;
+		case 'm': pf("%02d", w->mo); break;
+		case 'd': pf("%02d", w->d); break;
+		case 'e': pf("%2d", w->d); break;
+		case 'j': pf("%03d", w->yd + 1); break;
+		case 'H': pf("%02d", w->h); break;
+		case 'I': pf("%02d", (w->h + 11) % 12 + 1); break;
+		case 'p': ps(w->h < 12 ? "AM" : "PM"); break;
+		case 'M': pf("%02d", w->mi); break;
+		case 'S': pf("%02d", w->s); break;
+		case 's': pf("%u", t); break;
+		case 'u': pf("%d", w->wd ? w->wd : 7); break;
+		case 'w': pf("%d", w->wd); break;
+		case 'a': for (i = 0; i < 3; i++) pc(wd[w->wd * 3 + i]); break;
+		case 'b': case 'h': for (i = 0; i < 3; i++) pc(mn[w->mo * 3 - 3 + i]); break;
+		case 'Z': ps(w->zone); break;
+		case 'z': pf("%c%02d%02d", w->off < 0 ? '-' : '+', o / 3600, o / 60 % 60); break;
+		case 'F': stamp("%Y-%m-%d", t, w); break;
+		case 'T': stamp("%H:%M:%S", t, w); break;
+		case 'R': stamp("%H:%M", t, w); break;
+		case 'D': stamp("%m/%d/%y", t, w); break;
+		case 'c': stamp("%a %b %e %T %Y", t, w); break;
+		case 'n': pc('\n'); break;
+		case 't': pc('\t'); break;
+		case '%': pc('%'); break;
+		default: pc('%'); pc(*f);
+		}
+	}
 }
 /* ---- names ---- */
-static int fits(const char *p, const char *s)	/* \1 stands for *, \2 for ? */
+int fits(const char *p, const char *s)	/* \1 stands for *, \2 for ? and \3 for the [ of a set */
 {
 	for (; *p; p++, s++) {
 		if (*p == 1) { while (*p == 1) p++; for (; ; s++) { if (fits(p, s)) return 1; if (!*s) return 0; } }
-		if (!*s || (*p != 2 && *p != *s)) return 0;
+		if (!*s) return 0;
+		if (*p == 3) {
+			const char *q = p + 1; int not = *q == '!' || *q == '^', hit = 0; q += not;
+			do { if (!*q) break; if (q[1] == '-' && q[2] && q[2] != ']') { if (*s >= q[0] && *s <= q[2]) hit = 1; q += 3; } else if (*q++ == *s) hit = 1; } while (*q != ']');
+			if (*q == ']') { if (hit == not) return 0; p = q; continue; }
+			if (*s != '[') return 0;	/* it was no set */
+			continue;
+		}
+		if (*p != 2 && *p != *s) return 0;
 	}
 	return !*s;
 }
+void globbed(char *p) { for (; *p; p++) if (*p == '*') *p = 1; else if (*p == '?') *p = 2; else if (*p == '[') *p = 3; }
+const char ALL[] = "";
 /* The first name after `prev` in alphabetical order that fits the pattern; hidden ones only on request. */
 int nextname(const char *dir, const char *pat, const char *prev, char *out)
 {
@@ -120,7 +311,7 @@ int nextname(const char *dir, const char *pat, const char *prev, char *out)
 	while ((r = sys(NR_getdents64, fd, b, sizeof b)) > 0)
 		for (o = 0; o < r; ) {
 			struct dirent64 *e = (void *)((char *)b + o); const char *n = e->name; o += e->reclen;
-			if ((n[0] == '.' && !(pat && pat[0] == '.')) || strlen(n) >= NAMELEN || (last[0] && strcmp(n, last) <= 0) || (found && strcmp(n, out) >= 0) || (pat && !fits(pat, n))) continue;
+			if ((n[0] == '.' && !(pat == ALL ? n[1] && (n[1] != '.' || n[2]) : pat && pat[0] == '.')) || strlen(n) >= NAMELEN || (last[0] && strcmp(n, last) <= 0) || (found && strcmp(n, out) >= 0) || (pat && pat != ALL && !fits(pat, n))) continue;
 			memcpy(out, n, strlen(n) + 1); found = 1;
 		}
 	sys(NR_close, fd); return found;

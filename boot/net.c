@@ -17,6 +17,9 @@
 #include "lwip/apps/mdns.h"
 #include "netif/ethernet.h"
 #include "lwip/etharp.h"
+#include "lwip/icmp.h"
+#include "lwip/prot/icmp.h"
+#include "lwip/inet_chksum.h"
 #include "lwip/init.h"
 #include "crypto/monocypher.h"
 #include "crypto/monocypher-ed25519.h"
@@ -24,7 +27,7 @@
 #include "net.h"
 #include "shm.h"
 #define mbx ((struct shm *)SHM_ADDR)
-#define HOST "pico"
+static char host[24] = "pico";		/* also NAME.local */
 
 uint8_t ssh_host_key[64], ssh_host_pub[32];
 static uint8_t pw_salt[16], pw_want[32];
@@ -298,7 +301,7 @@ static err_t sim_init(struct netif *n)
 static int radio_on(void)
 {
 	if (radio) return 0;
-	lwip_init(); netif_add_noaddr(&simif, NULL, sim_init, ethernet_input); netif_set_hostname(&simif, HOST); netif_set_default(&simif);
+	lwip_init(); netif_add_noaddr(&simif, NULL, sim_init, ethernet_input); netif_set_hostname(&simif, host); netif_set_default(&simif);
 	netif_set_up(&simif); nif = &simif; radio = lwip_up = true; return 0;
 }
 static void radio_poll(void)
@@ -314,6 +317,7 @@ static int link_state(void) { return netif_is_link_up(nif) ? (dhcp_supplied_addr
 static int join(void) { netif_set_link_up(nif); return dhcp_start(nif); }
 static void leave(void) { dhcp_release_and_stop(nif); netif_set_link_down(nif); }
 static int rssi(void) { return -50; }
+void net_off(void) { }
 static int led(bool on) { return 0; }
 static int scan(char *r, unsigned max, bool start) { return snprintf(r, max, "done\n-50 1 Test Network\n"), 0; }
 #else
@@ -326,7 +330,7 @@ static int radio_on(void)
 	radio = lwip_up = true;
 	cyw43_arch_enable_sta_mode();
 	nif = &cyw43_state.netif[CYW43_ITF_STA];
-	netif_set_hostname(nif, HOST);
+	netif_set_hostname(nif, host);
 	cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM);
 	return 0;
 }
@@ -334,6 +338,7 @@ static void radio_poll(void) { cyw43_arch_poll(); }
 static int link_state(void) { return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA); }
 static int join(void) { return cyw43_arch_wifi_connect_async(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, !wifi_pass[0] ? CYW43_AUTH_OPEN : sae ? CYW43_AUTH_WPA3_WPA2_AES_PSK : CYW43_AUTH_WPA2_MIXED_PSK); }
 static void leave(void) { cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); netif_set_link_down(nif); }	/* at once, not when the chip says so */
+void net_off(void) { if (radio) leave(), gpio_put(CYW43_PIN_WL_REG_ON, 0); }
 static int rssi(void) { int32_t r = 0; cyw43_wifi_get_rssi(&cyw43_state, &r); return r; }
 static int led(bool on) { return cyw43_gpio_set(&cyw43_state, CYW43_WL_GPIO_LED_PIN, on); }
 #define NSCAN 12
@@ -375,8 +380,8 @@ void net_poll(void)
 	st = link_state();
 	if (st == CYW43_LINK_UP && !services) {
 		services = true;
-		mdns_resp_init(); mdns_resp_add_netif(nif, HOST);
-		mdns_resp_add_service(nif, HOST, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
+		mdns_resp_init(); mdns_resp_add_netif(nif, host);
+		mdns_resp_add_service(nif, host, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
 		sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init();
 	}
 	if (due) {
@@ -396,6 +401,29 @@ void net_poll(void)
 
 void net_hangup(const char *why)
 { for (int i = 0; i < NSSH; i++) if (conn[i].pcb && conn[i].kind == SSH) ssh_bye(&conn[i].s, why); }
+
+/* ---- names and echo requests, one at a time ---- */
+static uint8_t looked;			/* 0 no such name, 1 waiting, 2 found */
+static ip4_addr_t look_ip;
+static void look_done(const char *name, const ip_addr_t *ip, void *arg) { if (ip) look_ip = *ip, looked = 2; else looked = 0; }
+static struct { uint32_t sent, took; uint16_t seq; uint8_t ttl; } echo;	/* sent: when, 0 once it is answered */
+static int echo_send(const char *q)	/* ADDRESS NUMBER */
+{
+	char a[16]; const char *e = strchr(q, ' '); ip4_addr_t ip; struct pbuf *p; struct icmp_echo_hdr *h; err_t r;
+	if (!e || e - q > 15) return -22;
+	memcpy(a, q, e - q); a[e - q] = 0; if (!ip4addr_aton(a, &ip)) return -22;
+	if (!lwip_up || link_state() != CYW43_LINK_UP) return -101;
+	if (!(p = pbuf_alloc(PBUF_IP, sizeof *h + 56, PBUF_RAM))) return -12;
+	h = p->payload; memset(h, 0x50, p->len); h->type = ICMP_ECHO; h->code = 0; h->chksum = 0; h->id = 0x4c50; h->seqno = echo.seq = lwip_htons(atoi(e + 1));
+	h->chksum = inet_chksum(h, p->len); echo.sent = time_us_32() | 1;
+	r = ip4_output(p, NULL, &ip, 64, 0, IP_PROTO_ICMP); pbuf_free(p); return r ? -101 : 0;
+}
+int net_ip4_input(struct pbuf *p, struct netif *n)	/* looks at every packet that arrives, takes none */
+{
+	const struct ip_hdr *i = p->payload; const struct icmp_echo_hdr *h = (const void *)((const uint8_t *)i + IPH_HL_BYTES(i));
+	if (echo.sent && p->len >= IP_HLEN + sizeof *h && IPH_PROTO(i) == IP_PROTO_ICMP && h->type == ICMP_ER && h->id == 0x4c50 && h->seqno == echo.seq) echo.took = time_us_32() - echo.sent, echo.ttl = IPH_TTL(i), echo.sent = 0;
+	return 0;
+}
 
 /* ---- requests from Linux programs ---- */
 static void hex(char *o, const uint8_t *d, int n) { while (n--) o += sprintf(o, "%02x", *d++); }
@@ -447,10 +475,33 @@ int net_request(const char *q, char *r, unsigned max)
 			r += sprintf(r, "gateway: %s\n", ip4addr_ntoa(netif_ip4_gw(nif)));
 		}
 		for (int i = 0; i < NSSH; i++) n += mbx->sess[i].st != 0;
-		sprintf(r, "ssh: %s\nweb: %s\nsessions: %d of %d\n", listening ? "ssh pico@" HOST ".local" : have_pw || login_keys ? "waiting" : "off, set a password with passwd",
-			web_pcb ? "http://" HOST ".local" : "off, web on starts it", n, NSSH);
+		r += sprintf(r, listening ? "ssh: ssh root@%s.local\n" : have_pw || login_keys ? "ssh: waiting\n" : "ssh: off, set a password with passwd\n", host);
+		r += sprintf(r, web_pcb ? "web: http://%s.local\n" : "web: off, web on starts it\n", host);
+		sprintf(r, "sessions: %d of %d\n", n, NSSH);
 		return 0;
 	}
+	if (!strcmp(q, "ifcfg")) {
+		bool up = radio && link_state() == CYW43_LINK_UP; const uint8_t *m;
+		if (!radio) { strcpy(r, "off"); return 0; }
+		r += sprintf(r, "%s %s", up ? "up" : "down", ip4addr_ntoa(netif_ip4_addr(nif))); r += sprintf(r, " %s", ip4addr_ntoa(netif_ip4_netmask(nif)));
+		r += sprintf(r, " %s", ip4addr_ntoa(netif_ip4_gw(nif))); r += sprintf(r, " %s", ipaddr_ntoa(dns_getserver(0))); m = nif->hwaddr;
+		sprintf(r, " %02x:%02x:%02x:%02x:%02x:%02x %d %s", m[0], m[1], m[2], m[3], m[4], m[5], up ? rssi() : 0, wifi_ssid); return 0;
+	}
+	if (!strncmp(q, "host ", 5)) {
+		if (strlen(q + 5) >= sizeof host) return -22;
+		strcpy(host, q + 5);
+		if (services) mdns_resp_rename_netif(nif, host);
+		return 0;
+	}
+	if (!strncmp(q, "look ", 5)) {
+		ip_addr_t ip; if (!lwip_up || link_state() != CYW43_LINK_UP) return -101;
+		looked = 1; err_t e = dns_gethostbyname(q + 5, &ip, look_done, NULL);
+		if (e == ERR_OK) look_done(NULL, &ip, NULL); else if (e != ERR_INPROGRESS) looked = 0;
+		return 0;
+	}
+	if (!strcmp(q, "looked")) { strcpy(r, looked == 1 ? "busy" : looked ? ip4addr_ntoa(&look_ip) : "-"); return 0; }
+	if (!strncmp(q, "ping ", 5)) return echo_send(q + 5);
+	if (!strcmp(q, "pinged")) { if (echo.sent) strcpy(r, "-"); else sprintf(r, "%lu %u", (unsigned long)echo.took, echo.ttl); return 0; }
 	if (!strncmp(q, "dial ", 5)) return out_dial(q + 5, r);
 	if (!strncmp(q, "line ", 5)) {		/* state of a call; the first question lets the data through */
 		int i = q[5] - '1'; if (i < 0 || i >= NSSH || conn[i].kind != OUT) return -9;

@@ -117,7 +117,7 @@ function batch() {
   { const m = Buffer.from(mcu.sram.buffer, 0x80000, 8).readUInt32LE(4); if (m < lastw) { process.stderr.write('[chip reset seen]\n'); cdc = plug(); } lastw = m; }
   if (out.length !== last) { last = out.length; idleAt = Date.now(); }
   const tail = out.slice(seen);
-  if (!q.length && mcu.clock.nanos >= until && /\x1b\[0m:[^\n]*# (\x1b\[K)?$|> (\x1b\[K)?$/.test(tail)) {
+  if (!q.length && mcu.clock.nanos >= until && /(\x1b\[0m#|>) (\x1b\[K\r\x1b\[\d+C)?$/.test(tail)) {
     seen = out.length;
     while (li < lines.length && lines[li][0] === '!') { const c = lines[li++].slice(1); if (c.startsWith('sleep ')) { until = mcu.clock.nanos + +c.slice(6) * 1e9; seen = 0; break; } if (c.startsWith('button ')) mcu.qspi[1].setInputValue(c[7] !== '1'); else radio?.control(c); }
     if (mcu.clock.nanos < until) {}

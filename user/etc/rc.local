@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs in the background at every start. For example:
+# led on

@@ -1,0 +1,5 @@
+Welcome to PicoLinux on the Raspberry Pi Pico 2 W
+
+ * help lists the commands, man NAME explains one
+ * wifi join NAME connects to a network, passwd turns SSH on
+

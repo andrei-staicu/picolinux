@@ -650,6 +650,20 @@ static int rp2350_restart(struct sys_off_data *d)
 	return NOTIFY_DONE;
 }
 
+static int rp2350_power_off(struct sys_off_data *d)
+{
+	int i;
+
+	local_irq_disable();
+	for (i = 0; i < 2; i++)		/* nothing may wake this core */
+		writel(~0u, (void __iomem *)(0xe000e180 + 4 * i));
+	writel(0, (void __iomem *)0xe000e010);
+	SHM->cmd = CMD_HALT;
+	ring();
+	SHM->park();
+	return NOTIFY_DONE;
+}
+
 static int __init rp2350_init(void)
 {
 	struct device_node *np;
@@ -659,6 +673,8 @@ static int __init rp2350_init(void)
 	irq = np ? irq_of_parse_and_map(np, 0) : 0;
 	register_sys_off_handler(SYS_OFF_MODE_RESTART, SYS_OFF_PRIO_HIGH,
 				 rp2350_restart, NULL);
+	register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_DEFAULT,
+				 rp2350_power_off, NULL);
 	last_restart();
 	thread_register_notifier(&stack_limit_nb);
 	misc_register(&ctl_dev);

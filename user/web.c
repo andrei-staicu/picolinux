@@ -17,17 +17,17 @@ int web_main(int c, char **v)
 	if (c == 2 && (!strcmp(v[1], "on") || !strcmp(v[1], "off"))) {
 		n = v[1][1] == 'n';
 		if ((r = pico(n ? "web 1" : "web 0", NULL, 0)) < 0) return fail("web", r);
-		if (n) { ps("http://pico.local, open to everybody on this network\n"); return store("/data/etc/web", "1", 1); }
-		sys(NR_unlink, "/data/etc/web"); return 0;
+		if (n) { ps("http://pico.local, open to everybody on this network\n"); return store("/etc/web", "1", 1); }
+		sys(NR_unlink, "/etc/web"); return 0;
 	}
-	if (c < 4) { ps("usage: web on|off   (status, photo filters and digit recognition in a browser)\n"); return 1; }
+	if (c < 4) return usage();
 	p = v[2]; if ((q = strchr(p, '?'))) *q++ = 0; else q = p + strlen(p);
-	if (!strcmp(p, "/")) { head("200 OK", "text/html; charset=utf-8\r\nContent-Encoding: gzip"); return send_file("/etc/index.html.gz"); }
-	if (!strcmp(p, "/moon")) { head("200 OK", "image/x-portable-graymap"); return send_file("/etc/moon.pgm"); }
+	if (!strcmp(p, "/")) { head("200 OK", "text/html; charset=utf-8\r\nContent-Encoding: gzip"); return send_file("/usr/share/index.html.gz"); }
+	if (!strcmp(p, "/moon")) { head("200 OK", "image/x-portable-graymap"); return send_file("/usr/share/moon.pgm"); }
 	if (!strcmp(p, "/status")) {
 		struct ts t; int m = centi(); u32 x = 0, i; struct dirent64 *e; char *const d = scratch + 1408; int fd = sys(NR_open, "/proc", 0, 0);
 		while ((r = sys(NR_getdents64, fd, d, 512)) > 0) for (i = 0; i < (u32)r; i += e->reclen) e = (void *)(d + i), x += e->name[0] >= '1' && e->name[0] <= '9';
-		sys(NR_clock_gettime, 1, &t); slurp("/proc/meminfo", buf, BUF); head("200 OK", "application/json");
+		sys(NR_clock_gettime, 1, &t); load("/proc/meminfo", buf, BUF); head("200 OK", "application/json");
 		pf("{\"temp\":%d,\"free\":%u,\"total\":%u,\"up\":%u,\"procs\":%u}\n", m / 10, field("MemFree"), field("MemTotal"), (u32)t.s, x); return 0;
 	}
 	if (!strcmp(p, "/led")) { r = pico(*q == '1' ? "led 1" : "led 0", NULL, 0); head(r < 0 ? "500 Error" : "200 OK", "text/plain"); return r < 0 ? fail("led", r) : 0; }

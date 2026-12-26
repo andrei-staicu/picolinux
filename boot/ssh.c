@@ -226,7 +226,7 @@ static void on_request(struct ssh *s, const uint8_t *p, size_t n)
 	g32(&r); t = gs(&r, &l); want = g8(&r);
 	if (is(t, l, "pty-req")) { gs(&r, &k); s->cols = g32(&r); s->rows = g32(&r); s->pty = ok = !r.bad; }
 	else if (is(t, l, "shell") && !s->started) { ok = s->started = true; }
-	else if (is(t, l, "exec") && !s->started) { c = gs(&r, &k); if (!r.bad && k && k < 200) { ok = s->started = true; } }
+	else if (is(t, l, "exec") && !s->started) { c = gs(&r, &k); if (!r.bad && k && k < 600) { ok = s->started = true; } }
 	else if (is(t, l, "window-change")) ok = true;
 	if (want) { begin(ok ? CHANNEL_SUCCESS : CHANNEL_FAILURE); u32(s->peer_chan); send(s); }
 	if (ok && is(t, l, "shell")) ch_start(s, NULL, 0);

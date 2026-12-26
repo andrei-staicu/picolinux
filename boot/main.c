@@ -37,7 +37,9 @@ static uint32_t bl_w, bl_r;
 static void __no_inline_not_in_flash_func(park)(void)
 {
 	mbx->parked = 1;
-	while (mbx->cmd != CMD_NONE) ;
+	while (mbx->cmd != CMD_NONE)
+		if (mbx->cmd == CMD_HALT)
+			__wfi();
 	mbx->parked = 0;
 	__dsb(); __isb();
 }
@@ -88,14 +90,26 @@ static void command(uint32_t cmd)
 {
 	int ret = -22;
 
-	if (cmd == CMD_REBOOT || cmd == CMD_BOOTSEL)	/* the last words go out, then the network hangs up */
+	if (cmd == CMD_REBOOT || cmd == CMD_BOOTSEL || cmd == CMD_HALT)	/* the last words go out, then the network hangs up */
 		for (int i = 0; i < 300; i++) {
 			if (i == 100)
-				net_hangup("restarting");
+				net_hangup(cmd == CMD_HALT ? "powering off" : "restarting");
 			output();
 			net_poll();
 			sleep_ms(1);
 		}
+	if (cmd == CMD_HALT) {
+		static const char msg[] = "The board is off. Its BOOTSEL button turns it on again.\r\n";
+
+		while (!mbx->parked) tight_loop_contents();
+		net_off();
+		hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+		if (stdio_usb_connected())
+			stdio_usb.out_chars(msg, sizeof msg - 1);
+		for (int seen = 0; !seen || button(); seen |= button())	/* pressed, then let go */
+			sleep_ms(50);
+		cmd = CMD_REBOOT;
+	}
 	if (cmd == CMD_REBOOT) {
 		if (watchdog_hw->scratch[0] != WD_PANIC && watchdog_hw->scratch[0] != WD_FAULT)
 			watchdog_hw->scratch[0] = WD_CLEAN;
