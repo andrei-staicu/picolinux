@@ -170,7 +170,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls_test.py`), `pack.sh`, `awk.sh`, `pkg.sh` with power cuts, `keys.py` for the keyboard
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

@@ -7,6 +7,9 @@ RAM=0x75000 ROOT=0x10180000
 mkdir -p build
 export LOCALVERSION= KBUILD_BUILD_USER=picolinux KBUILD_BUILD_HOST=pico
 export ARCH=arm CROSS_COMPILE=arm-none-eabi-
+cmp -s kernel/rp2350.c "$LINUX/drivers/misc/rp2350.c" || cp kernel/rp2350.c "$LINUX/drivers/misc/"	# the driver may have changed since apply.sh
+cmp -s kernel/shm.h "$LINUX/drivers/misc/shm.h" || cp kernel/shm.h "$LINUX/drivers/misc/"
+cmp -s kernel/heap.c "$LINUX/mm/pico_heap.c" || cp kernel/heap.c "$LINUX/mm/pico_heap.c"
 make -s -C "$LINUX" KCONFIG_ALLCONFIG="$P/kernel/config" allnoconfig
 make -s -C "$LINUX" -j"$(nproc)" xipImage > build/kernel.log 2>&1 || { grep -E "error|Error|undefined" build/kernel.log | head -20; exit 1; }
 cp "$LINUX/arch/arm/boot/xipImage" build/
