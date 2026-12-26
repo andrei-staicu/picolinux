@@ -887,13 +887,44 @@ static void draw(const char *pr, const char *b, u32 n, u32 cur)	/* a long line s
 	slid = off; pf("\r%s", pr); for (i = off; i < n; i++) { if ((b[i] & 0xc0) != 0x80 && x++ >= room) break; pc(b[i]); }
 	pf("\033[K\r\033[%uC", plen + chars(b, off, cur)); flush();
 }
+/* The words that a command understands (wifi scan, join..), taken from its help text, and the names of variables. */
+static u32 subtab(char *b, u32 n, u32 max, u32 at, u32 s, int again)
+{
+	char cmd[16], best[32]; u32 k, l, m = n - s, bl = 0; int hits = 0, pass, i, var = b[s] == '$'; const struct applet *a = NULL; const char *h, *w;
+	for (k = 0; k < 15 && at + k < n && b[at + k] != ' '; k++) cmd[k] = b[at + k]; cmd[k] = 0;
+	if (!var && !(a = command(cmd))) return 0;
+	for (pass = 0; pass < 1 + again; pass++) {
+		if (var) for (i = 0; env_[i]; i++) { for (l = 0; env_[i][l] != '='; l++) ; if (l > 30 || l < m - 1 || strncmp(env_[i], b + s + 1, m - 1)) continue; if (pass) { ps("\r\n$"); for (k = 0; k < l; k++) pc(env_[i][k]); continue; } if (!hits++) memcpy(best + 1, env_[i], l), best[0] = '$', bl = l + 1; else for (k = 1; k < bl; k++) if (k > l || best[k] != env_[i][k - 1]) bl = k; }
+		else for (h = helptext(a, &w); h < w - 1; h += l + !l) {
+			for (l = 0; (h[l] >= 'a' && h[l] <= 'z') || (h[l] == '-' && l); l++) ;
+			if (l < 2 || (h[l] != ' ' && h[l] != ']' && h[l] != '|') || (h > helptext(a, &w) && h[-1] != ' ' && h[-1] != '[')) { while (h + l < w - 1 && h[l] != ' ' && h[l] != '[' && h[l] != '|') l++; continue; }
+			if (l < m || l > 30 || strncmp(h, b + s, m)) continue;
+			if (pass) { ps(hits ? "\r\n" : "  "); hits = 0; for (k = 0; k < l; k++) pc(h[k]); continue; }
+			if (!hits++) memcpy(best, h, l), bl = l; else for (k = 0; k < bl; k++) if (k >= l || best[k] != h[k]) bl = k;
+		}
+		if (!hits && !pass) return 0;
+		if (pass) ps("\r\n");
+	}
+	if (hits > 1 && again) return n;
+	if (hits == 1 && bl < 31 && !again) best[bl++] = ' ';
+	if (again) return n;
+	for (k = m; k < bl && n < max - 1; k++) b[n++] = best[k];
+	return n;
+}
 /* Completes the last word. The second time, or when it leads nowhere, shows what there is. */
 static u32 tab(char *b, u32 n, u32 max, int again)
 {
-	char *const d = arena; char dir[96], best[64]; u32 s = n, sl, k, bl = 0, x = 0, wide = 0; int fd, hits = 0, first, pass; long r, o; const char *path = NULL;
+	char *const d = arena; char dir[96], best[64]; u32 s = n, sl, k, bl = 0, x = 0, wide = 0; int fd, hits = 0, first, pass, dirs = 0; long r, o; const char *path = NULL;
 	while (s && !strchr(" |;&<>=", b[s - 1])) s--;
 	for (k = s; k && b[k - 1] == ' '; k--) ;
-	first = !k || strchr("|;&", b[k - 1]) || (k > 3 && !strncmp(b + k - 4, "sudo", 4));
+	first = !k || strchr("|;&", b[k - 1]);
+	if (!first) {	/* the command in front of it */
+		u32 at = k, l, r; for (; at && !strchr("|;&", b[at - 1]); at--) ; while (b[at] == ' ') at++;
+		for (l = at; b[l] != ' '; l++) ;
+		first = l == k && (!strncmp(b + at, "sudo ", 5) || !strncmp(b + at, "man ", 4) || !strncmp(b + at, "which ", 6) || !strncmp(b + at, "watch ", 6) || !strncmp(b + at, "time ", 5) || !strncmp(b + at, "nohup ", 6));
+		dirs = !strncmp(b + at, "cd ", 3) || !strncmp(b + at, "rmdir ", 6);
+		if (!first && (b[s] == '$' || (!strchr(b + s, '/') && b[k] == ' ')) && (r = subtab(b, n, max, at, s, again))) return r;
+	}
 	for (sl = n; sl > s && b[sl - 1] != '/'; sl--) ;
 	for (pass = 0; pass < 1 + again; pass++) {
 		if (pass && hits < 2) break;
@@ -913,7 +944,7 @@ static u32 tab(char *b, u32 n, u32 max, int again)
 			while ((r = sys(NR_getdents64, fd, d, 512)) > 0)
 				for (o = 0; o < r; ) {
 					struct dirent64 *e = (void *)(d + o); u32 l = strlen(e->name); o += e->reclen;
-					if ((e->name[0] == '.' && b[sl] != '.') || l >= sizeof best - 1 || strncmp(e->name, b + sl, n - sl) || l < n - sl || (e->name[0] == '.' && (!e->name[1] || (e->name[1] == '.' && !e->name[2])))) continue;
+					if ((dirs && e->type != 4 && e->type != 10) || (e->name[0] == '.' && b[sl] != '.') || l >= sizeof best - 1 || strncmp(e->name, b + sl, n - sl) || l < n - sl || (e->name[0] == '.' && (!e->name[1] || (e->name[1] == '.' && !e->name[2])))) continue;
 					if (l > wide) wide = l;
 					if (!hits++) { memcpy(best, e->name, l + 1); bl = l; { char t[164]; struct stat64 st; u32 m = strlen(dir); memcpy(t, dir, m); t[m] = '/'; memcpy(t + m + 1, best, l + 1); best[bl++] = sys(NR_stat64, t, &st) >= 0 && ISDIR(st.mode) ? '/' : ' '; } }
 					else for (k = 0; k < bl; k++) if (k >= l || best[k] != e->name[k]) bl = k;
