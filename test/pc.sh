@@ -54,6 +54,7 @@ long qexec(long nr, const char *path, char *const *argv, char *const *envp)
 	{ struct stat64 st; rawsys(NR_stat64, path, &st); if (!(st.mode & 0111)) return -13; }
 	a[k++] = "qemu-arm";
 	if (b[0] == '#' && b[1] == '!') { char *p = b + 2, *q; while (*p == ' ') p++; for (q = p; *q && *q != '\n' && *q != ' '; q++) ; *q = 0; a[k++] = "-0"; a[k++] = p; a[k++] = p; a[k++] = (char *)path; for (i = 1; argv[i]; i++) a[k++] = argv[i]; }
+	else if (b[0] == 'b' && b[1] == 'F') { a[k++] = "-0"; a[k++] = argv[0]; a[k++] = "/lib/flat"; a[k++] = (char *)path; for (i = 1; argv[i] && k < 78; i++) a[k++] = argv[i]; }
 	else if (b[0] != 0x7f) return -8;
 	else { a[k++] = "-0"; a[k++] = argv[0]; a[k++] = (char *)path; for (i = 1; argv[i] && k < 78; i++) a[k++] = argv[i]; }
 	a[k] = NULL;
