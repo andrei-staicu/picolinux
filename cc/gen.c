@@ -36,7 +36,7 @@ sym *declare(name *nm, type *t, int kind) { sym *s = mem(sizeof *s); s->nm = nm;
 sym *local(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->next = locals; locals = s; return s; }
 sym *global(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->glob = 1; return s; }
 void begin_function(void) { locals = NULL; }
-u32 data_room(u32 n, u32 al) { u32 o; if (al < 4) al = al < 1 ? 1 : al; o = (D.n + al - 1) & ~(al - 1); grow(&D, n + 8); D.n = o + n; data_ = D.p; ndata = D.n; return o; }
+u32 data_room(u32 n, u32 al) { u32 o; if (al < 4) al = al < 1 ? 1 : al; o = (D.n + al - 1) & ~(al - 1); grow(&D, n + 8); memset(D.p + D.n, 0, o + n - D.n); D.n = o + n; data_ = D.p; ndata = D.n; return o; }
 void reserve(sym *s, int zero) { u32 a = s->t->align; if (s->def) return; s->def = 1; if (zero && s->t->size > 64) { nbss = (nbss + 3) & ~3u; s->bss = 1; s->off = nbss; nbss += s->t->size; } else s->off = data_room(s->t->size, a); }
 /* ---- trees ---- */
 node *mk(int op, type *t, node *a, node *b) { node *n = tmp_(sizeof *n); n->op = op; n->t = t; n->a = a; n->b = b; n->line = line_; return n; }
@@ -326,10 +326,10 @@ static void gen(node *n, int d, int out)	/* the value of n in register out; r0..
 		if (na > 30) die("at most 30 arguments", NULL);
 		for (i = 0, p = n->b; p; p = p->next, i++) if (i < 4) { v[i] = p; if (need(p) > 4 - i) simple = 0; } else simple = 0;
 		if (simple) for (i = 0; i < na; i++) gen(v[i], i, i);
-		else {	/* the last first onto the stack; then r0..r3 are taken off it */
+		else {	/* from left to right into the stack; then r0..r3 are taken off it */
 			node *all[32]; for (i = 0, p = n->b; p; p = p->next) all[i++] = p;
-			if (odd) h(0xb081);
-			for (i = na; i-- > 0; ) gen(all[i], 0, 0), push(0);
+			h(0xb080 | (na + odd));
+			for (i = 0; i < na; i++) { gen(all[i], 0, 0); h(0x9000 | i); }
 			rest = na < 4 ? na : 4; h(0xbc00 | ((1 << rest) - 1));
 		}
 		if (n->a->op == N_FUNC) { sym *s = n->a->s; if (s->off == -1 && !s->def && !s->glob) { w(0xf8db, 0xc000 | s->v * 4); h(0x47e0); } else { fill(4, T.n, 0, s); w(0xf000, 0xf800); } }
@@ -483,6 +483,8 @@ int cc_main(int c, char **v)
 	if (!go && pico && !out) return usage();
 	data_room(4, 4); w(0, 0);	/* address 0 is never meant */
 	for (int k = 0; k < n; k++) { l = strlen(in[k]); file_ = in[k]; line_ = 1; if (l > 5 && !strcmp(in[k] + l - 5, ".pico")) pico_file(in[k]); else if (pico) pico_file(in[k]); else c_file(in[k]); }
-	if (go && !out) { u32 p = sys(NR_getpid), k = 5; memcpy(tmp + k, "run", 3); k += 3; do tmp[k++] = '0' + p % 10; while (p /= 10); tmp[k] = 0; output(tmp, stack); l = 0; { char **q = v + i - 1; long r; int pid, st = 0; volatile long e = 0; q[0] = (char *)in[0]; if (!(pid = vfork())) { e = sys(NR_execve, tmp, q, environ); sys(NR_exit, 127); } for (;;) { r = sys(NR_wait4, pid, &st, 0, 0); if (r != -4) break; } sys(NR_unlink, tmp); if (e) return fail(tmp, e); if (st & 127) { flush(); ofd = 2; pf("%s: ended by signal %d%s\n", in[0], st & 127, (st & 127) == 11 ? " (it used memory that is not its own)" : ""); return 128 + (st & 127); } return st >> 8 & 255; } }
+	if (go && !out) { u32 p = sys(NR_getpid), k = 5; memcpy(tmp + k, "run", 3); k += 3; do tmp[k++] = '0' + p % 10; while (p /= 10); tmp[k] = 0; output(tmp, stack); {	/* the file is gone before the program begins, and so is the compiler */
+		char **q = v + i - 1, *n = "/proc/self/fd/\0\0\0"; long r, fd = sys(NR_open, tmp, 0, 0); char p[24]; memcpy(p, n, 17); q[0] = (char *)in[0]; k = 14; if (fd > 9) p[k++] = '0' + fd / 10; p[k++] = '0' + fd % 10; p[k] = 0;
+		sys(NR_unlink, tmp); r = sys(NR_execve, p, q, environ); return fail(in[0], r); } }
 	output(out ? out : "a.out", stack); return 0;
 }

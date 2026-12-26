@@ -41,7 +41,8 @@ void *pl_more(struct list *l) { u32 s = ESIZE(l); if (l->n == l->room) { char *p
 struct list *pl_add(struct list *l, int v) { *(int *)pl_more(l) = v; return l; }
 struct list *pl_addt(struct list *l, const char *s) { char *t = pl_own(NULL, T0(s)); *(char **)pl_more(l) = t; return l; }
 struct list *pl_addr(struct list *l, const void *r) { S->small[0] = 0; { u32 at = (const char *)r - l->p; int in = l->p && (const char *)r >= l->p && at < l->n * ESIZE(l); void *d = pl_more(l); memcpy(d, in ? l->p + at : r, ESIZE(l)); } return l; }
-struct list *pl_lkeep(struct list *l) { struct list *c; u32 i; if (S->temps == &l->h) return l; c = pl_list(l->h.what); if (l->n) { c->p = need(l->n * ESIZE(l)); c->room = c->n = l->n; memcpy(c->p, l->p, l->n * ESIZE(l)); if (KIND(l) == L_TEXT) for (i = 0; i < l->n; i++) ((char **)c->p)[i] = pl_own(NULL, ((char **)l->p)[i]); } return c; }
+struct list *pl_lcopy(struct list *l) { struct list *c; u32 i; c = pl_list(l->h.what); if (l->n) { c->p = need(l->n * ESIZE(l)); c->room = c->n = l->n; memcpy(c->p, l->p, l->n * ESIZE(l)); if (KIND(l) == L_TEXT) for (i = 0; i < l->n; i++) ((char **)c->p)[i] = pl_own(NULL, ((char **)l->p)[i]); } return c; }
+struct list *pl_lkeep(struct list *l) { return S->temps == &l->h ? l : pl_lcopy(l); }
 struct list *pl_lown(struct list *old, struct list *l) { if (l) { l = pl_lkeep(l); S->temps = l->h.next; } if (old) lfree(old); return l; }
 void *pl_at(struct list *l, int i, int line) { int k = i < 0 ? i + (int)l->n : i; if (k < 0 || k >= (int)l->n) { if (l->n) snprintf32(S->small + 16, 48, "no element %d in a list of %d", i, l->n); else strcpy(S->small + 16, "the list is empty"); pl_stop(S->small + 16, line); } return l->p + k * ESIZE(l); }
 void pl_del(struct list *l, int i, int line) { char *p = pl_at(l, i, line); u32 s = ESIZE(l); if (KIND(l) == L_TEXT) pl_own(*(char **)p, NULL); memmove(p, p + s, l->p + --l->n * s - p); }

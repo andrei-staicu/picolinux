@@ -147,11 +147,17 @@ u32 width(int fd) { u16 w[4] = { 0 }; if (!term(fd, NULL)) return 0; sys(NR_ioct
 const char *env(const char *n)
 { int i; u32 l = strlen(n); for (i = 0; environ[i]; i++) if (!strncmp(environ[i], n, l) && environ[i][l] == '=') return environ[i] + l + 1; return NULL; }
 void nap(u32 ms) { struct ts t = { ms / 1000, ms % 1000 * 1000000 }; sys(NR_nanosleep, 1, 0, &t, 0); }
+const char *whereis(const char *n, char *b)	/* where a command is, in $PATH; b has 120 bytes */
+{
+	const char *d; u32 k, l = strlen(n); struct stat64 st; if (strchr(n, '/')) return n;
+	for (d = env("PATH"); d && *d; d += k + (d[k] == ':')) { for (k = 0; d[k] && d[k] != ':'; k++) ; if (k + l > 117) continue; memcpy(b, d, k); b[k] = '/'; memcpy(b + k + 1, n, l + 1); if (sys(NR_stat64, b, &st) >= 0 && ISREG(st.mode)) return b; }
+	return n;
+}
 int run(char *const *argv)
 {
-	char path[80] = "/bin/"; int st = 0, pid; volatile long err = 0; const char *n = argv[0];
+	char path[120]; int st = 0, pid; volatile long err = 0; const char *n = argv[0];
 	flush();
-	if (!strchr(n, '/')) { if (strlen(n) > 60) return 127; memcpy(path + 5, n, strlen(n) + 1); n = path; }
+	n = whereis(n, path);
 	if (!(pid = vfork())) { err = sys(NR_execve, n, argv, environ); sys(NR_exit, 127); }
 	if (pid < 0) return fail("vfork", pid);
 	while (sys(NR_wait4, pid, &st, 0, 0) == -4) ;

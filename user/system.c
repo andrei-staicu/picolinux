@@ -240,6 +240,14 @@ int sleep_main(int c, char **v)
 	while (sys(NR_nanosleep, 1, 0, &t, &t) == -4) ;
 	return 0;
 }
+int timeout_main(int c, char **v)
+{
+	const char *e; u32 ms, t; int pid, st = 0; struct ts a, b; volatile long err = 0; const char *n; if (c < 3) return usage();
+	n = whereis(v[2], FB); ms = num(v[1], &e); ms = *e == 'm' ? ms * 60000 : *e == 'h' ? ms * 3600000 : ms * 1000; if (*e == '.') ms += (e[1] - '0') * 100;
+	flush(); sys(NR_clock_gettime, 1, &a); if (!(pid = vfork())) { err = sys(NR_execve, n, v + 2, environ); sys(NR_exit, 127); } if (err) return fail(v[2], err) + 126;
+	while (!sys(NR_wait4, pid, &st, 1, 0)) { sys(NR_clock_gettime, 1, &b); t = (u32)(b.s - a.s) * 1000 + ((int)b.ns - (int)a.ns) / 1000000; if (t >= ms) { sys(NR_kill, pid, t > ms + 2000 ? 9 : 15); if (t > ms + 2100) { sys(NR_wait4, pid, &st, 0, 0); return 124; } } nap(t < 200 ? 10 : 50); }
+	return st & 127 ? 124 : st >> 8 & 255;
+}
 static int readtime(const char *s, const char *rule, u32 *t)	/* @N, YYYY-MM-DD[ HH:MM[:SS]], HH:MM[:SS] */
 {
 	struct when w; u32 y, m, d, h = 0, mi = 0, se = 0; struct ts now; const char *p = s; int i;

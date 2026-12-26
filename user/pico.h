@@ -81,6 +81,7 @@ extern u8 ofd;				/* where the buffered output goes */
 /* Options: letters of `set`, with "x:" for one that takes a value. Returns a bit for each letter, in
  * order; values land in val[]. c and v are left at the operands. */
 u32 opts(int *c, char ***v, const char *set, const char **val);
+const char *whereis(const char *name, char *b);	/* the path of a command; b has 120 bytes */
 int run(char *const *argv);		/* runs a command and waits: its exit status */
 char *readall(int fd, u32 *len, u32 *room);	/* a whole file in memory, 0-terminated; NULL without memory */
 const char *env(const char *name);

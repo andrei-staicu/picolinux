@@ -8,28 +8,30 @@ static struct lex x; static const char *source, *source_end;
 extern type t_text; type t_text = { T_PTR, 1, .size = 4, .align = 4, .of = &t_char }, t_mark = { T_PTR, 1, .size = 4, .align = 4, .of = &t_void };
 static type lhead = { T_STRUCT, .size = 20, .align = 4 };
 struct fact { struct fact *next; name *scope, *var; type *t; u8 shared, set; };
-static struct fact *facts; static int changed;
-struct var { struct var *next; name *nm; sym *s; type *t; struct fact *f; int alias; };		/* alias: the address of a record */
+static struct fact *facts; static int changed, unsure, settled;
+static type t_any = { T_INT, 0, .size = 4, .align = 4 };	/* not known yet: the next look will tell; settled: nobody knows, so it is a whole number */
+struct var { struct var *next; name *nm; sym *s; type *t; struct fact *f; int alias, par; sym *own; };		/* alias: the address of a record */
 struct def { struct def *next; name *nm; int np, line; name *par[8]; struct lex dflt[8], body; }; static struct def *defs;
-struct inst { struct inst *next; name *nm; struct def *d; sym *f; type *ret; struct fact *rf; }; static struct inst *insts;
+struct inst { struct inst *next; name *nm; struct def *d; sym *f; type *ret; struct fact *rf; int done; }; static struct inst *insts;
 struct rec { struct rec *next; name *nm; type *t; sym *zero; }; static struct rec *recs;
 static struct var *globals, *vars; static struct inst *cur; static name *scope, *n_main, *n_ret; static int temps; static sym *ret;
 struct every { struct every *next; node *n; }; static node *events, **eq; static int nwhen, nevent;
 static void *again[5];
-static void retry(void) { if (changed) __builtin_longjmp(again, 1); }
+static void retry(void) { if (changed || unsure) __builtin_longjmp(again, 1); }
 /* ---- types ---- */
 static type *list_of(type *e) { type *t; if (e->list) return e->list; t = mem(sizeof *t); t->k = T_PTR; t->uns = 1; t->size = t->align = 4; t->of = &lhead; t->elem = e; return e->list = t; }
 static int istext(type *t) { return t == &t_text; } static int islist(type *t) { return t->elem != NULL; } static int isrec(type *t) { return t->k == T_STRUCT; } static int owned(type *t) { return istext(t) || islist(t); }
 static const char *called(type *t) { if (t->k == T_FLOAT) return "a number with a fraction"; if (t->k == T_BOOL) return "true or false"; if (isint(t)) return "a whole number"; if (istext(t)) return "a text"; if (islist(t)) return t->elem->k == T_VOID ? "an empty list" : istext(t->elem) ? "a list of texts" : isrec(t->elem) ? "a list of records" : t->elem->k == T_FLOAT ? "a list of numbers with fractions" : "a list of whole numbers"; if (isrec(t)) return "a record"; return "nothing"; }
+static int any(type *t) { return t == &t_any || (t->elem && t->elem == &t_any); } static type *norm(type *t) { return isint(t) && t->k != T_BOOL && t != &t_any ? &t_int : t; }
 static type *merge(type *a, type *b, const char *what)
 {
-	char *m, *p; const char *q; if (!a || a == b) return b; if (num_(a) && num_(b)) return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : &t_int;
+	char *m, *p; const char *q; if (!a || a == b || any(a)) return b; if (any(b)) return a; if (num_(a) && num_(b)) return a->k == T_FLOAT || b->k == T_FLOAT ? &t_float : &t_int;
 	if (islist(a) && islist(b)) { if (a->elem->k == T_VOID) return b; if (b->elem->k == T_VOID) return a; if (num_(a->elem) && num_(b->elem)) return list_of(merge(a->elem, b->elem, what)); }
 	retry(); p = m = mem(200); for (q = what; *q && p < m + 60; ) *p++ = *q++; for (q = " is "; *q; ) *p++ = *q++; for (q = called(a); *q; ) *p++ = *q++; for (q = " and cannot also be "; *q; ) *p++ = *q++; for (q = called(b); *q; ) *p++ = *q++; die(m, NULL);
 }
 static struct fact *fact(name *sc, name *v) { struct fact *f; for (f = facts; f; f = f->next) if (f->scope == sc && f->var == v) return f; f = mem(sizeof *f); f->scope = sc; f->var = v; f->next = facts; return facts = f; }
-static type *learn(struct fact *f, type *t) { type *n = merge(f->t, t, f->var->s_); if (n != f->t) f->t = n, changed = 1; return n; }
-static type *known(type *t) { return islist(t) && t->elem->k == T_VOID ? list_of(&t_int) : t; }
+static type *learn(struct fact *f, type *t) { type *n; if (any(t)) return f->t; n = merge(f->t, t, f->var->s_); if (n != f->t) f->t = n, changed = 1; return n; }
+static type *known(type *t) { if (!islist(t) || t->elem->k != T_VOID) return t; if (settled) return list_of(&t_int); unsure = 1; return list_of(&t_any); }
 /* ---- words ---- */
 static int letter(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c & 128); } static int digit(int c) { return c >= '0' && c <= '9'; }
 static void next(void)
@@ -83,18 +85,19 @@ static node *field(node *l, int off, type *t) { node *n = mk(N_DEREF, t, l, NULL
 static node *seq(node *a, node *b) { return mk(N_COMMA, b->t, a, b); }
 static sym *hidden(type *t) { sym *s = local(NULL, t); return s; }
 static node *expr(void); static node *ternary(void);
-static node *number_(node *n) { if (!num_(n->t)) { retry(); die(istext(n->t) ? "a number is needed here, not a text: int(..) or float(..) make one" : "a number is needed here", NULL); } return n; }
-static node *text_(node *n) { if (!istext(n->t)) { retry(); die("a text is needed here: str(..) makes one", NULL); } return n; }
+static node *number_(node *n) { if (n->t == &t_any) return n; if (!num_(n->t)) { retry(); die(istext(n->t) ? "a number is needed here, not a text: int(..) or float(..) make one" : "a number is needed here", NULL); } return n; }
+static node *text_(node *n) { if (n->t == &t_any) return cast(n, &t_text); if (!istext(n->t)) { retry(); die("a text is needed here: str(..) makes one", NULL); } return n; }
 static node *whole_(node *n) { number_(n); if (n->t->k == T_FLOAT) { retry(); die("a whole number is needed here: int(..) makes one", NULL); } return cast(n, &t_int); }
 static node *yes(node *n) { if (istext(n->t)) return truth(lib("pl_len", &t_int, n, NULL, NULL, NULL)); if (islist(n->t)) return truth(field(n, 8, &t_int)); if (isrec(n->t) || n->t->k == T_VOID) die("this is neither true nor false", NULL); return truth(n); }
 static int kind(type *e) { return isrec(e) ? 5 | e->size << 8 : 4 << 8 | (istext(e) ? 3 : e->k == T_FLOAT ? 2 : e->k == T_BOOL ? 4 : 1); }
 static node *raw(node *n) { if (n->t->k == T_FLOAT) { if (n->op == N_NUM) return num1(n->v); n = mk(N_CAST, &t_int, n, NULL); n->v = 1; } return n; }
 static node *fit(node *n, type *t, const char *what)	/* a value for a place of type t */
 {
-	if (n->t == t) return n; if (num_(n->t) && num_(t)) { if (n->t->k == T_FLOAT && t->k != T_FLOAT) { retry(); die("this is a place for whole numbers: int(..) makes one", NULL); } return cast(n, t); }
+	if (n->t == t) return n; if (any(n->t) || any(t)) return isrec(t) || isrec(n->t) ? n : cast(n, t); if (num_(n->t) && num_(t)) { if (n->t->k == T_FLOAT && t->k != T_FLOAT) { retry(); die("this is a place for whole numbers: int(..) makes one", NULL); } return cast(n, t); }
 	if (islist(n->t) && islist(t) && n->t->elem->k == T_VOID) return n; merge(t, n->t, what); retry(); die("these do not go together", NULL);
 }
 static node *append(node *l, type *e, node *v) { v = fit(v, e, "an element"); return istext(e) ? lib("pl_addt", list_of(e), l, v, NULL, NULL) : isrec(e) ? lib("pl_addr", list_of(e), l, addr_of(v), NULL, NULL) : lib("pl_add", list_of(e), l, raw(v), NULL, NULL); }
+static node *mine(node *n) { return n->op == N_CALL || n->op == N_COMMA ? n : lib("pl_lcopy", n->t, n, NULL, NULL, NULL); }	/* a list that nobody else has */
 /* ---- variables ---- */
 static struct var *look(struct var *v, name *n) { for (; v; v = v->next) if (v->nm == n) return v; return NULL; }
 static struct var *var_(name *n, type *t)	/* t: gets a value of this type; without: is read */
@@ -103,7 +106,7 @@ static struct var *var_(name *n, type *t)	/* t: gets a value of this type; witho
 	if (!v && scope != n_main) { f = fact(n_main, n); if (f->t && !(cur && fact(scope, n)->t)) { v = look(globals, n); if (!f->shared) f->shared = 1, changed = 1; list = &globals; sc = n_main; } }
 	if (!v) {
 		f = fact(sc, n); if (!t && !f->t) return NULL;
-		v = mem(sizeof *v); v->nm = n; v->f = f; if (t) learn(f, t); v->t = known(f->t); v->next = *list; *list = v;
+		v = mem(sizeof *v); v->nm = n; v->f = f; if (t) learn(f, t); v->t = f->t ? known(f->t) : known(t); v->next = *list; *list = v;
 		if (sc == n_main && (f->shared || scope != n_main)) { v->s = global(NULL, v->t); reserve(v->s, 1); } else v->s = hidden(v->t);
 	} else if (t && !v->alias) learn(v->f, t);
 	return v;
@@ -111,8 +114,9 @@ static struct var *var_(name *n, type *t)	/* t: gets a value of this type; witho
 static node *value(struct var *v) { return v->alias ? deref(var(v->s)) : var(v->s); }
 static node *put_in(struct var *v, node *n)
 {
+	if (v->par && islist(v->t)) { node *o; n = fit(n, v->t, v->nm->s_); if (!v->own) { v->f->set = 1; unsure = 1; return n; } o = cond(var(v->own), var(v->s), number(0, v->t)); return seq(assign(var(v->s), lib("pl_lown", v->t, o, mine(n), NULL, NULL)), assign(var(v->own), num1(1))); }	/* the list from outside stays as it is */
 	if (v->alias) return assign(value(v), fit(n, v->t, v->nm->s_));
-	n = fit(n, v->t, v->nm->s_); if (istext(v->t)) return assign(var(v->s), lib("pl_own", &t_text, var(v->s), n, NULL, NULL)); if (islist(v->t)) return assign(var(v->s), lib("pl_lown", v->t, var(v->s), n, NULL, NULL));
+	n = fit(n, v->t, v->nm->s_); if (istext(v->t)) return assign(var(v->s), lib("pl_own", &t_text, var(v->s), n, NULL, NULL)); if (islist(v->t)) return assign(var(v->s), lib("pl_lown", v->t, var(v->s), mine(n), NULL, NULL));
 	return assign(var(v->s), n);
 }
 /* ---- texts with {values} inside ---- */
@@ -170,31 +174,34 @@ static node *instance(struct def *d, node **v, int n)	/* calls a function of the
 	char key[200]; u32 k = 0; int i; struct inst *t; const char *s; name *nm; node *a = NULL, **q = &a; type *types[8];
 	if (n > d->np) die("too many arguments for '@'", d->nm->s_);
 	for (i = n; i < d->np; i++) { struct lex keep = x; if (!d->dflt[i].p) die("too few arguments for '@'", d->nm->s_); x = d->dflt[i]; v[i] = expr(); x = keep; line_ = x.line; }
-	for (s = d->nm->s_; *s && k < 60; ) key[k++] = *s++; for (i = 0; i < d->np; i++) { type *y = known(v[i]->t); struct fact *f; if (y->k == T_VOID) die("this gives no value", NULL); if (y->k == T_BOOL || isint(y)) y = y->k == T_BOOL ? &t_bool : &t_int; (void)f; types[i] = y; key[k++] = '.'; for (; islist(y); y = y->elem) key[k++] = 'l'; if (isrec(y)) { struct rec *r; for (r = recs; r->t != y; r = r->next) ; for (s = r->nm->s_; *s && k < 180; ) key[k++] = *s++; } else key[k++] = istext(y) ? 't' : y->k == T_FLOAT ? 'f' : y->k == T_BOOL ? 'b' : 'i'; }
+	for (s = d->nm->s_; *s && k < 60; ) key[k++] = *s++; for (i = 0; i < d->np; i++) { type *y = known(v[i]->t); struct fact *f; if (y->k == T_VOID) die("this gives no value", NULL); if (any(y)) { unsure = 1; return number(0, &t_any); } if (isint(y)) y = y->k == T_BOOL ? &t_bool : &t_int; (void)f; types[i] = y; key[k++] = '.'; for (; islist(y); y = y->elem) key[k++] = 'l'; if (isrec(y)) { struct rec *r; for (r = recs; r->t != y; r = r->next) ; for (s = r->nm->s_; *s && k < 180; ) key[k++] = *s++; } else key[k++] = istext(y) ? 't' : y->k == T_FLOAT ? 'f' : y->k == T_BOOL ? 'b' : 'i'; }
 	nm = intern(key, k); for (t = insts; t; t = t->next) if (t->nm == nm) break;
 	if (!t) {
 		struct lex keep = x; struct var *kv = vars, *p; struct inst *kc = cur; name *ks = scope; sym *kr = ret, *kl = swap_locals(NULL), *par = NULL, **pq = &par; int kt = temps, kd = depth_, ku = nuser, out; node *body = NULL, **b = &body, *init = NULL, **iq = &init; type *ft;
 		t = mem(sizeof *t); t->nm = nm; t->d = d; t->next = insts; insts = t; t->rf = fact(nm, n_ret); t->ret = t->rf->t ? known(t->rf->t) : NULL; vars = NULL; cur = t; scope = nm; temps = 0; depth_ = 0; nuser = 0;
 		ft = func_of(t->ret ? t->ret : t->rf->set ? &t_int : &t_void); ft->open = 1; t->f = mem(sizeof *t->f); t->f->kind = K_FUNC; t->f->glob = 1; t->f->nm = d->nm; t->f->t = ft; out = nuser++; ret = t->ret ? hidden(t->ret) : NULL;
 		for (i = 0; i < d->np; i++) {
-			type *y = types[i]; int al = isrec(y); struct fact *f = fact(nm, d->par[i]); p = mem(sizeof *p); p->nm = d->par[i]; p->f = f; learn(f, y); p->t = al ? y : known(f->t); p->alias = al; p->next = vars; vars = p;
+			type *y = types[i]; int al = isrec(y); struct fact *f = fact(nm, d->par[i]); p = mem(sizeof *p); p->nm = d->par[i]; p->f = f; learn(f, y); p->t = al ? y : known(f->t); p->alias = al; p->par = 1; p->next = vars; vars = p;
 			p->s = hidden(al ? ptr_to(y) : y); p->s->par = 1; *pq = p->s; pq = &p->s->par_next;
 			if (p->t != y && !al) { sym *w = p->s; p->s = hidden(p->t); *iq = mk(S_EXPR, NULL, assign(var(p->s), cast(var(w), p->t)), NULL); iq = &(*iq)->next; }
+			else if (islist(y) && f->set) { p->own = hidden(&t_int); *iq = mk(S_EXPR, NULL, assign(var(p->own), num1(0)), NULL); iq = &(*iq)->next; }
 			else if (istext(y)) { *iq = mk(S_EXPR, NULL, assign(var(p->s), lib("pl_own", &t_text, num1(0), var(p->s), NULL, NULL)), NULL); iq = &(*iq)->next; }
 		}
 		x = d->body; block(&b);
 		{ node *z = NULL, **zq = &z, *l = mk(S_LABEL, NULL, NULL, NULL); int np = d->np; struct var *w; (void)np; l->v = out; *b = l; b = &l->next;
-		  for (w = vars; w; w = w->next) { int isp = 0; for (i = 0; i < d->np; i++) if (d->par[i] == w->nm) isp = 1; if (owned(w->t)) { if (!isp) { *zq = mk(S_EXPR, NULL, assign(var(w->s), number(0, w->t)), NULL); zq = &(*zq)->next; } if (!isp || istext(w->t)) { *b = mk(S_EXPR, NULL, lib(istext(w->t) ? "pl_own" : "pl_lown", &t_void, var(w->s), num1(0), NULL, NULL), NULL); b = &(*b)->next; } } else if (isrec(w->t) && !w->alias) { } else if (!isp) { *zq = mk(S_EXPR, NULL, assign(var(w->s), number(0, w->t)), NULL); zq = &(*zq)->next; } }
+		  for (w = vars; w; w = w->next) { int isp = 0; for (i = 0; i < d->np; i++) if (d->par[i] == w->nm) isp = 1; if (owned(w->t)) { if (!isp) { *zq = mk(S_EXPR, NULL, assign(var(w->s), number(0, w->t)), NULL); zq = &(*zq)->next; } if (!isp || istext(w->t) || w->own) { *b = mk(S_EXPR, NULL, lib(istext(w->t) ? "pl_own" : "pl_lown", &t_void, w->own ? cond(var(w->own), var(w->s), number(0, w->t)) : var(w->s), num1(0), NULL, NULL), NULL); b = &(*b)->next; } } else if (isrec(w->t) && !w->alias) { } else if (!isp) { *zq = mk(S_EXPR, NULL, assign(var(w->s), number(0, w->t)), NULL); zq = &(*zq)->next; } }
 		  if (ret) { *zq = mk(S_EXPR, NULL, assign(var(ret), owned(ret->t) ? istext(ret->t) ? number(0, &t_text) : number(0, ret->t) : number(0, ret->t)), NULL); zq = &(*zq)->next; *b = mk(S_RET, NULL, var(ret), NULL); b = &(*b)->next; }
 		  *iq = body; *zq = init ? init : body; t->f->t = func_of(t->ret ? t->ret : &t_void); function(t->f, par, z ? z : init ? init : body); }
-		t->f->t = ft; x = keep; line_ = x.line; vars = kv; cur = kc; scope = ks; ret = kr; swap_locals(kl); temps = kt; depth_ = kd; nuser = ku;
+		t->f->t = ft; t->done = 1; x = keep; line_ = x.line; vars = kv; cur = kc; scope = ks; ret = kr; swap_locals(kl); temps = kt; depth_ = kd; nuser = ku;
 	}
 	for (i = 0; i < d->np; i++) { node *w = isrec(types[i]) ? addr_of(v[i]) : istext(types[i]) ? v[i] : islist(types[i]) ? v[i] : cast(v[i], types[i]); if (w->next || w->op == N_NUM || w == *q) { node *c = tmp_(sizeof *c); *c = *w; c->next = NULL; w = c; } *q = w; q = &w->next; }
-	{ type *ft = func_of(t->rf->t ? known(t->rf->t) : t->rf->set ? &t_int : &t_void); node *r; ft->open = 1; { type *k2 = t->f->t; t->f->t = ft; r = call(var(t->f), a, d->np); t->f->t = k2; } if (owned(ft->of)) temps = 1; return r; }
+	{ type *ft; node *r; if (!t->rf->t && (t->rf->set || !t->done) && !settled) { unsure = 1; return number(0, &t_any); } ft = func_of(t->rf->t ? known(t->rf->t) : t->rf->set ? &t_int : &t_void); ft->open = 1; { type *k2 = t->f->t; t->f->t = ft; r = call(var(t->f), a, d->np); t->f->t = k2; } if (owned(ft->of)) temps = 1; return r; }
 }
+static node *guess(void);
 static node *method(node *n)	/* after '.' */
 {
 	name *m = x.nm; const char *e; node *v[4]; type *t = n->t; int k; if (x.tok != L_NAME) die("a name is missing after the point", NULL); next();
+	if (t == &t_any) { if (skip('(')) arguments(v, 4, m->s_); n = tmp_(sizeof *n); n->op = N_VAR; n->t = &t_any; n->s = hidden(&t_any); return n; }
 	if (isrec(t)) return member(n, m);
 	if (x.tok != '(') { retry(); die("'@' needs ( )", m->s_); } next();
 	if (istext(t)) {
@@ -203,7 +210,7 @@ static node *method(node *n)	/* after '.' */
 	}
 	if (islist(t)) {
 		type *l = known(t), *el = l->elem; const char *s = m->s_;
-		if (!strcmp(s, "append") || !strcmp(s, "add") || !strcmp(s, "insert")) { int ins = *s == 'i'; k = whole_(arguments(v, 1 + ins, s))->v; if (k != 1 + ins) die("too few arguments for '@'", s); { type *nt = list_of(v[ins]->t->k == T_BOOL || !isint(v[ins]->t) ? v[ins]->t : &t_int); if (n->op == N_VAR || n->op == N_DEREF) { struct var *w; for (w = vars; w; w = w->next) if (w->s == n->s && n->op == N_VAR) learn(w->f, nt); for (w = globals; w; w = w->next) if (w->s == n->s && n->op == N_VAR) learn(w->f, nt); } if (t->elem->k == T_VOID || changed) return num1(0); } if (!ins) { node *r = append(n, el, v[0]); return mk(N_CAST, &t_void, r, NULL); } if (isrec(el)) die("records can only be appended", NULL); return lib("pl_insert", &t_void, n, whole_(v[0]), raw(fit(v[1], el, "an element")), NULL); }
+		if (!strcmp(s, "append") || !strcmp(s, "add") || !strcmp(s, "insert")) { int ins = *s == 'i'; k = whole_(arguments(v, 1 + ins, s))->v; if (k != 1 + ins) die("too few arguments for '@'", s); { type *nt = list_of(v[ins]->t->k == T_BOOL || !isint(v[ins]->t) ? v[ins]->t : norm(v[ins]->t)); if (n->op == N_VAR || n->op == N_DEREF) { struct var *w; for (w = vars; w; w = w->next) if (w->s == n->s && n->op == N_VAR) learn(w->f, nt); for (w = globals; w; w = w->next) if (w->s == n->s && n->op == N_VAR) learn(w->f, nt); } if (t->elem->k == T_VOID || changed || any(t)) return num1(0); } if (!ins) { node *r = append(n, el, v[0]); return mk(N_CAST, &t_void, r, NULL); } if (isrec(el)) die("records can only be appended", NULL); return lib("pl_insert", &t_void, n, whole_(v[0]), raw(fit(v[1], el, "an element")), NULL); }
 		k = arguments(v, 1, s)->v;
 		if (!strcmp(s, "pop")) { node *r; if (isrec(el)) die("records: use l[-1] and remove(-1)", NULL); r = lib("pl_pop", el->k == T_FLOAT || el->k == T_BOOL ? &t_int : el, n, k ? whole_(v[0]) : num1(-1), here(), NULL); if (istext(el)) temps = 1; if (el->k == T_FLOAT) { r = mk(N_CAST, &t_float, r, NULL); r->v = 1; } if (el->k == T_BOOL) r = cast(r, &t_bool); return r; }
 		if (!strcmp(s, "remove") && k) return lib("pl_del", &t_void, n, whole_(v[0]), here(), NULL); if (!strcmp(s, "clear") && !k) return lib("pl_clear", &t_void, n, NULL, NULL, NULL);
@@ -227,14 +234,14 @@ static node *special(name *nm)	/* functions that look at the type; NULL: another
 	if (!strcmp(s, "sum")) { type *e = known(a->t)->elem; if (!e || !num_(e)) { retry(); die("sum needs a list of numbers", NULL); } return lib(e->k == T_FLOAT ? "pl_fsum" : "pl_sum", e->k == T_FLOAT ? &t_float : &t_int, a, NULL, NULL, NULL); }
 	if (!strcmp(s, "round") && n == 2) { node *p = lib("powf", &t_float, real(10), cast(whole_(v[1]), &t_float), NULL, NULL), *f = NULL; p = once(p, &f); p = binary(N_DIV, lib("roundf", &t_float, binary(N_MUL, cast(number_(a), &t_float), p), NULL, NULL, NULL), p); return f ? seq(f, p) : p; }
 	if (!strcmp(s, "round") || !strcmp(s, "floor") || !strcmp(s, "ceil")) { number_(a); if (a->t->k != T_FLOAT) return a; return cast(lib(*s == 'r' ? "roundf" : *s == 'f' ? "floorf" : "ceilf", &t_float, a, NULL, NULL, NULL), &t_int); }
-	if (!strcmp(s, "sorted")) { sym *h; type *l = known(a->t); if (!islist(l) || isrec(l->elem)) { retry(); die("sorted needs a list", NULL); } h = hidden(l); temps = 1; return seq(seq(assign(var(h), lib("pl_lkeep", l, a, NULL, NULL, NULL)), lib("pl_sort", &t_void, var(h), NULL, NULL, NULL)), var(h)); }
+	if (!strcmp(s, "sorted")) { sym *h; type *l = known(a->t); if (!islist(l) || isrec(l->elem)) { retry(); die("sorted needs a list", NULL); } h = hidden(l); temps = 1; return seq(seq(assign(var(h), lib("pl_lkeep", l, mine(a), NULL, NULL, NULL)), lib("pl_sort", &t_void, var(h), NULL, NULL, NULL)), var(h)); }
 	if (n != 2) die("list(count, value) makes a list", NULL); { type *e = v[1]->t; if (!num_(e)) { retry(); die("list(count, value) is for numbers", NULL); } if (e->k != T_FLOAT && e->k != T_BOOL) e = &t_int; return lib("pl_fill", list_of(e), num1(kind(e)), raw(v[1]), whole_(a), NULL); }
 }
 static type *hint;	/* what the list that is being written is for */
 static node *literal(void)	/* after '[' */
 {
 	node *v[128], *l; int n = 0, i; type *e = hint && islist(hint) ? hint->elem : NULL; hint = NULL; if (e && e->k == T_VOID) e = NULL;
-	while (x.tok != ']') { if (n == 128) die("at most 128 elements here: append the others", NULL); v[n] = expr(); if (v[n]->t->k == T_VOID) die("this gives no value", NULL); e = merge(e, v[n]->t->k != T_BOOL && isint(v[n]->t) ? &t_int : v[n]->t, "a list element"); n++; if (!skip(',')) break; } want(']');
+	while (x.tok != ']') { if (n == 128) die("at most 128 elements here: append the others", NULL); v[n] = expr(); if (v[n]->t->k == T_VOID) die("this gives no value", NULL); e = merge(e, norm(v[n]->t), "a list element"); n++; if (!skip(',')) break; } want(']');
 	if (!e) e = &t_void; l = lib("pl_list", list_of(e), num1(kind(e->k == T_VOID ? &t_int : e)), NULL, NULL, NULL); for (i = 0; i < n; i++) l = append(l, e, v[i]); return l;
 }
 static node *primary(void)
@@ -265,8 +272,8 @@ static node *postfix(void)
 		if (skip('.')) n = method(n);
 		else if (x.tok == '[') {
 			node *a = NULL, *b = NULL; next(); if (x.tok != ':') a = expr();
-			if (skip(':')) { if (x.tok != ']') b = expr(); want(']'); if (!istext(n->t)) { retry(); die("only texts can be cut with [a:b]", NULL); } n = lib("pl_sub", &t_text, n, a ? whole_(a) : num1(0), b ? whole_(b) : num1(0x7fffffff), NULL); continue; }
-			want(']'); if (istext(n->t)) n = lib("pl_char", &t_text, n, whole_(a), here(), NULL); else if (islist(n->t)) n = element(n, a); else { retry(); die("only texts and lists have elements", NULL); }
+			if (skip(':')) { if (x.tok != ']') b = expr(); want(']'); if (n->t == &t_any) continue; if (!istext(n->t)) { retry(); die("only texts can be cut with [a:b]", NULL); } n = lib("pl_sub", &t_text, n, a ? whole_(a) : num1(0), b ? whole_(b) : num1(0x7fffffff), NULL); continue; }
+			want(']'); if (n->t == &t_any) n = var(hidden(&t_any)); else if (istext(n->t)) n = lib("pl_char", &t_text, n, whole_(a), here(), NULL); else if (islist(n->t)) n = element(n, a); else { retry(); die("only texts and lists have elements", NULL); }
 		} else return n;
 	}
 }
@@ -275,8 +282,10 @@ static node *unary(void)
 	node *n, *p; if (skip('-')) { n = number_(unary()); if (n->t->k == T_BOOL) n = cast(n, &t_int); return n->op == N_NUM ? number(n->t->k == T_FLOAT ? n->v ^ (int)0x80000000 : -(u32)n->v, n->t) : mk(N_NEG, n->t, n, NULL); } if (skip('+')) return number_(unary()); if (skip('~')) { n = whole_(unary()); return n->op == N_NUM ? num1(~n->v) : mk(N_COM, &t_int, n, NULL); }
 	n = postfix(); if (skip(L_POW)) { p = number_(unary()); number_(n); if (isint(n->t) && isint(p->t)) return lib("pl_ipow", &t_int, whole_(n), whole_(p), NULL, NULL); return lib("powf", &t_float, cast(n, &t_float), cast(p, &t_float), NULL, NULL); } return n;
 }
+static node *guess(void) { return number(0, &t_any); }
 static node *operate(int op, node *a, node *b)
 {
+	if (a->t == &t_any || b->t == &t_any) return guess();
 	if (op == N_ADD && istext(a->t) && istext(b->t)) return lib("pl_cat", &t_text, a, b, NULL, NULL); if (op == N_ADD && (istext(a->t) || istext(b->t))) { retry(); die("a text and a number: use \"{x}\" or str(x)", NULL); } if (op == N_MUL && istext(a->t)) return lib("pl_times", &t_text, a, whole_(b), NULL, NULL);
 	number_(a); number_(b); if (op == N_DIV) { if (b->op == N_NUM && b->v) return binary(N_DIV, cast(a, &t_float), cast(b, &t_float)); return lib("pl_fdiv", &t_float, cast(a, &t_float), cast(b, &t_float), here(), NULL); }
 	if (op == N_MOD || !op) { int fl = a->t->k == T_FLOAT || b->t->k == T_FLOAT; if (fl) { node *r; if (op) return lib("pl_fmod", &t_float, cast(a, &t_float), cast(b, &t_float), here(), NULL); r = lib("pl_fdiv", &t_float, cast(a, &t_float), cast(b, &t_float), here(), NULL); return lib("floorf", &t_float, r, NULL, NULL, NULL); }
@@ -285,7 +294,7 @@ static node *operate(int op, node *a, node *b)
 }
 static int rank(int *op) { switch (x.tok) { case '*': *op = N_MUL; return 6; case '/': *op = N_DIV; return 6; case L_IDIV: *op = 0; return 6; case '%': *op = N_MOD; return 6; case '+': *op = N_ADD; return 5; case '-': *op = N_SUB; return 5; case L_SHL: *op = N_SHL; return 4; case L_SHR: *op = N_SHR; return 4; case '&': *op = N_AND; return 3; case '^': *op = N_XOR; return 2; case '|': *op = N_OR; return 1; } return 0; }
 static node *climb(int min) { node *a = unary(), *b; int op, r; while ((r = rank(&op)) >= min && r) { next(); b = climb(r + 1); a = operate(op, a, b); } return a; }
-static node *relation(node *a, int op, node *b) { if (istext(a->t) != istext(b->t) || islist(a->t) || islist(b->t) || isrec(a->t) || isrec(b->t)) { retry(); die("these two cannot be compared", NULL); } if (istext(a->t)) return binary(op, lib("pl_cmp", &t_int, a, b, NULL, NULL), num1(0)); return binary(op, a, b); }
+static node *relation(node *a, int op, node *b) { if (any(a->t) || any(b->t)) return num1(1); if (istext(a->t) != istext(b->t) || islist(a->t) || islist(b->t) || isrec(a->t) || isrec(b->t)) { retry(); die("these two cannot be compared", NULL); } if (istext(a->t)) return binary(op, lib("pl_cmp", &t_int, a, b, NULL, NULL), num1(0)); return binary(op, a, b); }
 static node *compared(void)
 {
 	node *a = climb(1), *b, *r = NULL, *q; int op, not = 0;
@@ -299,7 +308,7 @@ static node *compared(void)
 static node *negation(void) { node *n; if (word("not")) { n = yes(negation()); return cast(n->op == N_NUM ? num1(!n->v) : mk(N_NOT, &t_int, n, NULL), &t_bool); } return compared(); }
 static node *both(void) { node *n = negation(); while (word("and")) n = cast(binary(N_LAND, yes(n), yes(negation())), &t_bool); return n; }
 static node *either(void) { node *n = both(); while (word("or")) n = cast(binary(N_LOR, yes(n), yes(both())), &t_bool); return n; }
-static node *ternary(void) { node *n = either(), *c, *b; if (!isword("if")) return n; next(); c = yes(either()); if (!word("else")) die("'else' is missing here", NULL); b = expr(); if (num_(n->t) != num_(b->t) || (!num_(n->t) && n->t != b->t)) { retry(); die("both sides of 'if .. else' have to be of the same kind", NULL); } { node *r = cond(c, n, b); if (!num_(n->t)) r = cast(r, n->t); else if (n->t->k == T_BOOL && b->t->k == T_BOOL) r = cast(r, &t_bool); return r; } }
+static node *ternary(void) { node *n = either(), *c, *b; if (!isword("if")) return n; next(); c = yes(either()); if (!word("else")) die("'else' is missing here", NULL); b = expr(); if (any(n->t) || any(b->t)) return any(n->t) ? b : n; if (num_(n->t) != num_(b->t) || (!num_(n->t) && n->t != b->t)) { retry(); die("both sides of 'if .. else' have to be of the same kind", NULL); } { node *r = cond(c, n, b); if (!num_(n->t)) r = cast(r, n->t); else if (n->t->k == T_BOOL && b->t->k == T_BOOL) r = cast(r, &t_bool); return r; } }
 static int nest; static node *expr(void) { node *n; if (++nest > 40) die("this is too deep", NULL); n = ternary(); nest--; return n; }
 /* ---- statements ---- */
 static node *stm(node *e) { return mk(S_EXPR, NULL, e, NULL); }
@@ -327,7 +336,7 @@ static void print_(node ***q)
 	if (br) want(')'); if (first >= 0) put(&f, "\n", 1); emit(q, stm(formatted(&f, "printf", &t_int)));
 }
 static void give(node ***q, name *nm, node *v)	/* nm = v */
-{ struct var *w; type *t = v->t; if (t->k == T_VOID) die("this gives no value", NULL); if (isint(t) && t->k != T_BOOL) t = &t_int; w = var_(nm, t); emit(q, stm(put_in(w, v))); }
+{ struct var *w; type *t = v->t; if (t->k == T_VOID) die("this gives no value", NULL); t = norm(t); w = var_(nm, t); emit(q, stm(put_in(w, v))); }
 static node *place(void) { node *n = postfix(); if (n->op != N_VAR && n->op != N_DEREF) die("this cannot be given a value", NULL); return n; }
 static void into(node ***q, node *l, node *v)	/* l is an element or a field */
 { if (istext(l->t)) { node *f = NULL, *a = once(addr_of(l), &f); if (f) emit(q, stm(f)); l = deref(a); l->t = &t_text; emit(q, stm(assign(l, lib("pl_own", &t_text, l, fit(v, &t_text, "this"), NULL, NULL)))); } else emit(q, stm(assign(l, fit(v, l->t, "this")))); }
@@ -358,7 +367,7 @@ static void simple(node ***q)
 	if (word("led") && x.tok == '=') { hardware(q, NULL); return; }
 	if (word("pass")) return; if (word("break")) { emit(q, mk(S_BREAK, NULL, NULL, NULL)); return; } if (word("continue")) { emit(q, mk(S_CONT, NULL, NULL, NULL)); return; }
 	if (word("return")) {
-		node *g = mk(S_GOTO, NULL, NULL, NULL), *v; if (!cur) die("return outside of a function", NULL); if (x.tok != L_NL && x.tok != L_EOF) { v = expr(); if (v->t->k == T_VOID) die("this gives no value", NULL); if (isrec(v->t)) die("a record cannot be a result: put it in a list", NULL); if (!cur->rf->set) cur->rf->set = 1, changed = 1; learn(cur->rf, isint(v->t) && v->t->k != T_BOOL ? &t_int : v->t); if (ret && !changed) { v = fit(v, ret->t, "the result"); emit(q, stm(assign(var(ret), istext(ret->t) ? lib("pl_keep", &t_text, v, NULL, NULL, NULL) : islist(ret->t) ? lib("pl_lkeep", ret->t, v, NULL, NULL, NULL) : v))); } }
+		node *g = mk(S_GOTO, NULL, NULL, NULL), *v; if (!cur) die("return outside of a function", NULL); if (x.tok != L_NL && x.tok != L_EOF) { v = expr(); if (v->t->k == T_VOID) die("this gives no value", NULL); if (isrec(v->t)) die("a record cannot be a result: put it in a list", NULL); if (!cur->rf->set) cur->rf->set = 1, changed = 1; learn(cur->rf, norm(v->t)); if (ret && !changed) { v = fit(v, ret->t, "the result"); emit(q, stm(assign(var(ret), istext(ret->t) ? lib("pl_keep", &t_text, v, NULL, NULL, NULL) : islist(ret->t) ? lib("pl_lkeep", ret->t, mine(v), NULL, NULL, NULL) : v))); } }
 		temps = 0; g->v = 0; emit(q, g); return;
 	}
 	if (x.tok == L_NAME && (nx == '=' || nx == ',')) {	/* a = .., a, b = .. */
@@ -367,14 +376,14 @@ static void simple(node ***q)
 	{
 		struct lex start = x; int n = 1; while (x.tok != L_NL && x.tok != L_EOF && x.tok != '=') { if (x.tok == ',' && !x.paren) n++; next(); }
 		if (n > 1 && x.tok == '=') {	/* all values first */
-			node *v[8]; sym *h[8]; int i; if (n > 8) die("at most 8 at once", NULL); next(); for (i = 0; i < n; i++) { v[i] = expr(); if (v[i]->t->k == T_VOID || isrec(v[i]->t)) die("this gives no value", NULL); h[i] = hidden(isint(v[i]->t) && v[i]->t->k != T_BOOL ? &t_int : known(v[i]->t)); emit(q, stm(assign(var(h[i]), istext(h[i]->t) ? lib("pl_keep", &t_text, v[i], NULL, NULL, NULL) : islist(h[i]->t) ? lib("pl_lkeep", h[i]->t, v[i], NULL, NULL, NULL) : cast(v[i], h[i]->t)))); if (i < n - 1) want(','); }
+			node *v[8]; sym *h[8]; int i; if (n > 8) die("at most 8 at once", NULL); next(); for (i = 0; i < n; i++) { v[i] = expr(); if (v[i]->t->k == T_VOID || isrec(v[i]->t)) die("this gives no value", NULL); h[i] = hidden(known(norm(v[i]->t))); emit(q, stm(assign(var(h[i]), istext(h[i]->t) ? lib("pl_keep", &t_text, v[i], NULL, NULL, NULL) : islist(h[i]->t) ? lib("pl_lkeep", h[i]->t, mine(v[i]), NULL, NULL, NULL) : cast(v[i], h[i]->t)))); if (i < n - 1) want(','); }
 			{ struct lex end = x; x = start; for (i = 0; i < n; i++) { int f = follows(); if (x.tok == L_NAME && (f == ',' || f == '=')) { name *nm = x.nm; next(); give(q, nm, var(h[i])); } else into(q, place(), var(h[i])); if (i < n - 1) want(','); } x = end; line_ = x.line; } return;
 		}
 		x = start; line_ = x.line;
 	}
 	{
 		name *nm = x.nm; int simple_ = 0; node *l, *v; if (x.tok == L_NAME) { struct lex k = x; next(); simple_ = x.tok == L_SET; x = k; }
-		if (simple_) { struct var *w; int op; node *a; if (!(w = var_(nm, NULL))) { retry(); die("'@' has no value yet", nm->s_); } next(); op = x.op; next(); a = value(w); if (op == N_ADD && islist(w->t)) { v = expr(); if (!islist(v->t)) die("a list is needed here", NULL); die("use append for lists", NULL); } v = operate(op, a, expr()); if (isint(v->t) && v->t->k != T_BOOL) learn(w->f, &t_int); else learn(w->f, v->t); emit(q, stm(put_in(w, v))); return; }
+		if (simple_) { struct var *w; int op; node *a; if (!(w = var_(nm, NULL))) { retry(); die("'@' has no value yet", nm->s_); } next(); op = x.op; next(); a = value(w); if (op == N_ADD && islist(w->t)) { v = expr(); if (!islist(v->t)) die("a list is needed here", NULL); die("use append for lists", NULL); } v = operate(op, a, expr()); learn(w->f, norm(v->t)); emit(q, stm(put_in(w, v))); return; }
 		l = expr(); if (skip('=')) { if (l->op != N_VAR && l->op != N_DEREF) die("this cannot be given a value", NULL); hint = l->t; v = expr(); hint = NULL; if (islist(l->t)) die("a list inside a list cannot be replaced", NULL); into(q, l, v); if (n_main && isint(l->t) && v->t->k == T_FLOAT) { } return; }
 		if (x.tok == L_SET) { int op = x.op; node *f = NULL, *a; next(); if (l->op != N_VAR && l->op != N_DEREF) die("this cannot be given a value", NULL); a = once(addr_of(l), &f); if (f) emit(q, stm(f)); { type *lt = l->t; l = deref(a); l->t = lt; } into(q, l, operate(op, l, expr())); return; }
 		if (l->op != N_CALL && !(l->op == N_CAST && l->t->k == T_VOID) && l->op != N_NUM && l->op != N_COMMA && l->op != N_CAST) die("this line does nothing", NULL); emit(q, stm(l));
@@ -424,16 +433,16 @@ static void record(void)
 void pico_file(const char *path)
 {
 	u32 n; char *b = whole(path, &n, NULL); int pass; node *first, **q; sym *m; if (!b) { file_ = NULL; die("cannot open @", path); } source = b; source_end = b + n;
-	n_main = scope = intern("main", 4); n_ret = intern("result", 6); { static sym lm[2]; lm[0].off = 8; lhead.m = lm; }
+	facts = NULL; settled = changed = 0; n_main = scope = intern("main", 4); n_ret = intern("result", 6); { static sym lm[2]; lm[0].off = 8; lhead.m = lm; }
 	for (pass = 0; pass < 30; pass++) {
-		on_error = NULL; start_again(); if (__builtin_setjmp(again)) continue; changed = 0; on_error = retry;
+		on_error = NULL; start_again(); if (pass && !changed) settled = 1; if (__builtin_setjmp(again)) continue; changed = unsure = 0; on_error = retry;
 		memset(&x, 0, sizeof x); x.p = source; x.end = source_end; x.line = 1; x.bol = 1; if (n > 2 && b[0] == '#' && b[1] == '!') { } defs = NULL; insts = NULL; recs = NULL; globals = vars = NULL; cur = NULL; scope = n_main; ret = NULL; events = NULL; eq = &events; nwhen = nevent = 0; nuser = 0; depth_ = 0; begin_function(); first = NULL; q = &first;
 		next(); while (x.tok != L_EOF) { if (isword("def")) definition(); else if (isword("record") && follows() != '=') record(); else { struct lex k = x; (void)k; if (x.tok == L_NL) { next(); continue; } while (x.tok != L_NL && x.tok != L_EOF) next(); next(); if (x.tok == L_IN) { int d = 0; do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); } } }
 		memset(&x, 0, sizeof x); x.p = source; x.end = source_end; x.line = 1; x.bol = 1; next();
 		while (x.tok != L_EOF) { if (isword("def") || (isword("record") && follows() != '=')) { while (x.tok != L_NL && x.tok != L_EOF) next(); next(); if (x.tok == L_IN) { int d = 0; do { if (x.tok == L_IN) d++; if (x.tok == L_OUT) d--; if (x.tok == L_EOF) break; next(); } while (d); } } else if (x.tok == L_NL) next(); else line(&q); }
 		if (nevent) { node *l; emit(&eq, stm(lib("pl_rest", &t_void, num1(nwhen), NULL, NULL, NULL))); depth_ = 1; l = mk(S_LOOP, NULL, mk(S_BLOCK, NULL, events, NULL), NULL); emit(&q, l); }
+		if (changed || unsure) continue;
 		{ node *z = mk(S_RET, NULL, num1(0), NULL), *i = NULL, **iq = &i; struct var *v; z->v = 1; emit(&q, z); for (v = vars; v; v = v->next) if (!v->s->glob && !isrec(v->t) && !v->alias) emit(&iq, stm(assign(var(v->s), number(0, v->t)))); *iq = first; if (!i) i = first;
-		  if (changed) continue;
 		  m = declare(n_main, func_of(&t_int), K_FUNC); m->glob = 1; m->def = 0; function(m, NULL, i); }
 		on_error = NULL; { struct def *d; for (d = defs; d; d = d->next) ; } return;
 	}

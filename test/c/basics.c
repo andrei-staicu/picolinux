@@ -57,7 +57,7 @@ int main(int argc, char *argv[])
 	for (i = 0; i < 3; i++) { n = malloc(sizeof *n); n->v = i * i; sprintf(n->name, "n%d", i); n->next = list; list = n; } for (n = list; n; n = n->next) printf("%s:%d ", n->name, n->v); while (list) n = list->next, free(list), list = n; putchar('\n');
 	u.f = 1.0f; printf("%x %d\n", u.i, u.b[3]); f = 10; f /= 4; f += 0.25; printf("%.3f %d %g %g %e\n", f, (int)f, f * 1e10, fs[1], fs[2]); printf("%.4f %.4f %.3f %d\n", sin(1.0), sqrt(2), pow(2, 0.5), f > 2 && f < 3); f++; printf("%f\n", f);
 	printf("%u %d %d %u %u\n", un, un > 5, (int)un < 0, un / 7, un % 7); sh++; sc++; uc++; printf("%d %d %d\n", sh, sc, uc); sc = 200; uc = -1; printf("%d %d %d %d\n", sc, uc, sc >> 1, -7 / 2); printf("%d %u %d\n", -7 % 3, -7u % 3, -16 >> 2);
-	ok = 42; printf("%d %d %d\n", ok, !ok, !!f); i = 5; j = i++ + ++i; printf("%d %d %d\n", i, j, i-- - --i); printf("%d %d %d\n", counter(), counter() * 0 + 1, RED + GREEN + BLUE);
+	ok = 42; printf("%d %d %d\n", ok, !ok, !!f); i = 5; j = i++ + ++i; printf("%d %d\n", i, j); i = counter(); printf("%d %d %d\n", i, counter() * 0 + 1, RED + GREEN + BLUE);
 	for (p = a, i = 0; i < 5; i++) *p++ = i; *--p = 99; printf("%d %d %d\n", a[4], a[3], *a); strcpy(buf, "The "); strcat(buf, msg); printf("%s %d %s %.3s|%-8s|%8s|%05d|%+d|%x|%#o\n", buf, (int)strlen(buf), strchr(buf, 'h'), msg, "ab", "cd", 42, 7, 255, 8);
 	printf("%s %s %s %s\n", kind('e'), kind(' '), kind('7'), kind('z')); printf("%08x\n", crc("123456789")); i = 0; do { if (i == 3) continue; if (i == 6) break; printf("%d", i); } while (++i < 10); putchar('\n');
 	i = 0;

@@ -91,7 +91,7 @@ for a in range(seed, seed + count, B):
             os.remove(exe)
         if outs[0] is None or len(set(outs)) > 1: os.remove(src); continue      # the order of evaluation decides here: no test
         good.append((sd, outs[0].decode()))
-    sh = 'cd /root/fz; ' + ''.join('echo "== %d"; cc %d.c -o p$$ && ./p$$; echo "rc $?"; ' % (sd, sd) for sd, _ in good)
+    sh = 'cd /root/fz; ' + ''.join('echo "== %d"; cc %d.c -o p$$ && timeout 10 ./p$$; echo "rc $?"; ' % (sd, sd) for sd, _ in good)
     got = subprocess.run([run, '-c', sh], capture_output=True, text=True, errors='replace', timeout=400).stdout.split('== ')[1:]
     for (sd, want), g in zip(good, got):
         if g != '%d\n%src 0\n' % (sd, want): bad += 1; print('DIFFERENT', sd, repr(g[:200]), repr(want[:120]))
