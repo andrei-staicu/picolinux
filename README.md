@@ -2,9 +2,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts and history, about 130 of the usual commands with their usual options, `nano`, `vi` and `less`, `/etc` and `/root` that survive a restart, Wi-Fi, an SSH server, `ping`, `wget` and `curl`. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. Of the 420 KB Linux manages, 304 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history and job control, about 140 of the usual commands with their usual options, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, Wi-Fi, an SSH server, `ping`, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [Picoline](docs/LANGUAGE.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. Of the 420 KB Linux manages, 304 KB are free once the shell is up.
 
-> **Status: 1.5, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.6, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -66,10 +66,30 @@ What works as on any Linux:
     ps aux; top; free -h; df -h; dmesg | less; neofetch
     find / -name '*.sh' | xargs grep -n led
     sed -i 's/600/60/' script.sh; sort -t: -k2 -n data | uniq -c | head
-    wget http://example.com/data.csv; curl -d 'temp=21' http://192.168.1.5:8080/
+    wget https://example.com/data.csv; curl -d 'temp=21' http://192.168.1.5:8080/
     while true; do echo "$(date) $(temp)"; sleep 10; done >> log &
 
-What only this board has:
+## Programming on the board
+    cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes
+    cc -r life.c                          # compiles and runs
+    picoline primes.pico                  # our own language, see docs/LANGUAGE.md
+
+    every 500 ms:                         # this is a complete Picoline program
+        led toggle
+    when button:
+        print "pressed at {time("%H:%M:%S")}, {temperature():.1f} C"
+
+`cc` knows C99 with the usual headers and `<pico.h>` for the pins. Left out are 64-bit integers, bit fields and structures as arguments or results; `double` has 32 bits. The random programs of `test/ccfuzz.py` give the same results as with gcc and clang. Its code is simple, not optimized like theirs.
+
+### On your computer, in C, C++ or Rust
+`kit/picobuild` makes programs with the big compilers and sends them over:
+
+    kit/picobuild kit/examples/shapes.cpp --send root@pico.local
+    ssh root@pico.local shapes
+
+It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), and for Rust `rustup target add thumbv8m.main-none-eabi`. In C++ the standard containers work, without exceptions; in Rust `alloc` does, and the module `picolinux` has printing, files and pins. The examples have 3 KB (C), 25 KB (C++) and 38 KB (Rust).
+
+## What only this board has
 
     img /usr/share/moon.pgm blur edges    # filters, drawn in the terminal
     digit photo.pgm                       # reads one handwritten digit
@@ -87,7 +107,7 @@ What only this board has:
 | `/tmp` | in RAM |
 | `/bin`, `/usr/share` | part of the image, read-only |
 
-What is different from a big distribution: everybody is root; there are no packages, no job control (Ctrl-Z, `fg`) and no https; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
+What is different from a big distribution: everybody is root; there are no packages, programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
 
 ## How it fits
 | Where | What |
@@ -95,7 +115,8 @@ What is different from a big distribution: everybody is root; there are no packa
 | flash 0x10000000, 339 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
 | flash 0x1007f000 | device tree |
 | flash 0x10080000, 761 KB | kernel, executed in place |
-| flash 0x10180000, 175 KB | read-only root file system; programs also run straight from flash |
+| flash 0x10160000, 37 KB | C library for programs made on the board or with the kit, one copy for all |
+| flash 0x10180000, 366 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
 | RAM, 472 KB | Linux, on core 0 |
 | RAM, 40 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
@@ -114,8 +135,11 @@ When something breaks:
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
 - `user/`: init, shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, written from scratch without a C library; `digit.c` and the web page
+- `cc/`: the compilers for C and Picoline, one code generator for both, and `awk`
+- `libc/`: the C library in flash and its headers
+- `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 129 small scripts whose output is compared with bash and the GNU tools
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 129 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), TLS servers and forged certificates (`tls_test.py`), `pack.sh`, `awk.sh`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
