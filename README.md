@@ -6,6 +6,10 @@ It behaves like a small distribution: a shell with scripts and history, about 13
 
 > **Status: 1.5, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
+| A session over SSH | nano |
+|---|---|
+| ![session](docs/session.png) | ![nano](docs/nano.png) |
+
 | The oscilloscope in a terminal | The self-test after flashing |
 |---|---|
 | ![scope](docs/scope.png) | ![selftest](docs/selftest.png) |

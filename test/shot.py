@@ -11,9 +11,9 @@ F = [f for f in ('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',)][0]
 S = 15; font = ImageFont.truetype(F, S); w = round(font.getlength('M')); h = 2 * w
 last = max(y for y in range(rows) if any(scr.buffer[y][x].data != ' ' or scr.buffer[y][x].bg != 'default' for x in range(cols))) + 1
 P = 18; im = Image.new('RGB', (cols*w + 2*P, last*h + 2*P), (13, 17, 23)); g = ImageDraw.Draw(im)
-N = {'default': None, 'green': '3fb950'}
+N = {'default': None, 'green': '3fb950', 'blue': '79b8ff', 'cyan': '56d4dd', 'red': 'ff7b72', 'brown': 'd29922', 'yellow': 'd29922', 'magenta': 'bc8cff', 'white': 'c9d1d9', 'black': '484f58'}
 def col(c, d): 
-    c = N.get(c, c); return d if c is None else tuple(int(c[i:i+2], 16) for i in (0, 2, 4))
+    c = N.get(c.replace('bright', ''), c); return d if c is None else tuple(int(c[i:i+2], 16) for i in (0, 2, 4))
 for y in range(last):
     for x in range(cols):
         c = scr.buffer[y][x]; X, Y = P + x*w, P + y*h; fg, bg = col(c.fg, (214, 222, 230)), col(c.bg, (13, 17, 23))
