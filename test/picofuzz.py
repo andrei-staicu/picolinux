@@ -54,7 +54,7 @@ class G:
     def st(s, v, d, t, infn):
         r = s.r.random(); I, T, L, M = (s.of(v, k) for k in 'itlm')
         if r < .16: return t + s.show(v) + '\n'
-        if r < .30 and I: return t + '%s = (%s) %% 99991\n' % (s.pick(I), s.i(v, 3))
+        if r < .30 and I: return t + '%s = (%s) %% 9973\n' % (s.pick(I), s.i(v, 3))
         if r < .38 and T: x = s.pick(T); return t + '%s = %s\n' % (x, '(%s)[:40]' % s.t(v, 3))
         if r < .42 and I: return t + '%s %s= %s\n' % (s.pick(I), s.pick(['+', '-', '^', '|']), '(%s) %% 1000' % s.i(v, 2))
         if r < .46 and T: x = s.pick(T); return t + '%s += %s\n%s%s = %s[-30:]\n' % (x, s.t(v, 2), t, x, x)
@@ -74,7 +74,7 @@ class G:
     def decl(s, t, v, n):
         o = ''
         for _ in range(n):
-            k = s.pick('itlm'); x = s.new(k); o += t + '%s = %s\n' % (x, '(%s)[:40]' % s.t(v, 2) if k == 't' else '[' + ', '.join(s.i(v, 1) for _ in range(s.r.randrange(1, 4))) + ']' if k == 'l' else 'sorted(%s)' % s.m(v, 2) if k == 'm' else '(%s) %% 99991' % s.i(v, 2)); v.append(x)
+            k = s.pick('itlm'); x = s.new(k); o += t + '%s = %s\n' % (x, '(%s)[:40]' % s.t(v, 2) if k == 't' else '[' + ', '.join(s.i(v, 1) for _ in range(s.r.randrange(1, 4))) + ']' if k == 'l' else 'sorted(%s)' % s.m(v, 2) if k == 'm' else '(%s) %% 9973' % s.i(v, 2)); v.append(x)
         return o
 def program(sd):
     g = G(random.Random(sd)); o = ''

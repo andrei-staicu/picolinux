@@ -58,7 +58,7 @@ Texts can contain values: `"x is {x}, half is {x / 2:.2f}"`. After the colon: wi
     def area(w, h=1):
         return w * h
 
-Functions can be used before they are written, call themselves, and have defaults. A name that the main program gives a value is shared: a function that assigns to it changes it, no `global` needed. The names after `for` belong to the function.
+Functions can be used before they are written, call themselves, and have defaults. The first use of a name in a function decides whose it is: `t = 0` makes a variable of its own, `count += 1` works with the one of the main program. `global items` at the beginning says it for names that only get a new value.
 
     record Ball:
         x = 0.0

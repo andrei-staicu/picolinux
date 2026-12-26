@@ -46,7 +46,8 @@ node *number(int v, type *t) { node *n = mk(N_NUM, t, NULL, NULL); n->v = v; ret
 node *real(float f) { union { float f; int i; } u; u.f = f; return number(u.i, &t_float); }
 static float fl(int v) { union { float f; int i; } u; u.i = v; return u.f; }
 static u32 weight(void) { static const u16 w[] = { 1, 8, 64, 512 }; return w[depth_ > 3 ? 3 : depth_]; }
-node *var(sym *s) { node *n = mk(s->kind == K_FUNC ? N_FUNC : N_VAR, s->t, NULL, NULL); n->s = s; s->weight += weight(); return n; }
+static sym *far_;	/* large things in memory that this function uses; busy ones get their address into a register */
+node *var(sym *s) { node *n = mk(s->kind == K_FUNC ? N_FUNC : N_VAR, s->t, NULL, NULL); n->s = s; s->weight += weight(); if (s->glob && s->kind == K_VAR && s->t->size > 64) { if (!s->seen) s->seen = 1, s->next = far_, far_ = s; } return n; }
 node *decay(node *n)
 {
 	if (n->t->k == T_ARRAY) { node *r = addr_of(n); r->t = ptr_to(n->t->of); return r; }
@@ -190,7 +191,7 @@ node *text(const char *s, u32 n)
 	if (i >= S.n) { u32 o = data_room(n + 1, 1); memcpy(D.p + o, s, n); D.p[o + n] = 0; grow(&S, 8); ((u32 *)(S.p + S.n))[0] = o; ((u32 *)(S.p + S.n))[1] = n; S.n += 8; i = S.n - 8; }
 	v = some(sizeof *v); v->t = array_of(&t_char, n + 1); v->kind = K_VAR; v->glob = v->def = 1; v->off = *(u32 *)(S.p + i); r = mk(N_VAR, v->t, NULL, NULL); r->s = v; return r;
 }
-void start_again(void) { T.n = 4; D.n = 4; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = NULL; drop_trees(); }	/* the second look at a program knows its types */
+void start_again(void) { T.n = 4; D.n = 4; F.n = R.n = L.n = S.n = 0; nbss = 640; locals = far_ = NULL; drop_trees(); }	/* the second look at a program knows its types */
 sym *swap_locals(sym *s) { sym *o = locals; locals = s; return o; }
 /* ---- library ---- */
 static char *libnames;
@@ -253,14 +254,14 @@ static int need(node *n)
 	n->need = r + 1; return r;
 }
 static void gen(node *n, int d, int out); static void branch(node *n, int l, int yes, int d);
-static int opnd(node *n, int d) { n = strip(n); if (inreg(n)) return n->s->reg; gen(n, d, d); return d; }
+static int opnd(node *n, int d) { n = strip(n); if (inreg(n)) return n->s->reg; if (n->op == N_ADDR && n->a->op == N_VAR && n->a->s->glob && n->a->s->reg && !n->a->v) return n->a->s->reg; gen(n, d, d); return d; }
 static void lib(const char *s) { int i = libindex(s); if (i < 0) die("the library has no '@'", s); w(0xf8db, 0xc000 | i * 4); h(0x47e0); }	/* ldr r12, [r11, #]; blx r12 */
 static void where(sym *s, int v, int d)	/* the address of a variable */
-{ if (s->glob) { if (s->kind == K_VAR && !s->def && !s->bss) reserve(s, 1); if (s->bss) { fill(2, T.n, s->off + v, NULL); movw(d, 0); movt(d, 0); rrr(8, 0, d, d, 10, 0, 0); } else addi(d, 10, s->off + v); } else addi(d, 7, s->off + v); }
+{ if (s->glob && s->reg) addi(d, s->reg, v); else if (s->glob) { if (s->kind == K_VAR && !s->def && !s->bss) reserve(s, 1); if (s->bss) { fill(2, T.n, s->off + v, NULL); movw(d, 0); movt(d, 0); rrr(8, 0, d, d, 10, 0, 0); } else addi(d, 10, s->off + v); } else addi(d, 7, s->off + v); }
 static void address(node *n, int d, struct ad *a)	/* n is N_VAR or N_DEREF; uses d and maybe d + 1 */
 {
 	a->idx = -1; a->sh = 0;
-	if (n->op == N_VAR) { sym *s = n->s; if (s->glob && !s->def) reserve(s, 1); a->off = s->off + n->v; a->base = s->glob ? 10 : 7; if (s->bss || a->off < 0 || a->off > 4095) { where(s, n->v, d); a->base = d; a->off = 0; } return; }
+	if (n->op == N_VAR) { sym *s = n->s; if (s->glob && !s->def) reserve(s, 1); if (s->glob && s->reg) { a->base = s->reg; a->off = n->v; if (a->off < 0 || a->off > 4095) { addi(d, a->base, a->off); a->base = d; a->off = 0; } return; } a->off = s->off + n->v; a->base = s->glob ? 10 : 7; if (s->bss || a->off < 0 || a->off > 4095) { where(s, n->v, d); a->base = d; a->off = 0; } return; }
 	if (n->a->op == N_ADD && !n->v && n->a->b->op != N_NUM && need(n->a->b) < 4 - d - 0 && need(n->a->a) < 4 && !isfl(n->a->b)) {
 		node *i = n->a->b; if (i->op == N_SHL && i->b->op == N_NUM && i->b->v < 4) a->sh = i->b->v, i = i->a;
 		if (need(i) + 1 <= 4 - d && need(n->a->a) <= 4 - d) { a->base = opnd(n->a->a, d); a->idx = opnd(i, a->base == d ? d + 1 : d); a->off = 0; return; }
@@ -291,7 +292,7 @@ static void fgen(node *n, int s, int d, int out)	/* a fraction into register out
 	fs = s; if (s > 13) die("this calculation is too deep", NULL);
 	switch (n->op) {
 	case N_NUM: { u32 v = n->v, e = v >> 25 & 63; if (!(v & 0x7ffff) && (e == 32 || e == 31)) { v = (v >> 24 & 0x80) | (v >> 19 & 0x7f); w(0xeeb0 | (out & 1) << 6 | v >> 4, (out >> 1) << 12 | 0xa00 | (v & 15)); } else { con(12, v); vin(out, 12); } break; }
-	case N_VAR: if (n->s->freg) { if (n->s->freg != out) vone(0xeeb0, 0x40, out, n->s->freg); break; } if (n->s->reg) { vin(out, n->s->reg); break; } /* fall through */
+	case N_VAR: if (n->s->freg) { if (n->s->freg != out) vone(0xeeb0, 0x40, out, n->s->freg); break; } if (inreg(n)) { vin(out, n->s->reg); break; } /* fall through */
 	case N_DEREF: address(n, d, &a); vmem(1, out, &a, d); break;
 	case N_ADD: case N_SUB: case N_MUL: case N_DIV: fpair(n->a, n->b, s, d, &x, &y); vop(n->op == N_MUL ? 0xee20 : n->op == N_DIV ? 0xee80 : 0xee30, n->op == N_SUB ? 0x40 : 0, out, x, y); break;
 	case N_NEG: x = fopnd(n->a, s, d); vone(n->v == 2 ? 0xeeb0 : 0xeeb1, n->v ? 0xc0 : 0x40, out, x); break;
@@ -347,15 +348,15 @@ static void gen(node *n, int d, int out)	/* the value of n in register out; r0..
 		if (isvf(n->a)) { fgen(n->b, fs, d, n->a->s->freg); if (!idle) vout(out, n->a->s->freg); return; }
 		if (isfl(n) && need(n->b) < 4 && (n->a->op == N_VAR || need(n->a->a) < 4) && !(n->b->op == N_NUM && idle) && !inreg(n->a)) { int k = fs; x = fopnd(n->b, fs, d); if (x == fs) fs++; address(n->a, d, &a); vmem(0, x, &a, d); fs = k; if (!idle) vout(out, x); return; }
 		if (inreg(n->a)) { x = n->a->s->reg; gen(n->b, d, x); if (n->b->t->size > n->t->size) extend(x, x, n->t); mov(out, x); return; }
-		if (n->a->op == N_VAR) { int o = out < 4 ? out : d; gen(n->b, d, o); address(n->a, o == d ? d + 1 : d, &a); access(0, n->t, o, &a); mov(out, o); return; }
-		if (need(n->a->a) > 3 - d) { gen(n->a->a, 0, 0); if (n->b->op == N_NUM) { con(1, n->b->v); mov(12, 0); } else { push(0); gen(n->b, 0, 1); pop(12); } if (n->a->v < -255 || n->a->v > 4095) addi(12, 12, n->a->v), a.off = 0; else a.off = n->a->v; a.base = 12; a.idx = -1; access(0, n->t, 1, &a); mov(out, 1); return; }
-		x = opnd(n->b, d); address(n->a, x == d ? d + 1 : d, &a); access(0, n->t, x, &a); mov(out, x); return;
+		if (n->a->op == N_VAR) { int o = out < 4 ? out : d; gen(n->b, d, o); address(n->a, o == d ? d + 1 : d, &a); access(0, n->t, o, &a); if (!idle) mov(out, o); return; }
+		if (need(n->a->a) > 3 - d) { gen(n->a->a, 0, 0); if (n->b->op == N_NUM) { con(1, n->b->v); mov(12, 0); } else { push(0); gen(n->b, 0, 1); pop(12); } if (n->a->v < -255 || n->a->v > 4095) addi(12, 12, n->a->v), a.off = 0; else a.off = n->a->v; a.base = 12; a.idx = -1; access(0, n->t, 1, &a); if (!idle) mov(out, 1); return; }
+		x = opnd(n->b, d); address(n->a, x == d ? d + 1 : d, &a); access(0, n->t, x, &a); if (!idle) mov(out, x); return;
 	case N_CAST:
 		if (n->t->k == T_VOID) { gen(n->a, d, d); return; } if (n->v) { gen(n->a, d, out); return; }	/* v: the bits as they are */
 				if (n->t->k != T_FLOAT && isfl(n->a)) { x = fopnd(n->a, fs, d); vone(n->t->uns && n->t->size == 4 ? 0xeebc : 0xeebd, 0xc0, fs, x); vout(out, fs); extend(out, out, n->t); return; }
 		if (wider(n)) { gen(n->a, d, out); return; }
 		x = opnd(n->a, d); extend(out, x, n->t); return;
-	case N_COMMA: gen(n->a, d, d); gen(n->b, d, out); return;
+	case N_COMMA: idle_ = 1; gen(n->a, d, d); idle_ = idle; gen(n->b, d, out); idle_ = 0; return;
 	case N_NEG: x = opnd(n->a, d); imm(14, 0, x, out, 0); return;
 	case N_CHECK:	/* a, which has to be below b; the helper keeps all registers, so this is no call for the others */
 		if (need(n->b) > 3 - d) { y = opnd(n->b, d); x = opnd(n->a, y == d ? d + 1 : d); } else { x = opnd(n->a, d); y = opnd(n->b, x == d ? d + 1 : d); }
@@ -429,11 +430,17 @@ static void statement(node *n)
 void function(sym *f, sym *params, node *body)
 {
 	static const u8 regs[] = { 4, 5, 6, 8 }; sym *s; u32 save = 1 << 7, frame = 0, i, nsave; int line = line_, va = f->t->vararg;
-	u32 f0 = F.n; int big, nf = 0; fs = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1;
-	for (i = 0; i < 4; i++) { sym *best = NULL; for (s = locals; s; s = s->next) if (!s->reg && !s->taken && !s->glob && scalar(s->t) && s->t->k != T_FLOAT && !(va && s->par) && s->weight > (best ? best->weight : 1)) best = s; if (!best) break; best->reg = regs[i]; save |= 1 << regs[i]; }
+	u32 f0 = F.n; int big, nf = 0, noframe = 0; fs = 0; f->def = 1; f->off = T.n; L.n = 0; nlabel = 0; brk_ = cont_ = -1;
+	for (i = 0; i < 4; i++) { sym *best = NULL; for (s = far_; s; s = s->next) if (!s->reg && (s->bss || !s->def || s->off > 4000) && s->weight > 7 && s->weight > (best ? best->weight : 1)) best = s; for (s = locals; s; s = s->next) if (!s->reg && !s->taken && !s->glob && scalar(s->t) && s->t->k != T_FLOAT && !(va && s->par) && s->weight > (best ? best->weight : 1)) best = s; if (!best) break; best->reg = regs[i]; save |= 1 << regs[i]; }
 		for (i = 0; i < 16; i++) { sym *best = NULL; for (s = locals; s; s = s->next) if (!s->freg && !s->taken && !s->glob && s->t->k == T_FLOAT && !(va && s->par) && s->weight > (best ? best->weight : 2)) best = s; if (!best) break; best->freg = 16 + nf++; }
+	for (i = 0, s = params; s; s = s->par_next) i++;
+	if (!va && i <= 4) {	/* one variable left over and nothing in memory: r7 is free for it */
+		sym *last = NULL; int left = 0; for (s = locals; s; s = s->next) if (!s->reg && !s->freg && !s->glob && (s->weight || s->par || s->taken)) left += s->taken || !scalar(s->t) || s->t->k == T_FLOAT ? 9 : 1, last = s;
+		if (left == 1 && last->weight > 1) last->reg = 7, left = 0;
+		noframe = !left;
+	}
 	if (!va) for (i = 0, s = params; s; s = s->par_next, i++) if (!s->reg && !s->freg && i < 4) s->off = frame, frame += 4;
-	for (big = 0; big < 2; big++) for (s = locals; s; s = s->next) if (!s->reg && !s->freg && !s->glob && !s->par && (s->t->size > 16) == big) { u32 a = s->t->align < 4 && s->t->size >= 4 ? 4 : s->t->align; frame = (frame + a - 1) & ~(a - 1); s->off = frame; frame += s->t->size; }
+	for (big = 0; big < 2; big++) for (s = locals; s; s = s->next) if (!s->reg && !s->freg && !s->glob && !s->par && (s->weight || s->taken) && (s->t->size > 16) == big) { u32 a = s->t->align < 4 && s->t->size >= 4 ? 4 : s->t->align; frame = (frame + a - 1) & ~(a - 1); s->off = frame; frame += s->t->size; }
 	frame = (frame + 3) & ~3u;
 	for (nsave = 1, i = 0; i < 16; i++) nsave += save >> i & 1;
 	nsave += nf; if ((frame / 4 + nsave + (va ? 4 : 0)) & 1) frame += 4;
@@ -444,7 +451,8 @@ void function(sym *f, sym *params, node *body)
 	if (save & 0x100) w(0xe92d, save | 0x4000); else h(0xb500 | save);
 	if (nf) w(0xed2d, 0x8a00 | nf);
 	if (frame) { if (frame < 512) h(0xb080 | frame / 4); else addi(13, 13, -(int)frame); }
-	h(0x466f);
+	if (!noframe) h(0x466f);
+	for (s = far_; s; s = s->next) if (s->reg) { int k = s->reg; s->reg = 0; where(s, 0, k == 8 ? 8 : k); s->reg = k; }
 	for (i = 0, s = params; s; s = s->par_next, i++) {
 		struct ad a = { 7, -1, 0, 0 }; int above = frame + 4 * nsave;
 		if (va) s->off = above + 4 * i;
@@ -480,6 +488,7 @@ void function(sym *f, sym *params, node *body)
 		q[0] = a; q[1] = a >> 8; q[2] = b; q[3] = b >> 8;
 	}
 	{ u32 j; for (i = j = f0; i < F.n; i += 16) if (*(u32 *)(F.p + i)) { memmove(F.p + j, F.p + i, 16); j += 16; } F.n = j; }
+	while (far_) { s = far_; far_ = s->next; s->next = NULL; s->seen = 0; s->weight = 0; s->reg = 0; }
 	line_ = line; nuser = 0;
 }
 void data_ref(u32 at, node *n)	/* a pointer in the data: the address of n */

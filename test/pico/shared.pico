@@ -16,6 +16,7 @@ for i in range(3):
     f()
 print x, log, items
 def reset():
+    global items, log
     items = [0]
     log = "new"
 reset()
@@ -32,6 +33,11 @@ for i in range(20000):
     w = t.split(" ")
     n += len(w[1])
 print n, t
+u = 5
+def own():
+    u = 100
+    return u
+print own(), u
 def count(n):
     for i in range(n):
         pass

@@ -21,13 +21,13 @@ class G:
         if r < .74: return '(%s %s)' % (s.pick(['-', '~', '!']), s.e(v, d - 1))
         if r < .80: return '(%s ? %s : %s)' % (s.e(v, d - 1), s.e(v, d - 1), s.e(v, d - 1))
         if r < .86: return '((%s)%s)' % (s.pick([t for t in T if t != 'float']), s.e(v, d - 1))
-        if r < .94: return s.pick(['ga', 'gu', 'gs', 'gb'])[:2] + '[%s & 7]' % s.e(v, d - 1)
+        if r < .94: return s.pick(['ga', 'gu', 'gs', 'gb'])[:2] + ('[%s & 7]' % s.e(v, d - 1) if s.r.random() < .8 else '[%d]' % s.r.randrange(8))
         if r < .97: return '(%s, %s)' % (s.assign(v, d - 1), s.e(v, d - 1)) if 0 else s.pick(['pt.x', 'pt.c', 'pt.s', 'pp->x', 'pp->u', 'ps[%s & 3].x' % s.e(v, d - 1), 'ps[%s & 3].s' % s.e(v, d - 1), '*(gp + (%s & 3))' % s.e(v, d - 1)])
         if r < .985: return '(%s %s %s)' % (s.fl(v, 2), s.pick(['<', '<=', '>', '>=', '==', '!=', '&&', '||']), s.fl(v, 2))
         return '(toi(%s) %s %s)' % (s.fl(v, 3), s.pick(['+', '^']), s.e(v, d - 1))
     def fl(s, v, d):
         f = [n for n, t in v if t == 'float']; r = s.r.random()
-        if d <= 0 or r < .1: return s.pick(f * 2 + ['1.5f', '0.25f', '3.0f', '-2.0f', '0.1f', '1e-3f', '12345.678f', 'gf[%s & 7]' % s.e(v, 1), 'ps[%s & 3].f' % s.e(v, 1), 'pt.f', 'pp->f'])
+        if d <= 0 or r < .1: return s.pick(f * 2 + ['1.5f', '0.25f', '3.0f', '-2.0f', '0.1f', '1e-3f', '12345.678f', 'gf[%s & 7]' % s.e(v, 1), 'gf[%d]' % s.r.randrange(8), 'ps[%s & 3].f' % s.e(v, 1), 'pt.f', 'pp->f'])
         if r < .72: return '(%s %s %s)' % (s.fl(v, d - 1), s.pick(['+', '-', '*', '/', '+', '*']), s.fl(v, d - 1))
         if r < .78: return '(float)(%s)' % s.e(v, 1)
         if r < .84: return '(- %s)' % s.fl(v, d - 1)
@@ -78,7 +78,7 @@ class G:
         o += s.body(v, 3, 1) + s.body(v, 3, 1) + '\treturn %s;\n}\n' % (s.fl(v, 3) if rt == 'float' else s.e(v, 3)); s.funcs.append(('f%d' % i, n, y, rt)); return o
 def program(sd):
     r = random.Random(sd); g = G(r); g.e0 = g.e
-    o = '#include <stdio.h>\n#include <math.h>\nstruct s { int x; unsigned u; short s; signed char c; float f; } pt, ps[4], *pp = &pt;\nint ga[8] = { 1, -2, 3 }, *gp = ga, calls; unsigned gu[8] = { 5, 0xffffffff }; short gs[8] = { -7, 9 }; unsigned char gb[8] = { 200, 3 }; float gf[8] = { 1.25f, -3, 1e3f };\nstatic int toi(float x) { return x > -1e6f && x < 1e6f ? (int)x : 7; }\nstatic int bits(float x) { union { float f; int i; } u; u.f = x; return x != x ? 99 : u.i; }\n'
+    o = '#include <stdio.h>\n#include <math.h>\nstruct s { int x; unsigned u; short s; signed char c; float f; } pt, ps[4], *pp = &pt;\nint ga[40] = { 1, -2, 3 }, *gp = ga, calls; unsigned gu[8] = { 5, 0xffffffff }; short gs[60] = { -7, 9 }; unsigned char gb[8] = { 200, 3 }; float gf[40] = { 1.25f, -3, 1e3f };\nstatic int toi(float x) { return x > -1e6f && x < 1e6f ? (int)x : 7; }\nstatic int bits(float x) { union { float f; int i; } u; u.f = x; return x != x ? 99 : u.i; }\n'
     for i in range(r.randrange(2, 6)): o += g.func(i)
     o += 'int main(void)\n{\n\tint i; unsigned h = 0;\n'
     for f, n, y, rt in g.funcs:
