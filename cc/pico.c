@@ -448,7 +448,7 @@ void pico_file(const char *path)
 		if (nevent) { node *l; emit(&eq, stm(lib("pl_rest", &t_void, num1(nwhen), NULL, NULL, NULL))); depth_ = 1; l = mk(S_LOOP, NULL, mk(S_BLOCK, NULL, events, NULL), NULL); emit(&q, l); }
 		if (changed || unsure) continue;
 		{ node *z = mk(S_RET, NULL, num1(0), NULL), *i = NULL, **iq = &i; struct var *v; z->v = 1; emit(&q, z); for (v = vars; v; v = v->next) if (!v->s->glob && !isrec(v->t) && !v->alias) emit(&iq, stm(assign(var(v->s), number(0, v->t)))); *iq = first; if (!i) i = first;
-		  m = declare(n_main, func_of(&t_int), K_FUNC); m->glob = 1; m->def = 0; function(m, NULL, i); }
+		  brief_ = 0; m = declare(n_main, func_of(&t_int), K_FUNC); m->glob = 1; m->def = 0; function(m, NULL, i); }
 		on_error = NULL; return;
 	}
 	on_error = NULL; die("the types of this program cannot be found out", NULL);

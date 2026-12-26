@@ -454,6 +454,7 @@ static u32 start(sym *m)
 static int write_all(int fd, const void *b, u32 n) { const char *p = b; while (n) { long r = sys(NR_write, fd, p, n); if (r <= 0) return -1; p += r; n -= r; } return 0; }
 static void output(const char *path, u32 stack)
 {
+	drop_trees(); while (full) { struct pool *q = full; full = q->next; sys(NR_munmap, q, 4096); }	/* room for the file, which may be in memory too */
 	sym *m = intern("main", 4)->s; u32 s, i, nt, nd; u8 hd[64] = "bFLT"; int fd; file_ = NULL;
 	if (!m || m->kind != K_FUNC || !m->def) die("there is no main", NULL);
 	if (T.n & 2) h(0xbf00);
