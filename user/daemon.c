@@ -22,7 +22,7 @@ int service_main(int c, char **v)	/* service NAME VERB, or systemctl VERB NAME *
 	if (me[0] == 's' && me[1] == 'y') { const char *t = n; n = k; k = t; }
 	if (!n || (me[1] == 'e' && v[1][0] == '-')) { i = 0; while (nextname("/etc/init.d", NULL, name, name) > 0) if (strlen(name) < sizeof s->name) state(name), i++; if (!i) ps("no services: a script in /etc/init.d is one, see man service\n"); return 0; }
 	if (!k) return c == 2 && me[1] == 'e' ? state(n) : usage();
-	if (strlen(n) > sizeof s->name - 1 || strchr(n, '/') || (r = sys(NR_stat64, script(p, n), &st)) < 0) return fail(n, 2);
+	if (strlen(n) > sizeof s->name - 1 || strchr(n, '/') || (sys(NR_stat64, script(p, n), &st) < 0 && !(slot(n) && !strcmp(k, "stop")))) return fail(n, 2);
 	if (!strcmp(k, "status")) return state(n) ? 3 : 0;
 	if (!strcmp(k, "enable") || !strcmp(k, "disable")) { r = sys(NR_chmod, p, k[0] == 'e' ? 0755 : 0644); return r < 0 ? fail(p, r) : 0; }
 	s = slot(n);
@@ -58,6 +58,6 @@ int logger_main(int c, char **v)	/* a line for dmesg, or one for each line of th
 	const char *a[2] = { "root", NULL }; u32 n = 0, k, i, l; long r; int fd; opts(&c, &v, "t:p:s", a);
 	if ((fd = sys(NR_open, "/dev/kmsg", 1, 0)) < 0) return fail("/dev/kmsg", fd);
 	k = strlen(a[0]); if (k > 40) k = 40; memcpy(scratch, a[0], k); scratch[k++] = ':'; scratch[k++] = ' ';
-	if (c) { for (n = k, i = 0; i < (u32)c && n + (l = strlen(v[i])) < 900; i++) memcpy(scratch + n, v[i], l), n += l, scratch[n++] = ' '; if (n > k) n--; r = sys(NR_write, fd, scratch, n); return r < 0 ? fail("logger", r) : 0; }
-	for (n = k; ; ) { r = sys(NR_read, 0, scratch + n, 1); if (r == 1 && scratch[n] != '\n' && n < 900) { n++; continue; } if (n > k) sys(NR_write, fd, scratch, n); n = k; if (r != 1) return 0; }
+	if (c) { for (n = k, i = 0; i < (u32)c && n + (l = strlen(v[i])) < 900; i++) memcpy(scratch + n, v[i], l), n += l, scratch[n++] = ' '; if (n > k) n--; scratch[n++] = '\n'; r = sys(NR_write, fd, scratch, n);	/* the new line ends the record */ return r < 0 ? fail("logger", r) : 0; }
+	for (n = k; ; ) { r = sys(NR_read, 0, scratch + n, 1); if (r == 1 && scratch[n] != '\n' && n < 900) { n++; continue; } if (n > k) scratch[n] = '\n', sys(NR_write, fd, scratch, n + 1); n = k; if (r != 1) return 0; }
 }

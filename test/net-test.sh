@@ -25,7 +25,7 @@ echo 'echo a script' | $S sh > $W/script; ok "script on standard input" "$(cat $
 SCP="sshpass -p moonlight scp -O $O"; $SCP $W/bin root@$IP: && $SCP root@$IP:bin $W/back; cmp $W/back $W/bin; ok "scp -O there and back" $? 0
 SCP="sshpass -p moonlight scp -q $O"; $SCP $W/bin root@$IP:bin2 && $SCP root@$IP:bin2 $W/back2; cmp $W/back2 $W/bin; ok "scp there and back" $? 0
 mkdir -p $W/tree/a/b; echo 1 > $W/tree/one; head -c 9000 $W/bin > $W/tree/a/two; echo 3 > $W/tree/a/b/three; chmod 755 $W/tree/one; $SCP -rp $W/tree root@$IP:/tmp && $SCP -rp root@$IP:/tmp/tree $W/tree2; diff -r $W/tree $W/tree2 && [ "$(stat -c %a%Y $W/tree/one)" = "$(stat -c %a%Y $W/tree2/one)" ]; ok "a tree with scp -rp, modes and times" $? 0
-printf 'cd /tmp\nput %s x\nrename x y\nls -l y\nchmod 600 y\nmkdir sf\nrename y sf/y\nget sf/y %s\nrm sf/y\nrmdir sf\n-get nothing\nls\n' $W/bin $W/back3 | sshpass -p moonlight sftp $O -oBatchMode=no -b - root@$IP > $W/sftp 2>&1; ok "sftp" "$? $(cmp $W/back3 $W/bin && grep -c ' 3000 .* y$' $W/sftp) $($S 'test -e /tmp/sf || test -e /tmp/y || echo gone')" "0 1 gone"
+printf 'cd /tmp\nput %s x\nrename x y\nls -l y\nchmod 600 y\nmkdir sf\nrename y sf/y\nget sf/y %s\nrm sf/y\nrmdir sf\n-get nothing\nls\n' $W/bin $W/back3 | sshpass -p moonlight sftp $O -oBatchMode=no -b - root@$IP > $W/sftp 2>&1; ok "sftp" "$? $(cmp $W/back3 $W/bin && grep -c ' 3000 .* y$' $W/sftp) $($S 'test -e /tmp/sf || test -e /tmp/y || echo gone; rm -r /tmp/tree')" "0 1 gone"
 $S 'sh -c "exit 7"'; ok "exit code" $? 7
 $S 'cat /nothing' 2>/dev/null; ok "exit code of a failing command" $? 1
 ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompts=1 root@$IP true 2>&1 | grep -c 'Permission denied')" 1
@@ -65,7 +65,7 @@ $S 'wifi; date; free; ps'
 ok "ping" "$($S "ping -c 2 $GW" | grep -c 'time=')" 2; ok "names" "$($S 'nslookup pool.ntp.org' | grep -c "Address: $GW")" 1
 (cd $W && exec python3 -m http.server 8123 --bind $GW > /dev/null 2>&1) & H=$!; sleep 1
 $S "cd /tmp; wget -q http://$GW:8123/bin; cat bin; rm bin" | cmp - $W/bin; ok "wget" $? 0; $S "curl -s http://$GW:8123/bin" | cmp - $W/bin; ok "curl" $? 0; kill $H; pkill -f 'http.server 8123'
-ok "the shell and the text tools" "$(python3 "$D/cases.py" script | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null' | diff - "$D/cases.out" | wc -l)" 0
+ok "the shell and the text tools" "$(python3 "$D/cases.py" script | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null; rm cases' | diff - "$D/cases.out" | wc -l)" 0
 python3 - $W $GW <<'P'	# from yesterday on: the simulated board's clock falls behind
 import datetime as d, ipaddress, sys
 from cryptography import x509; from cryptography.hazmat.primitives import hashes, serialization as z; from cryptography.hazmat.primitives.asymmetric import ec
@@ -89,13 +89,14 @@ if [ -x /usr/sbin/sshd ]; then
 	mkdir -p /run/sshd; ssh-keygen -q -t ed25519 -N '' -f $W/host; $S 'ssh-keygen > /dev/null; ssh-keygen -y' > $W/auth; $S 'cat .ssh/id_ed25519' > $W/idb; chmod 600 $W/idb; ok "ssh-keygen as OpenSSH reads it" "$(ssh-keygen -y -f $W/idb | cut -d' ' -f1,2)" "$(cut -d' ' -f1,2 $W/auth)"
 	printf "Port 2222\nListenAddress $GW\nHostKey $W/host\nAuthorizedKeysFile $W/auth\nStrictModes no\nPidFile $W/sshd.pid\nUsePAM no\n" > $W/sshd.conf; /usr/sbin/sshd -f $W/sshd.conf -E $W/sshd.log
 	ok "ssh from the board" "$($S "ssh -y -p 2222 $GW 'echo there; exit 7'; echo \$?" 2>/dev/null | tr '\n' ' ')" "there 7 "; ok "ssh: 60 KB through it" "$($S "head -c 60000 /dev/urandom > /tmp/r; md5sum < /tmp/r; ssh -p 2222 $GW cat < /tmp/r | md5sum; rm /tmp/r" | uniq | wc -l)" 1
-	$S "scp -P 2222 bin $GW:$W/sb && scp -P 2222 $GW:$W/sb /tmp/sb && cmp bin /tmp/sb"; ok "scp from the board" "$? $(cmp $W/bin $W/sb)" "0 "; kill $(cat $W/sshd.pid); sleep 1; ssh-keygen -q -t ed25519 -N '' -f $W/host3; sed -i 's/host$/host3/' $W/sshd.conf; /usr/sbin/sshd -f $W/sshd.conf -E $W/sshd.log
+	$S "scp -P 2222 bin $GW:$W/sb && scp -P 2222 $GW:$W/sb /tmp/sb && cmp bin /tmp/sb && rm /tmp/sb"; ok "scp from the board" "$? $(cmp $W/bin $W/sb)" "0 "; kill $(cat $W/sshd.pid); sleep 1; ssh-keygen -q -t ed25519 -N '' -f $W/host3; sed -i 's/host$/host3/' $W/sshd.conf; /usr/sbin/sshd -f $W/sshd.conf -E $W/sshd.log
 	ok "ssh: a changed host key refused" "$($S "ssh -p 2222 $GW echo in" 2>&1 | grep -c 'HAS CHANGED')" 1; kill $(cat $W/sshd.pid)
 fi
 if which mosquitto > /dev/null; then
 	printf "listener 1883 $GW\nallow_anonymous true\n" > $W/mq.conf; mosquitto -c $W/mq.conf > $W/mq.log 2>&1 & M=$!; sleep 1
 	ok "mqtt" "$($S "(sleep 3; mqtt pub -h $GW -t a/b -m 'hello there'; seq 2 | mosquitto_pub -h $GW -t a/n -l; mqtt pub -h $GW -t keep -m 21.5 -r)& mqtt sub -h $GW -t 'a/#' -v -C 3; wait; mqtt sub -h $GW -t keep -C 1" | tr '\n' '|')" "a/b hello there|a/n 1|a/n 2|21.5|"; kill $M
 fi
+$S 'ls -l /tmp; free | grep Mem; cat /proc/buddyinfo'
 for f in hello basics tricky; do ok "cc: $f.c" "$($S "cat > /tmp/t.c; cd /tmp; cc t.c -o t && ./t" < "$D/c/$f.c" 2>&1 | diff - "$D/c/$f.out" | wc -l)" 0; done
 for f in first funcs more shared events; do ok "our language: $f" "$($S "cat > /tmp/t.lyne; cd /tmp; picolyne t.lyne; rm -f t t.c" < "$D/../picolyne/test/$f.lyne" 2>&1 | diff - "$D/../picolyne/test/$f.out" | wc -l)" 0; done
 ok "tar, gzip, diff" "$($S 'cd /tmp; mkdir ta tb; cp /etc/profile /usr/share/moon.pgm ta; tar czf t.tgz ta; tar xzf t.tgz -C tb; diff tb/ta/profile ta/profile && cmp tb/ta/moon.pgm ta/moon.pgm && tar tzf t.tgz | wc -l; rm -r ta tb t.tgz')" 3
