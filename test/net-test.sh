@@ -12,9 +12,6 @@ for i in $(seq 240); do sleep 1; [ "$(tr -d '\r' < $W/console | grep -ac 'TIME C
 IP=$(tr -d '\r' < $W/console | sed -n 's/^address: //p' | tail -1); echo "board at ${IP:?no address, see $W/console}"; GW=${IP%.*}.1
 O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=$W/known -o LogLevel=ERROR -o ConnectTimeout=60"
 S="sshpass -p moonlight ssh $O root@$IP"
-# made early: the board's clock may be a second behind
-(cd $W && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -subj /CN=Test -days 30 -addext basicConstraints=critical,CA:TRUE &&
-	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout key.pem -out r.pem -subj /CN=x && echo "subjectAltName=IP:$GW" > ext && openssl x509 -req -in r.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 20 -extfile ext -out cert.pem) > /dev/null 2>&1
 ok() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', expected '$3'"; bad=1; fi; }
 clean() { tr -d '\r' < $1 | sed 's/\x1b\[[0-9;]*[mK]//g'; }
 
@@ -58,6 +55,15 @@ ok "ping" "$($S "ping -c 2 $GW" | grep -c 'time=')" 2; ok "names" "$($S 'nslooku
 (cd $W && exec python3 -m http.server 8123 --bind $GW > /dev/null 2>&1) & H=$!; sleep 1
 $S "cd /tmp; wget -q http://$GW:8123/bin; cat bin; rm bin" | cmp - $W/bin; ok "wget" $? 0; $S "curl -s http://$GW:8123/bin" | cmp - $W/bin; ok "curl" $? 0; kill $H; pkill -f 'http.server 8123'
 ok "the shell and the text tools" "$(python3 "$D/cases.py" script | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null' | diff - "$D/cases.out" | wc -l)" 0
+python3 - $W $GW <<'P'	# from yesterday on: the simulated board's clock falls behind
+import datetime as d, ipaddress, sys
+from cryptography import x509; from cryptography.hazmat.primitives import hashes, serialization as z; from cryptography.hazmat.primitives.asymmetric import ec
+w, now = sys.argv[1], d.datetime.now(d.timezone.utc); N = lambda n: x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, n)])
+def cert(name, key, issuer, ikey, ext): return x509.CertificateBuilder().subject_name(N(name)).issuer_name(N(issuer)).public_key(key.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now - d.timedelta(1)).not_valid_after(now + d.timedelta(9)).add_extension(*ext).sign(ikey, hashes.SHA256())
+a, k = (ec.generate_private_key(ec.SECP256R1()) for _ in 'ak'); pem = z.Encoding.PEM
+open(w + '/ca.pem', 'wb').write(cert('Test', a, 'Test', a, (x509.BasicConstraints(True, None), True)).public_bytes(pem)); open(w + '/cert.pem', 'wb').write(cert('x', k, 'Test', a, (x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(sys.argv[2]))]), False)).public_bytes(pem))
+open(w + '/key.pem', 'wb').write(k.private_bytes(pem, z.PrivateFormat.PKCS8, z.NoEncryption()))
+P
 python3 "$D/../tools/mkroots.py" $W/roots $W/ca.pem > /dev/null; $S 'cat > /tmp/roots' < $W/roots
 (cd $W && exec python3 -c "import http.server, ssl; s = http.server.ThreadingHTTPServer(('$GW', 8443), http.server.SimpleHTTPRequestHandler); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain('cert.pem', 'key.pem'); s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()" > /dev/null 2>&1) & H=$!; sleep 4
 $S "SSL_CERT_FILE=/tmp/roots curl -s https://$GW:8443/bin" | cmp - $W/bin; ok "https with a known authority" $? 0; $S "curl -s https://$GW:8443/bin" > /dev/null 2>&1; ok "https with an unknown one refused" $? 60; kill $H; pkill -f 'GW.*8443'; pkill -f "'$GW', 8443"
