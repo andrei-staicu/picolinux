@@ -39,6 +39,11 @@ static uint8_t failures;		/* since the last connection */
 static uint32_t next_try;		/* when to join again unless the link is up by then */
 static struct netif *nif;
 
+/* What a connection needs only while it lasts lies in a page that Linux lends (shm.h): keys, packets, rings. */
+struct room { struct ssh s; uint8_t in[512], out[1024]; };
+#define CMDLEN 608			/* the command lies at the end of the packet buffer: Linux copies it before the next large packet */
+_Static_assert(sizeof(struct room) <= 4096, "one page");
+#define LEAN offsetof(struct ssh, key_in)	/* the fields that web requests and calls use, too */
 struct conn {
 	struct tcp_pcb *pcb;
 	struct pbuf *q;			/* received, not yet consumed */
@@ -46,42 +51,61 @@ struct conn {
 	uint8_t kind;			/* what the slot serves */
 	uint32_t left;			/* WEB: body bytes still to come; OUT: when it began; SSH: when it last sent */
 	uint32_t held;			/* input written to the ring but not shown to Linux yet */
-	struct ssh s;
+	struct ssh *s;			/* in the page; NULL without one */
 };
 enum { SSH, WEB, OUT };			/* OUT: a program here has called somebody */
-/* Web requests and calls need only the first fields of struct ssh. They have slots of their own without the
- * rest, and take one of the big ones when those are in use. */
-#define LEAN offsetof(struct ssh, key_in)
-static struct { struct conn c; uint8_t out[1024], in[512]; } big[NSSH];
-static struct { uint32_t c[(offsetof(struct conn, s) + LEAN + 3) / 4]; uint8_t out[1024], in[512]; char cmd[320]; } lean[NCALL];
-static struct conn *slot(int i) { return i < NSSH ? &big[i].c : (struct conn *)lean[i - NSSH].c; }
-static bool idle(int i) { struct conn *c = slot(i); return !c->pcb && !c->q && c->kind != OUT && !mbx->sess[i].st; }
-static int vacant(void) { for (int i = 0; i < NSLOT; i++) if (idle((i + NSSH) % NSLOT)) return (i + NSSH) % NSLOT; return -1; }
+static struct conn conn[NSLOT];
+static bool idle(int i) { struct conn *c = &conn[i]; return !c->s && !c->pcb && !c->q && !mbx->sess[i].st && mbx->sess[i].lend == LEND_NONE; }
+static uint32_t poor;			/* when Linux last had no memory to lend */
+/* A free slot with its page, or NULL. The driver answers in microseconds, whatever the programs do. */
+static struct conn *take(uint8_t kind)
+{
+	int i; uint32_t t0 = time_us_32(); struct sess *e; struct port *p; struct room *m; struct conn *c;
+	for (i = 0; i < NSLOT && !idle(i); i++) ;
+	if (i == NSLOT) return NULL;
+	c = &conn[i]; e = &mbx->sess[i]; p = &mbx->port[1 + i];
+	e->lend = LEND_WANT; __dmb(); net_bell();
+	while (e->lend == LEND_WANT && time_us_32() - t0 < 20000) tight_loop_contents();
+	__dmb(); if (e->lend != LEND_LENT) { if (e->lend == LEND_REFUSED) e->lend = LEND_NONE; poor = ssh_ms() | 1; return NULL; }
+	m = e->mem; memset(c, 0, sizeof *c); memset(&m->s, 0, LEAN); c->s = &m->s; c->s->slot = i; c->kind = kind;
+	p->osz = sizeof m->out; p->isz = sizeof m->in; p->out = m->out; p->in = m->in; p->eof = 0; p->size = 0; e->cmd = (char *)m->s.rx + SSH_RX - CMDLEN;
+	return c;
+}
+static void give(int i)
+{
+	struct sess *e = &mbx->sess[i];
+	mbx->port[1 + i].open = 0; __dmb(); crypto_wipe(conn[i].s, sizeof(struct room)); conn[i].s = NULL; __dmb(); e->lend = LEND_BACK; __dmb(); net_bell();
+}
 
 /* ---- environment for ssh.c ---- */
-/* How much can be sent for sure: a packet that is encrypted has to go out, so the memory for it is checked first. */
+/* How much can be sent for sure: a packet that is encrypted has to go out, so the memory for it is checked first.
+ * What a connection may have under way is its share of that memory: one that does not listen cannot stop the others. */
 size_t ssh_room(struct ssh *s)
 {
-	struct conn *c = slot(s->slot); void *t;
-	if (!c->pcb || tcp_sndqueuelen(c->pcb) >= TCP_SND_QUEUELEN - 4 || !(t = mem_malloc(SSH_TX + TCP_MSS + 400))) return 0;
-	mem_free(t); return tcp_sndbuf(c->pcb);
+	struct conn *c = &conn[s->slot]; void *t; uint32_t users = 0, share, segs, sent;
+	if (!c->pcb || mbx->sess[s->slot].st == 1) return 0;	/* 1: init still has to read the command */
+	for (int i = 0; i < NSLOT; i++) users += conn[i].pcb != NULL;
+	share = MIN((MEM_SIZE - 1300) / users, TCP_SND_BUF); segs = MIN(MEMP_NUM_TCP_SEG / users, TCP_SND_QUEUELEN); sent = TCP_SND_BUF - tcp_sndbuf(c->pcb);
+	if (sent >= share || tcp_sndqueuelen(c->pcb) + 3u > segs) return 0;
+	share = MIN(share - sent, SSH_TX); if (!(t = mem_malloc(share + 240))) return 0;
+	mem_free(t); return share;
 }
 void ssh_out(struct ssh *s, const void *d, size_t n)
 {
-	struct conn *c = slot(s->slot);
+	struct conn *c = &conn[s->slot];
 	if (c->pcb && tcp_write(c->pcb, d, n, TCP_WRITE_FLAG_COPY) != ERR_OK) s->dead = true;
 }
 static struct port *port_of(struct ssh *s) { return &mbx->port[1 + s->slot]; }
-size_t ch_room(struct ssh *s) { struct port *p = port_of(s); struct conn *c = slot(s->slot); return p->isz - (p->in_w + c->held - p->in_r); }
+size_t ch_room(struct ssh *s) { struct port *p = port_of(s); struct conn *c = &conn[s->slot]; return p->isz - (p->in_w + c->held - p->in_r); }
 void ch_put(struct ssh *s, const uint8_t *d, size_t n)
 {
-	struct port *p = port_of(s); struct conn *c = slot(s->slot); uint32_t w = p->in_w + c->held;
+	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t w = p->in_w + c->held;
 	for (size_t i = 0; i < n; i++) p->in[(w + i) % p->isz] = d[i];
 	c->held += n;
 }
 size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 {
-	struct port *p = port_of(s); struct conn *c = slot(s->slot); uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
+	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
 	/* programs write in small pieces: give them 5 ms to fill a packet */
 	if (c->kind == SSH && n < max && mbx->sess[s->slot].st == 2 && ssh_ms() - c->left < 5) return 0;
 	if (n && c->kind == SSH) c->left = ssh_ms();
@@ -105,7 +129,8 @@ int ch_exit(struct ssh *s)
 { struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s); return e->st == 3 && p->out_r == p->out_w ? e->status : -1; }
 bool ssh_check_pw(const uint8_t *pw, size_t n)
 { uint8_t h[32]; if (!have_pw || !n) return false; pw_hash(h, (const char *)pw, n, pw_salt); return !crypto_verify32(h, pw_want); }
-static uint8_t login_key[4][32], login_keys;	/* bit per key in use */
+static uint8_t login_key[4][32], login_keys, login_only;	/* bit per key in use; and per key with a command of its own */
+int ssh_only(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && login_only >> i & 1 && !memcmp(login_key[i], key, 32)) return i + 1; return 0; }
 bool ssh_check_key(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && !memcmp(login_key[i], key, 32)) return true; return false; }
 const char *ssh_methods(void) { return !login_keys ? "password" : have_pw ? "publickey,password" : "publickey"; }
 void ssh_rand(void *d, size_t n) { uint8_t *p = d; while (n) { uint32_t r = get_rand_32(); size_t k = MIN(n, 4u); memcpy(p, &r, k); p += k; n -= k; } }
@@ -123,18 +148,20 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
 static void on_err(void *arg, err_t err) { struct conn *c = arg; if (c) c->pcb = NULL, c->peer_gone = true; }
 static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 {
+	int n = 0; struct conn *c = NULL; const uint8_t *p; size_t k; char why[48];
 	if (err != ERR_OK || !pcb) return ERR_VAL;
-	for (int i = 0; i < NSSH; i++) {
-		struct conn *c = slot(i);
-		if (!idle(i)) continue;
-		c->pcb = pcb; c->peer_gone = false; c->kind = SSH; c->held = 0;
-		tcp_arg(pcb, c); tcp_recv(pcb, on_recv); tcp_err(pcb, on_err); tcp_nagle_disable(pcb);
-		ip_set_option(pcb, SOF_KEEPALIVE); pcb->keep_idle = 60000; pcb->keep_intvl = 10000; pcb->keep_cnt = 4;
-		ssh_open(&c->s, i); port_of(&c->s)->size = 0;
-		return ERR_OK;
+	for (int i = 0; i < NSLOT; i++) n += conn[i].s && conn[i].kind == SSH;
+	if (n < NSSH) c = take(SSH);
+	tcp_recv(pcb, on_recv); tcp_nagle_disable(pcb);
+	if (!c) {		/* the client shows the reason */
+		if (n == NSSH) sprintf(why, "all %d sessions are in use", NSSH); else strcpy(why, "not enough memory for another session");
+		k = ssh_refusal(why, &p); tcp_write(pcb, p, k, TCP_WRITE_FLAG_COPY);
+		if (tcp_close(pcb) == ERR_OK) return ERR_OK;
+		tcp_abort(pcb); return ERR_ABRT;
 	}
-	tcp_abort(pcb);		/* all sessions taken */
-	return ERR_ABRT;
+	c->pcb = pcb; tcp_arg(pcb, c); tcp_err(pcb, on_err);
+	ip_set_option(pcb, SOF_KEEPALIVE); pcb->keep_idle = 60000; pcb->keep_intvl = 10000; pcb->keep_cnt = 4;
+	ssh_open(c->s, c->s->slot); return ERR_OK;
 }
 /* ---- web page: a request waits here until a Linux session is free to answer it ---- */
 #define NWEB 3
@@ -167,7 +194,7 @@ static void web_drop(struct web *w, const char *why)
 }
 static void web_poll(struct web *w)
 {
-	static const char bad[] = "HTTP/1.0 400 Bad Request\r\n\r\n", busy[] = "HTTP/1.0 503 Busy\r\n\r\nall sessions are in use\n";
+	static const char bad[] = "HTTP/1.0 400 Bad Request\r\n\r\n", busy[] = "HTTP/1.0 503 Busy\r\n\r\nall connections are in use\n";
 	uint32_t age = ssh_ms() - w->t0; uint16_t end, k; char b[300], *p; size_t n; int i;
 	if (!w->pcb && !w->q) return;
 	if (w->gone) { web_drop(w, NULL); return; }
@@ -175,56 +202,55 @@ static void web_poll(struct web *w)
 		if (age > 8000 || (w->q && w->q->tot_len > 1800)) web_drop(w, w->q ? bad : NULL);
 		return;
 	}
-	if ((i = vacant()) < 0) { if (age > 8000) web_drop(w, busy); return; }
+	if (poor && ssh_ms() - poor < 300) return;
 	/* "GET /path HTTP/1.1" becomes "web GET '/path' LENGTH"; nothing gets through that would end the quotes */
 	memcpy(b, "web ", 4); n = 4 + pbuf_copy_partial(w->q, b + 4, 280, 0); b[n] = 0;
 	p = strstr(b, " HTTP/");
 	if (!p || (strncmp(b + 4, "GET /", 5) && strncmp(b + 4, "POST /", 6))) { web_drop(w, bad); return; }
 	*p = 0; p = strchr(b, '/'); memmove(p + 1, p, strlen(p) + 1); *p = '\'';
 	for (p++; *p; p++) if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("/?,=._-%&+:~@", *p))) { web_drop(w, bad); return; }
-	struct conn *c = slot(i); char len[8] = "";
+	struct conn *c = take(WEB); char len[8] = ""; if (!c) { if (age > 8000) web_drop(w, busy); return; }
 	if ((k = pbuf_memfind(w->q, "ength: ", 7, 0)) < end) pbuf_copy_partial(w->q, len, sizeof len - 1, k + 7);
 	c->left = strtoul(len, NULL, 10); p += sprintf(p, "' %lu", (unsigned long)c->left);
 	if ((c->pcb = w->pcb)) tcp_backlog_accepted(c->pcb);
-	c->kind = WEB; c->peer_gone = false; c->held = 0; c->s.slot = i; c->s.pty = c->s.dead = false;
 	tcp_recved(c->pcb, end + 4); c->q = pbuf_free_header(w->q, end + 4);
 	tcp_arg(c->pcb, c); tcp_recv(c->pcb, on_recv); tcp_err(c->pcb, on_err);
 	memset(w, 0, sizeof *w);
-	ch_start(&c->s, b, p - b);
+	ch_start(c->s, b, p - b);
 }
 static void web_service(struct conn *c)
 {
 	uint8_t b[256]; size_t n;
 	while (c->q) {
-		n = MIN(MIN(c->q->len, c->left), ch_room(&c->s));
-		if (n) ch_put(&c->s, c->q->payload, n), c->left -= n;
+		n = MIN(MIN(c->q->len, c->left), ch_room(c->s));
+		if (n) ch_put(c->s, c->q->payload, n), c->left -= n;
 		else if (!c->left) n = c->q->len;	/* nothing is expected after the body */
 		else break;
 		if (c->pcb) tcp_recved(c->pcb, n);
 		c->q = pbuf_free_header(c->q, n);
 	}
-	while ((n = MIN(ssh_room(&c->s), sizeof b)) && (n = ch_get(&c->s, b, n))) ssh_out(&c->s, b, n);
-	if (ch_exit(&c->s) >= 0) c->s.dead = true;	/* answered: close */
+	while ((n = MIN(ssh_room(c->s), sizeof b)) && (n = ch_get(c->s, b, n))) ssh_out(c->s, b, n);
+	if (ch_exit(c->s) >= 0) c->s->dead = true;	/* answered: close */
 }
 /* ---- calls to other computers: the program talks through the slot's terminal ---- */
-static err_t out_up(void *arg, struct tcp_pcb *pcb, err_t err) { ((struct conn *)arg)->s.started = true; return ERR_OK; }
+static err_t out_up(void *arg, struct tcp_pcb *pcb, err_t err) { ((struct conn *)arg)->s->started = true; return ERR_OK; }
 static void out_call(struct conn *c, const ip_addr_t *ip)
 {
 	if (!(c->pcb = tcp_new_ip_type(IPADDR_TYPE_ANY))) { c->peer_gone = true; return; }
 	tcp_arg(c->pcb, c); tcp_recv(c->pcb, on_recv); tcp_err(c->pcb, on_err); tcp_nagle_disable(c->pcb);
-	if (tcp_connect(c->pcb, ip, c->s.peer_chan, out_up) != ERR_OK) { tcp_abort(c->pcb); c->pcb = NULL; c->peer_gone = true; }
+	if (tcp_connect(c->pcb, ip, c->s->peer_chan, out_up) != ERR_OK) { tcp_abort(c->pcb); c->pcb = NULL; c->peer_gone = true; }
 }
 static void out_found(const char *name, const ip_addr_t *ip, void *arg)
-{ struct conn *c = arg; if (c->kind != OUT || c->pcb) return; if (ip) out_call(c, ip); else c->peer_gone = true; }
+{ struct conn *c = arg; if (c->kind != OUT || c->pcb || !c->s) return; if (ip) out_call(c, ip); else c->peer_gone = true; }
 static int out_dial(const char *q, char *r)	/* HOST PORT */
 {
 	char host[64]; const char *p = strchr(q, ' '); ip_addr_t ip; int i; err_t e; struct port *t;
 	if (!p || p - q > 63 || !lwip_up) return p ? -101 : -22;
-	if ((i = vacant()) < 0) return -16;
-	struct conn *c = slot(i);
-	memcpy(host, q, p - q); host[p - q] = 0; memset(&c->s, 0, LEAN);
-	c->kind = OUT; c->peer_gone = c->ready = false; c->held = 0; c->left = ssh_ms(); c->s.slot = i; c->s.peer_chan = strtoul(p + 1, NULL, 10);
-	t = port_of(&c->s); t->out_r = t->out_w; t->open = 1; t->eof = 0;
+	struct conn *c; poor = 0; if (!(c = take(OUT))) return poor ? -12 : -16;
+	i = c->s->slot;
+	memcpy(host, q, p - q); host[p - q] = 0;
+	c->left = ssh_ms(); c->s->peer_chan = strtoul(p + 1, NULL, 10);
+	t = port_of(c->s); t->open = 1;
 	e = dns_gethostbyname(host, &ip, out_found, c);
 	if (e == ERR_OK) out_call(c, &ip); else if (e != ERR_INPROGRESS) c->peer_gone = true;
 	r[0] = '1' + i; r[1] = 0; return 0;
@@ -232,13 +258,13 @@ static int out_dial(const char *q, char *r)	/* HOST PORT */
 static void out_service(struct conn *c, struct port *p)
 {
 	uint8_t b[256]; size_t n;
-	while (c->q && c->ready && (n = MIN(c->q->len, ch_room(&c->s)))) { ch_put(&c->s, c->q->payload, n); if (c->pcb) tcp_recved(c->pcb, n); c->q = pbuf_free_header(c->q, n); }
+	while (c->q && c->ready && (n = MIN(c->q->len, ch_room(c->s)))) { ch_put(c->s, c->q->payload, n); if (c->pcb) tcp_recved(c->pcb, n); c->q = pbuf_free_header(c->q, n); }
 	if (c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
-	if (c->s.started) while (c->pcb && (n = MIN(ssh_room(&c->s), sizeof b)) && (n = ch_get(&c->s, b, n))) ssh_out(&c->s, b, n);
+	if (c->s->started) while (c->pcb && (n = MIN(ssh_room(c->s), sizeof b)) && (n = ch_get(c->s, b, n))) ssh_out(c->s, b, n);
 	if (c->peer_gone && c->pcb && !c->q) { tcp_arg(c->pcb, NULL); tcp_err(c->pcb, NULL); if (tcp_close(c->pcb) != ERR_OK) tcp_abort(c->pcb); c->pcb = NULL; }
-	if (!c->pcb && c->s.started && p->out_r != p->out_w) { p->out_r = p->out_w; __dmb(); net_bell(); }	/* nobody is there to read it */
-	if (p->used) c->s.chan = true;		/* the program has opened the terminal... */
-	if (c->s.chan ? !p->used && (p->out_r == p->out_w || !c->pcb) : ssh_ms() - c->left > 10000) {	/* ...and left */
+	if (!c->pcb && c->s->started && p->out_r != p->out_w) { p->out_r = p->out_w; __dmb(); net_bell(); }	/* nobody is there to read it */
+	if (p->used) c->s->chan = true;		/* the program has opened the terminal... */
+	if (c->s->chan ? !p->used && (p->out_r == p->out_w || !c->pcb) : ssh_ms() - c->left > 10000) {	/* ...and left */
 		if (c->q) { if (c->pcb) tcp_recved(c->pcb, c->q->tot_len); pbuf_free(c->q); c->q = NULL; }
 		if (c->pcb) { tcp_arg(c->pcb, NULL); tcp_err(c->pcb, NULL); if (tcp_close(c->pcb) != ERR_OK) tcp_abort(c->pcb); c->pcb = NULL; }
 		p->open = 0; p->in_r = p->in_w; c->kind = SSH; net_bell();
@@ -256,31 +282,32 @@ static int web_listen(bool on)
 static void ssh_service(struct conn *c, int i)
 {
 	struct sess *e = &mbx->sess[i]; struct port *p = &mbx->port[1 + i];
+	if (!c->s) { if (e->lend == LEND_LENT) e->lend = LEND_BACK, __dmb(), net_bell(); else if (e->lend == LEND_REFUSED) e->lend = LEND_NONE; return; }	/* an answer that came too late */
 	if (c->kind == OUT) { out_service(c, p); if (c->pcb) tcp_output(c->pcb); return; }
 	if (c->pcb || c->q) {
 		if (c->kind == WEB) web_service(c);
-		else while (c->q && !c->s.dead) {
-			size_t u = ssh_input(&c->s, c->q->payload, c->q->len);
+		else while (c->q && !c->s->dead) {
+			size_t u = ssh_input(c->s, c->q->payload, c->q->len);
 			if (!u) break;
 			if (c->pcb) tcp_recved(c->pcb, u);
 			c->q = pbuf_free_header(c->q, u);
 		}
-		if (c->kind == SSH) ssh_poll(&c->s);
+		if (c->kind == SSH) ssh_poll(c->s);
 		if (c->pcb) tcp_output(c->pcb);
-		if (c->s.dead || c->peer_gone) {
+		if (c->s->dead || c->peer_gone) {
 			struct tcp_pcb *pcb = c->pcb;
 			if (c->q) pbuf_free(c->q), c->q = NULL;
 			c->pcb = NULL;
 			if (pcb) { tcp_arg(pcb, NULL); tcp_err(pcb, NULL); if (tcp_close(pcb) != ERR_OK) tcp_abort(pcb); }
-			crypto_wipe(&c->s, i < NSSH ? sizeof c->s : LEAN);
 			p->open = 0; __dmb(); net_bell();
 			if (e->st == 1 || e->st == 2) { e->hup = 1; __dmb(); mbx->wake = 1; net_bell(); }
 		}
 	}
 	/* a command's input waits until init has set its terminal up */
 	if (e->st == 2 && c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
-	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s.eof_in && !c->s.pty)) { p->eof = 1; __dmb(); net_bell(); }
+	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s->eof_in && !c->s->pty)) { p->eof = 1; __dmb(); net_bell(); }
 	if (e->st == 3 && !c->pcb) { p->open = 0; p->in_r = p->in_w; c->held = 0; __dmb(); e->st = 0; }
+	if (!c->pcb && !c->q && !e->st) give(i);
 }
 static void ssh_listen(void)
 {
@@ -382,7 +409,7 @@ void net_poll(void)
 	uint32_t now = ssh_ms(); int st;
 	if (!radio) return;
 	radio_poll();
-	for (int i = 0; i < NSLOT; i++) ssh_service(slot(i), i);
+	for (int i = 0; i < NSLOT; i++) ssh_service(&conn[i], i);
 	for (int i = 0; i < NWEB; i++) web_poll(&web[i]);
 	if (!want_wifi) return;
 	st = link_state();
@@ -408,7 +435,7 @@ void net_poll(void)
 }
 
 void net_hangup(const char *why)
-{ for (int i = 0; i < NSSH; i++) if (slot(i)->pcb && slot(i)->kind == SSH) ssh_bye(&slot(i)->s, why); }
+{ for (int i = 0; i < NSLOT; i++) if (conn[i].pcb && conn[i].kind == SSH) ssh_bye(&conn[i].s, why); }
 
 /* ---- names and echo requests, one at a time ---- */
 static uint8_t looked;			/* 0 no such name, 1 waiting, 2 found */
@@ -482,7 +509,7 @@ int net_request(const char *q, char *r, unsigned max)
 			r += sprintf(r, "address: %s\n", ip4addr_ntoa(netif_ip4_addr(nif)));
 			r += sprintf(r, "gateway: %s\n", ip4addr_ntoa(netif_ip4_gw(nif)));
 		}
-		for (int i = 0; i < NSSH; i++) n += mbx->sess[i].st != 0;
+		for (int i = 0; i < NSLOT; i++) n += conn[i].s && conn[i].kind == SSH;
 		r += sprintf(r, listening ? "ssh: ssh root@%s.local\n" : have_pw || login_keys ? "ssh: waiting\n" : "ssh: off, set a password with passwd\n", host);
 		r += sprintf(r, web_pcb ? "web: http://%s.local\n" : "web: off, web on starts it\n", host);
 		sprintf(r, "sessions: %d of %d\n", n, NSSH);
@@ -512,9 +539,9 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strcmp(q, "pinged")) { if (echo.sent) strcpy(r, "-"); else sprintf(r, "%lu %u", (unsigned long)echo.took, echo.ttl); return 0; }
 	if (!strncmp(q, "dial ", 5)) return out_dial(q + 5, r);
 	if (!strncmp(q, "line ", 5)) {		/* state of a call; the first question lets the data through */
-		int i = q[5] - '1'; if (i < 0 || i >= NSLOT || slot(i)->kind != OUT) return -9;
-		struct conn *c = slot(i); struct port *p = &mbx->port[1 + i]; c->ready = true;
-		strcpy(r, !c->peer_gone ? c->s.started ? "open" : "calling" : !c->s.started ? "failed" : c->q || p->in_w != p->in_r ? "open" : "closed"); return 0;
+		int i = q[5] - '1'; if (i < 0 || i >= NSLOT || conn[i].kind != OUT || !conn[i].s) return -9;
+		struct conn *c = &conn[i]; struct port *p = &mbx->port[1 + i]; c->ready = true;
+		strcpy(r, !c->peer_gone ? c->s->started ? "open" : "calling" : !c->s->started ? "failed" : c->q || p->in_w != p->in_r ? "open" : "closed"); return 0;
 	}
 	if (!strncmp(q, "web ", 4)) return (ret = radio_on()) ? ret : web_listen(q[4] == '1');
 	if (!strncmp(q, "scope ", 6)) return scope(q + 6);
@@ -538,15 +565,7 @@ int net_request(const char *q, char *r, unsigned max)
 		int i = q[7] - '0'; if (i < 0 || i > 3) return -22;
 		login_keys &= ~(1 << i); if (!q[8]) return 0;
 		if (strlen(q) < 73 || !unhex(login_key[i], q + 9, 32)) return -22;
-		login_keys |= 1 << i; ssh_listen(); return 0;
+		login_only = (login_only & ~(1 << i)) | (q[73] == '!') << i; login_keys |= 1 << i; ssh_listen(); return 0;
 	}
 	return -22;
-}
-void net_init_ports(void)
-{
-	for (int i = 0; i < NSLOT; i++) {
-		struct port *p = &mbx->port[1 + i]; int k = i - NSSH;
-		p->out = k < 0 ? big[i].out : lean[k].out; p->in = k < 0 ? big[i].in : lean[k].in; p->osz = sizeof big[0].out; p->isz = sizeof big[0].in;
-		mbx->sess[i].cmd = k < 0 ? mbx->line[i] : lean[k].cmd;
-	}
 }

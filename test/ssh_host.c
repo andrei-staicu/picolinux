@@ -26,6 +26,7 @@ void ch_start(struct ssh *s, const char *c, size_t n) { char *cmd = c ? strndup(
 void ch_size(struct ssh *s, uint32_t c, uint32_t r) { }
 int ch_exit(struct ssh *s) { int w; struct pollfd p = { pt, POLLIN }; if (st < 0 && waitpid(pid, &w, WNOHANG) == pid) st = WIFEXITED(w) ? WEXITSTATUS(w) : 128 + WTERMSIG(w); if (st >= 0 && poll(&p, 1, 0) > 0 && p.revents & POLLIN) return -1; return st; }
 static uint8_t good[32]; /* the key in KEY=hex may log in */
+int ssh_only(const uint8_t *k) { return 0; }
 bool ssh_check_key(const uint8_t *k) { return !memcmp(k, good, 32); } const char *ssh_methods(void) { return "publickey,password"; }
 bool ssh_check_pw(const uint8_t *p, size_t n) { uint8_t h[32]; pw_hash(h, (const char *)p, n, salt); return !memcmp(h, hash, 32); }
 void ssh_rand(void *d, size_t n) { if (getrandom(d, n, 0)) {} }

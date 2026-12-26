@@ -94,7 +94,7 @@ int gpio_main(int c, char **v)
 	pf("%u\n", R32(SIO + 4) >> p & 1);
 	return 0;
 }
-static u32 adc(u32 ch)
+u32 adc(u32 ch)
 {
 	u32 i, n = 1000000, s = 0;
 	R32(RESETS + CLRB) = 1;			/* release ADC from reset */
@@ -108,7 +108,7 @@ static u32 adc(u32 ch)
 	}
 	return s / 16;
 }
-static int centi(void)	/* chip temperature in 1/100 C */
+int centi(void)	/* chip temperature in 1/100 C */
 {
 	/* T = 27 - (V - 0.706) / 0.001721, V = raw * 3.3 / 4096 */
 	adc(4);			/* first burst settles the sensor */
@@ -239,12 +239,12 @@ A("env", env_main, "[-i] [NAME=VALUE..] [CMD..]|environment variables") A("print
 A("sh", sh_main, "[-c TEXT | FILE [ARG..]]|the shell") A("bash", sh_main, "\\001[-c TEXT | FILE [ARG..]]|the same shell as sh, not the real bash") A("ash", sh_main, "\\001[-c TEXT | FILE [ARG..]]|the shell") A("help", help_main, "[NAME]|this list") A("man", man_main, "NAME | -k WORD|how to use a command; -k searches") A("apropos", man_main, "\\001WORD|searches in the manual") A("clear", clear_main, "|empties the screen") A("resize", resize_main, "|tells the system the size of a serial terminal's window") A("reset", clear_main, "|puts the terminal right again") A("neofetch", neofetch_main, "|the board at a glance")
 A("reboot", reboot_main, "[bootsel]|restarts; with bootsel it becomes a USB drive, for a new version") A("poweroff", reboot_main, "|stops the board") A("halt", reboot_main, "\\001|stops the board") A("shutdown", reboot_main, "[-h | -r] now|stops or restarts the board")
 A("true", true_main, "\\001|succeeds") A("false", false_main, "\\001|fails") A("test", test_main, "\\001CONDITION|for if and while: -f FILE, A = B, N -lt M") A("[", test_main, "\\001CONDITION ]|see test") A("[[", test_main, "\\001CONDITION ]]|see test")
-A("crontab", crontab_main, "[-e | -l | -r | FILE]|commands at fixed times; -e edits the timetable") A("service", service_main, "[NAME start | stop | restart | status | enable | disable]|programs that run all the time: scripts in /etc/init.d") A("systemctl", service_main, "\\001[start | stop | restart | status | enable | disable] NAME|the same as service")
+A("crontab", crontab_main, "[-e | -l | -r | FILE]|commands at fixed times; -e edits the timetable") A("mcp", mcp_main, "[--read-only]|lets AI models use the board: a server of the Model Context Protocol on standard input and output") A("service", service_main, "[NAME start | stop | restart | status | enable | disable]|programs that run all the time: scripts in /etc/init.d") A("systemctl", service_main, "\\001[start | stop | restart | status | enable | disable] NAME|the same as service")
 A("logger", logger_main, "[-t NAME] [TEXT]|writes to the log that dmesg shows") A("logread", dmesg_main, "[-f]|the log; -f goes on showing what comes")
 GROUP("Network")
 A("wifi", wifi_main, "[scan | join NAME [PASSWORD] | on | off | forget | country XX]|Wi-Fi") A("ip", ip_main, "[addr | route | link]|addresses") A("ifconfig", ifconfig_main, "|addresses") A("ping", ping_main, "[-c N] [-i SECONDS] HOST|is a computer there?") A("nslookup", nslookup_main, "NAME|address of a name") A("host", nslookup_main, "\\001NAME|address of a name")
 A("wget", wget_main, "[-qk] [-O FILE] URL|downloads a file; -k does not check who the server is") A("curl", wget_main, "[-sSfLiIk] [-o FILE | -O] [-X METHOD] [-d DATA | @FILE] [-H HEADER] [-u NAME:PASSWORD] URL|talks to web servers; -k does not check who the server is") A("mqtt", mqtt_main, "pub -t TOPIC -m TEXT [-r] | sub -t TOPIC [-v] [-C N], with [-h HOST] [-p PORT] [-u USER] [-P PASSWORD] [-S]|messages of sensors and smart homes; pub -l sends every line of the input; -S is TLS") A("mosquitto_pub", mqtt_main, "\\001-h HOST -t TOPIC -m TEXT|the same as mqtt pub") A("mosquitto_sub", mqtt_main, "\\001-h HOST -t TOPIC [-v]|the same as mqtt sub") A("nc", nc_main, "HOST PORT|plain TCP connection") A("telnet", nc_main, "\\001HOST [PORT]|plain TCP connection") A("scp", scp_main, "[-P PORT] [-i KEY] FROM TO|copies a file to or from another computer, HOST:PATH") A("ssh", ssh_main, "[-p PORT] [-i KEY] [-tTy] [USER@]HOST [COMMAND..]|logs in on another computer; ~. ends it, -y trusts a new one") A("ssh-keygen", keygen_main, "[-f FILE] [-C TEXT] [-y]|makes a key for logging in elsewhere without a password")
-A("sftp-server", sftp_main, "\\001|the other end of sftp and scp; ssh starts it") A("passwd", passwd_main, "[off]|sets the SSH password, which turns SSH on") A("sshkey", sshkey_main, "[add [KEY] | del N]|keys that may log in") A("web", web_main, "on [PIN..] | off|a page with status, graphs, photo filters and an oscilloscope; also your own in /root/www")
+A("sftp-server", sftp_main, "\\001|the other end of sftp and scp; ssh starts it") A("passwd", passwd_main, "[off]|sets the SSH password, which turns SSH on") A("sshkey", sshkey_main, "[add [--only COMMAND] [KEY] | del N]|keys that may log in") A("web", web_main, "on [PIN..] | off|a page with status, graphs, photo filters and an oscilloscope; also your own in /root/www")
 GROUP("Board")
 A("gpio", gpio_main, "[PIN [0 | 1 | in | up | down]]|reads and drives pins") A("adc", adc_main, "0 | 1 | 2|measures the voltage on GP26, 27 or 28") A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off|pulses: brightness, sound, servos")
 A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("oled", oled_main, "[-a ADDRESS] [-b] [TEXT | at LINE TEXT | img | clear | invert | normal | off]|a small display, SSD1306, on GP4 and GP5; without TEXT it shows the input like a terminal; -b: big") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")

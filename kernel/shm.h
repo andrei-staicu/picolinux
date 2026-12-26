@@ -12,9 +12,8 @@
 #define WD_FAULT	0x544c4650u	/* "PFLT": pc, lr, address */
 #define CRASHES		0x401000b0u	/* POWMAN scratch 0, always on: "SAF" and a count */
 #define CRASHES_KEY	0x53414600u
-#define NSSH		2		/* simultaneous SSH sessions */
-#define NCALL		2		/* web requests and calls to other computers besides */
-#define NSLOT		(NSSH + NCALL)
+#define NSLOT		8		/* connections with a terminal in Linux: SSH sessions, web requests, calls */
+#define NSSH		6		/* so many of them may be SSH sessions */
 #define NPORT		(1 + NSLOT)	/* console 0 is USB */
 #define CMD_NONE	0u
 #define CMD_REBOOT	1u
@@ -39,7 +38,17 @@ struct sess {
 	volatile unsigned int st, hup, tty;
 	volatile int pid, status;
 	char *cmd;			/* empty: interactive shell */
+	volatile unsigned int lend;	/* the page of memory that core 1 has from Linux for this one, see below */
+	void *mem;
 };
+/* A connection needs a page. Core 1 asks (WANT), the driver answers in its interrupt (LENT or REFUSED), and gets
+ * it BACK at the end. No process takes part, so nothing that happens to one can lose the page. */
+#define LEND_NONE	0u
+#define LEND_WANT	1u
+#define LEND_LENT	2u
+#define LEND_REFUSED	3u
+#define LEND_BACK	4u
+#define LEND_KEEP	10		/* pages that must be free besides: a shell, a command and some room */
 #define NSVC 8			/* services: /etc/init.d/NAME, looked after by init */
 struct svc {
 	unsigned int since;		/* the second of its last start or end */
@@ -51,7 +60,6 @@ struct shm {
 	unsigned int magic;
 	struct port port[NPORT];
 	struct sess sess[NSLOT];
-	char line[NSSH][600];		/* commands of the SSH sessions */
 	volatile unsigned int cmd, a0, a1, a2, parked, wake, epoch, attached;
 	volatile unsigned int safe;		/* three restarts after errors in a row */
 	volatile unsigned int ping, pong;	/* core 1 asks once a second, Linux must echo */

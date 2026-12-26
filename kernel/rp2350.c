@@ -26,6 +26,7 @@
 #include <asm/thread_notify.h>
 #include <linux/console.h>
 #include <linux/timer.h>
+#include <linux/mm.h>
 #include <linux/tty.h>
 #include <linux/tty_driver.h>
 #include <linux/tty_flip.h>
@@ -113,20 +114,48 @@ static void ring(void)
 static struct tty_driver *term_drv;
 static struct tty_port term_port[NPORT];
 
+/* Interrupts off: the memory of the ring may go back to Linux in one. */
 static unsigned int ring_put(struct port *p, const u8 *b, unsigned int n)
 {
-	u32 w = p->out_w, i;
+	u32 w, i;
+	unsigned long flags;
 
-	if (!p->open)
+	local_irq_save(flags);
+	if (!p->open) {
+		local_irq_restore(flags);
 		return n;	/* nobody there any more */
+	}
+	w = p->out_w;
 	n = min(n, p->osz - (w - p->out_r));
 	for (i = 0; i < n; i++)
 		p->out[(w + i) & (p->osz - 1)] = b[i];
 	mb();
 	p->out_w = w + n;
+	local_irq_restore(flags);
 	if (n)
 		ring();
 	return n;
+}
+
+/* Interrupts off. Core 1 borrows a page for every connection and gives it back. */
+static void lend(int i)
+{
+	struct sess *e = &SHM->sess[i];
+	struct port *p = &SHM->port[1 + i];
+
+	if (e->lend == LEND_BACK) {
+		free_page((unsigned long)e->mem);
+		e->mem = NULL;
+		mb();
+		e->lend = LEND_NONE;
+	} else if (e->lend == LEND_WANT) {
+		p->in_r = p->in_w = p->out_r = p->out_w = 0;
+		if (global_zone_page_state(NR_FREE_PAGES) > LEND_KEEP)
+			e->mem = (void *)__get_free_page(GFP_ATOMIC | __GFP_NOWARN);
+		mb();
+		e->lend = e->mem ? LEND_LENT : LEND_REFUSED;
+		ring();
+	}
 }
 
 static int term_install(struct tty_driver *d, struct tty_struct *tty)
@@ -244,6 +273,8 @@ static void term_pull(int i)
 		tty->winsize.ws_col = p->size;
 		tty->winsize.ws_row = p->size >> 16;
 	}
+	if (!p->open)			/* the ring may be gone */
+		n = 0;
 	if (!tty || (n && tty_throttled(tty)))
 		return;
 	mb();
@@ -276,6 +307,8 @@ static irqreturn_t shm_irq(int irq, void *dev)
 	writel_relaxed(0xff, (void __iomem *)DOORBELL_IN_CLR);
 	mb();
 	SHM->pong = SHM->ping;
+	for (i = 0; i < NSLOT; i++)
+		lend(i);
 	for (i = 0; i < NPORT; i++) {
 		struct port *p = &SHM->port[i];
 
