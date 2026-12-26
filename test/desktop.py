@@ -47,6 +47,11 @@ class T:
             if not d: break
             n += len(d); s.raw += d; s.st.feed(d.replace(b'\x1b[?2026h', b'').replace(b'\x1b[?2026l', b''))
         s.bytes += n; return n
+    def until(s, text, most=40):
+        """waits for a text on the screen; the bytes until then"""
+        n, end = s.wait(.3, .5), time.time() + most
+        while not s.find(text) and time.time() < end and not s.code: n += s.wait(.3, .5)
+        return n + s.wait()
     def key(s, k, quiet=.25):
         os.write(s.fd, k if isinstance(k, bytes) else k.encode()); return s.wait(quiet)
     def _m(s, b, x, y, c='M'): os.write(s.fd, b'\x1b[<%d;%d;%d%s' % (b, x+1, y+1, c.encode()))
@@ -74,7 +79,7 @@ def session(cmd, out=None, w=100, h=32):
     t = T(cmd, w, h); big = lambda s, f=None: print('%7d bytes  %s' % (f, s), flush=True); has = lambda s: t.find(s) is not None; ok = []
     def check(what, v): ok.append(bool(v)); print('  ', 'ok  ' if v else 'FAIL', what, flush=True)
     def title(): return next(((l.index('\u2013'), y) for y, l in enumerate(t.scr.display) if y and '\u2013' in l and '\u00d7' in l), None)
-    n = t.wait(2, 20); big('the first picture, %d x %d' % (w, h), n); check('bar', has('PicoLinux'))
+    n = t.until('PicoLinux'); big('the first picture, %d x %d' % (w, h), n); check('bar', has('PicoLinux'))
     n = t.wait(5, 5); big('five seconds of nothing', n)
     big('launcher opens', t.key('\x1bOP')); check('launcher', has('Type a command')); big('launcher closes', t.key('\x1b'))
     big('files opens', t.key('\x1d2')); check('files', has('Everything')); t.hit('Examples'); check('mouse: a place', has('blink.lyne'))
@@ -88,7 +93,7 @@ def session(cmd, out=None, w=100, h=32):
     t.key('\x1d3'); t.key('one\rtwo'); check('the editor', has('two')); t.key('\x13'); t.key('\x15'); t.key('desk-test.txt\r'); check('saved', has('Saved') and has('desk-test.txt')); t.key('\x1bOS')
     t.key('\x1d1', 1.5); t.key('cat /root/desk-test.txt; rm /root/desk-test.txt\r', 1); check('what was saved', has('one') and has('two')); t.key('exit\r', 1)
     big('monitor opens', t.key('\x1d4')); n = t.wait(3, 3.2); big('three seconds of the monitor', n); check('monitor', has('Temperature')); t.key('\x1bOS')
-    t.key('\x1d5'); check('pins', has('GP15')); t.hit('27'); check('mouse: a pin', has('GP27')); t.key('\x1bOS')
+    t.key('\x1d5'); check('pins', has('GP15')); p = t.find('21 20 19'); t.click(p[0], p[1]); check('mouse: a pin', has('GP21')); t.key('\x1bOS')
     t.key('\x1d8'); big('light theme', t.key('l')); t.key('d'); t.key('\x1bOS')
     for i in (4, 2, 3): t.key('\x1d%d' % i)
     big('three windows side by side', t.key('\x1da')); big('next window', t.key('\x1bOQ')); t.size(80, 24); t.wait(1.5); check('another size', has('PicoLinux')); t.size(w, h); t.wait(1.5)
@@ -97,7 +102,7 @@ def session(cmd, out=None, w=100, h=32):
     return t, ok
 def fuzz(cmd, n, seed=1, w=100, h=32):
     """random keys, mouse and sizes: the desktop has to live, and to leave in order"""
-    r = random.Random(seed); t = T(cmd, w, h); t.wait(1.5, 20); names = [b'\x1d%d' % i for i in range(1, 9)]
+    r = random.Random(seed); t = T(cmd, w, h); t.until('PicoLinux'); names = [b'\x1d%d' % i for i in range(1, 9)]
     for i in range(n):
         k = r.random()
         if k < .3: t._m(r.choice([0, 0, 32, 32, 64, 65, 2, 35]), r.randrange(w), r.randrange(h), r.choice('MMm'))
