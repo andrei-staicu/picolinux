@@ -18,11 +18,19 @@ A small language made for this board. It reads like Python, and the compiler tha
 `#!/bin/picoline` as the first line makes a file a command, too. In `nano` and `vi`, files that end in `.pico` get help with the indentation.
 
 ## Why another one
-- **Fast.** Types are found by the compiler, not written: `x = 5` is a machine word in a register, a list of numbers is an array. A function is made once for each set of types that it is called with.
+- **Fast.** Types are found by the compiler, not written: `x = 5` is a machine word in a register, a list of numbers is an array. A function is made once for each set of types that it is called with. Fractions are calculated by the processor's floating-point unit, which is one instruction for an addition.
 - **No pauses.** Texts and lists belong to a variable and go away with it, so there is no garbage collector.
 - **Events are part of the language.** `every 2 s:` and `when pin 14 == 0:` replace timers, interrupts and loops with `sleep`.
 - **Small.** The compiler and the C library have 125 KB of flash together, shared with `cc`; programs begin at a few hundred bytes.
 - **It is Linux around it.** Several programs run at once, a broken one dies alone, and `run("wifi")` or `fetch("https://..")` are one line.
+
+| Microseconds, in the emulator | Picoline | `cc` on the board | gcc -O2 |
+|---|---|---|---|
+| Mandelbrot set, 48 x 24, 50 steps, fractions | 4192 | 4192 | 3509 |
+| `fib(18)`, 8361 function calls | 1341 | 1164 | 553 |
+| primes below 8192 | 3279 | 1591 | 1213 |
+
+(`test/pico/bench.pico` and `test/c/bench.c`. Picoline checks every index and every division, the others do not.)
 
 What it does not try to be: compatible with Python. The same text often runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, dictionaries, exceptions or imports.
 

@@ -79,7 +79,7 @@ What works as on any Linux:
     when button:
         print "pressed at {time("%H:%M:%S")}, {temperature():.1f} C"
 
-`cc` knows C99 with the usual headers and `<pico.h>` for the pins. Left out are 64-bit integers, bit fields and structures as arguments or results; `double` has 32 bits. The random programs of `test/ccfuzz.py` give the same results as with gcc and clang. Its code is simple, not optimized like theirs.
+`cc` knows C99 with the usual headers and `<pico.h>` for the pins. Left out are 64-bit integers, bit fields and structures as arguments or results; `double` has 32 bits. The random programs of `test/ccfuzz.py` give the same results as with gcc and clang. Its code is simpler than theirs: about the speed of gcc -O2 for fractions, and up to two times slower elsewhere.
 
 ### On your computer, in C, C++ or Rust
 `kit/picobuild` makes programs with the big compilers and sends them over:
@@ -123,7 +123,7 @@ What is different from a big distribution: everybody is root; there are no packa
 
 Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", reached through a mailbox in shared RAM and an inter-core interrupt, and it sleeps until there is something to do. It also writes the flash, because nothing can execute from flash during a write.
 
-A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 304 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
+A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 304 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
 
 When something breaks:
 - a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register, since there is no MMU)
@@ -139,7 +139,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 129 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), TLS servers and forged certificates (`tls_test.py`), `pack.sh`, `awk.sh`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 129 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls_test.py`), `pack.sh`, `awk.sh`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

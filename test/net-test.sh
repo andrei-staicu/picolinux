@@ -64,6 +64,7 @@ $S "SSL_CERT_FILE=/tmp/roots curl -s https://$GW:8443/bin" | cmp - $W/bin; ok "h
 for f in hello basics tricky; do ok "cc: $f.c" "$($S "cat > /tmp/t.c; cd /tmp; cc t.c -o t && ./t" < "$D/c/$f.c" 2>&1 | diff - "$D/c/$f.out" | wc -l)" 0; done
 for f in first funcs more shared events; do ok "our language: $f" "$($S "cat > /tmp/t.pico; cd /tmp; picoline t.pico; rm -f t t.c" < "$D/pico/$f.pico" 2>&1 | diff - "$D/pico/$f.out" | wc -l)" 0; done
 ok "tar, gzip, diff" "$($S 'cd /tmp; mkdir ta tb; cp /etc/profile /usr/share/moon.pgm ta; tar czf t.tgz ta; tar xzf t.tgz -C tb; diff tb/ta/profile ta/profile && cmp tb/ta/moon.pgm ta/moon.pgm && tar tzf t.tgz | wc -l; rm -r ta tb t.tgz')" 3
+"$D/../kit/picobuild" "$D/fpu.c" -o $W/fpu > /dev/null; ok "floating-point registers of five programs" "$($S 'cat > /tmp/fpu; chmod +x /tmp/fpu; for i in 1 2 3 4 5; do /tmp/fpu $i 40 & done; wait; rm /tmp/fpu' < $W/fpu | grep -c ' 0 wrong')" 5
 ok "awk" "$($S "awk '{ n += \$1; if (\$1 % 7 == 0) k[\$1 % 3]++ } END { print n, length(k), k[0] }'" < <(seq 1 5000))" "12502500 3 238"
 ok "restart ends the session" "$(timeout 60 $S reboot 2>&1 | grep -c 'disconnect.*restarting')" 1
 for i in $(seq 20); do sleep 2; R=$(timeout 30 $K -i $W/id1 root@$IP 'cat /root/bin' 2>/dev/null | cmp -s - $W/bin && echo same); [ "$R" ] && break; done
