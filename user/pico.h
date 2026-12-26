@@ -68,9 +68,11 @@ int fail(const char *what, long err);
 /* control device and small files */
 long pico(const char *req, char *reply, u32 max);
 long load(const char *path, char *b, u32 n); int store(const char *path, const char *b, u32 n);
+#define NAMELEN 64
+int nextname(const char *dir, const char *pat, const char *prev, char *out);
 /* applets */
 typedef int (*main_fn)(int, char **);
-struct applet { const char *name; main_fn fn; const char *help; };
+struct applet { const char *name; main_fn fn; };	/* name, zero, help; help \1 hides it */
 extern const struct applet applets[];
 int sh_main(int, char **); int init_main(int, char **);
 struct stat64 { u64 dev; u8 p0[4]; u32 ino_; u32 mode, nlink, uid, gid; u64 rdev; u8 p3[4];

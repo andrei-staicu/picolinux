@@ -57,6 +57,77 @@ int passwd_main(int c, char **v)
 	if (strlen(r) != 96 || store("/data/etc/ssh_password", r, 96)) return 1;
 	ps("Saved. SSH: ssh pico@pico.local\n"); return 0;
 }
+/* A TCP connection as a file descriptor, or a negative error. */
+static int dial(const char *host, const char *port, char *line)
+{
+	char q[96], r[16]; struct termios t; int i, fd; long e; u32 n = strlen(host), m = strlen(port); char tty[] = "/dev/hvc0";
+	if (n + m > 70) return -36;
+	memcpy(q, "dial ", 5); memcpy(q + 5, host, n); q[5 + n] = ' '; memcpy(q + 6 + n, port, m + 1);
+	if ((e = pico(q, r, sizeof r)) < 0) return e;
+	memcpy(line, "line ", 5); line[5] = r[0]; line[6] = 0; tty[8] = r[0];
+	if ((fd = sys(NR_open, tty, 2 | 0400, 0)) < 0) return fd;
+	sys(NR_ioctl, fd, 0x5401, &t); t.i = t.o = t.l = 0; t.cc[6] = 0; t.cc[5] = 2; sys(NR_ioctl, fd, 0x5402, &t);
+	for (i = 0; i < 100; i++) {
+		if ((e = pico(line, r, sizeof r)) < 0) break;
+		if (r[0] == 'o' || !strcmp(r, "closed")) return fd;
+		if (r[0] == 'f') { e = -111; break; }
+		nap(100); e = -110;
+	}
+	sys(NR_close, fd); return e;
+}
+/* Waits up to 0.2 s: bytes read, 0 for nothing yet, -1 when the other side has finished. */
+static long hear(int fd, char *b, u32 n, const char *line)
+{
+	char r[16]; long k = sys(NR_read, fd, b, n);
+	if (k > 0) return k;
+	if (pico(line, r, sizeof r) >= 0 && r[0] == 'o') return 0;
+	k = sys(NR_read, fd, b, n); return k > 0 ? k : -1;
+}
+static int say(int fd, const char *b, u32 n)
+{ long r; while (n) { if ((r = sys(NR_write, fd, b, n)) <= 0) return -1; b += r; n -= r; } return 0; }
+int nc_main(int c, char **v)
+{
+	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0;
+	if (c != 3) { ps("usage: nc HOST PORT   (keyboard or pipe in, answers out)\n"); return 1; }
+	if ((fd = dial(v[1], v[2], line)) < 0) return fail(v[1], fd);
+	for (p[0].fd = fd; quiet < 15; ) {	/* after the input ends, stay until it is silent for 3 s */
+		if (sys(NR_poll, p, n, 200) < 0) break;
+		if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; }
+		if (p[0].re || !(n > 1 && p[1].re)) { if ((r = hear(fd, scratch, 1024, line)) < 0) break; if (r > 0) { quiet = 0; sys(NR_write, 1, scratch, r); } else if (n == 1) quiet++; }
+	}
+	sys(NR_close, fd); return 0;
+}
+int get_main(int c, char **v)
+{
+	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path; const char *port = "80"; int fd, out = 1, hops = 0, code, idle; long r, n; u32 got = 0, want = 0;
+	if (c < 2 || c > 3 || strlen(v[1]) > 500) { ps("usage: get http://HOST/PATH [FILE]\n"); return 1; }
+	memcpy(url, v[1], strlen(v[1]) + 1);
+again:
+	h = url; port = "80";
+	if (!strncmp(h, "https://", 8)) { ps("get: https is not supported, only http\n"); return 1; }
+	if (!strncmp(h, "http://", 7)) h += 7;
+	path = strchr(h, '/');
+	/* request: built in b, with the path sent straight from the URL */
+	memcpy(b, "GET /", 5); n = 5; if (path) { *path++ = 0; r = strlen(path); memcpy(b + n, path, r); n += r; }
+	r = strlen(h); memcpy(b + n, " HTTP/1.0\r\nHost: ", 17); n += 17; memcpy(b + n, h, r); n += r;
+	memcpy(b + n, "\r\nUser-Agent: PicoLinux\r\nConnection: close\r\n\r\n", 48); n += 48;
+	if ((p = strchr(h, ':'))) *p = 0, port = p + 1;
+	if ((fd = dial(h, port, line)) < 0) return fail(h, fd);
+	if (say(fd, b, n)) return fail(h, 32);
+	for (n = 0, idle = 0, q = NULL; n < 1000 && !q && idle < 75; ) { r = hear(fd, b + n, 1000 - n, line); if (r < 0) break; idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(b, "\r\n\r\n"); }
+	if (!q || n < 12) { sys(NR_close, fd); return fail(h, 71); }
+	*q = 0; q += 4; code = num(b + 9, NULL);
+	for (p = b; (p = strchr(p, '\n')); ) { p++; if (!strncmp(p, "Content-Length: ", 16) || !strncmp(p, "content-length: ", 16)) want = num(p + 16, NULL);
+		if (code / 100 == 3 && hops < 4 && (!strncmp(p, "Location: ", 10) || !strncmp(p, "location: ", 10))) {
+			char *e = p + 10; for (r = 0; e[r] && e[r] != '\r' && r < 500; r++) ; if (e[0] == '/') { ps("get: moved to "); e[r] = 0; ps(e); pc('\n'); sys(NR_close, fd); return 1; }
+			memcpy(url, e, r); url[r] = 0; sys(NR_close, fd); hops++; goto again; } }
+	if (code != 200) { if ((p = strchr(b, '\r'))) *p = 0; pf("get: %s\n", b); sys(NR_close, fd); return 1; }
+	if (c > 2 && (out = sys(NR_open, v[2], 01101, 0644)) < 0) { sys(NR_close, fd); return fail(v[2], out); }
+	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear(fd, b, 1024, line)) { idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) < 0) { fail(v[2], n); got = 0; break; } }
+	sys(NR_close, fd);
+	if (c > 2) pf("%u bytes\n", got);
+	return !got || (want && got != want);
+}
 static const u8 mdays[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 int date_main(int c, char **v)
 {

@@ -40,25 +40,20 @@ static void ls_one(const char *dir, const char *name, int lng)
 }
 static int ls_main(int c, char **v)
 {
-	int i = 1, lng = 0, ret = 0, many; struct stat64 st;
+	int i = 1, lng = 0, ret = 0, many, wide = sys(NR_ioctl, 1, 0x5401, scratch) >= 0; struct stat64 st;
 	for (; i < c && v[i][0] == '-' && v[i][1]; i++) if (strchr(v[i], 'l')) lng = 1;
 	many = c - i > 1;
 	do {
-		const char *d = i < c ? v[i] : "."; long r, o; int fd;
+		const char *d = i < c ? v[i] : "."; char name[NAMELEN] = ""; long r;
 		if ((r = sys(NR_stat64, d, &st)) < 0) { ret = fail(d, r); continue; }
 		if (!ISDIR(st.mode)) { ls_one("", d, lng); pc('\n'); continue; }
 		if (many) pf("%s:\n", d);
-		fd = sys(NR_open, d, 0, 0);
 		int col = 0;
-		while ((r = sys(NR_getdents64, fd, buf, BUF)) > 0)
-			for (o = 0; o < r; ) {
-				struct dirent64 *e = (void *)(buf + o); o += e->reclen;
-				if (e->name[0] == '.') continue;
-				if (lng) { ls_one(d, e->name, 1); pc('\n'); }
-				else { pf("%-12s", e->name); if (++col % 6 == 0) pc('\n'); }
-			}
-		if (!lng && col % 6) pc('\n');
-		sys(NR_close, fd);
+		while (nextname(d, NULL, name, name) > 0) {
+			if (lng || !wide) { ls_one(d, name, lng); pc('\n'); }
+			else { pf("%-12s", name); if (++col % 6 == 0) pc('\n'); }
+		}
+		if (col % 6) pc('\n');
 	} while (++i < c);
 	return ret;
 }
@@ -346,31 +341,36 @@ static int help_main(int c, char **v)
 {
 	const struct applet *a; (void)c; (void)v;
 	ps("Shell: cd exit export set wait, | > >> < & ; && || $VAR $? \"..\" '..' #\n       if CMD; then ..; else ..; fi    while CMD; do ..; done    for X in ..; do ..; done\n\n");
-	for (a = applets; a->name; a++) if (a->help) pf("  %-10s %s\n", a->name, a->help);
+	for (a = applets; a->name; a++) { const char *h = a->name + strlen(a->name) + 1; if (*h != 1) pf("  %-10s %s\n", a->name, h); }
 	return 0;
 }
 #include "web.c"
-int rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **);
+#include "selftest.c"
+int rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **), nc_main(int, char **), get_main(int, char **), edit_main(int, char **);
+#define A(name, fn, help) { name "\0" help, fn }	/* one string: pointers cost RAM */
 const struct applet applets[] = {
-	{ "sh", sh_main, "shell; sh FILE runs a script" }, 
-	{ "help", help_main, "this list" },
-	{ "ls", ls_main, "[-l] [PATH..]" }, { "cat", cat_main, "[FILE..]" }, { "echo", echo_main, "[-n] TEXT" },
-	{ "cp", cp_main, "FROM TO" }, { "mv", mv_main, "FROM TO" }, { "rm", rm_main, "FILE.." },
-	{ "mkdir", mkdir_main, "DIR.." }, { "rmdir", rmdir_main, "DIR.." }, { "touch", touch_main, "FILE.." },
-	{ "grep", grep_main, "[-i] [-v] TEXT [FILE]" }, { "head", head_main, "[-N] [FILE]" }, { "wc", wc_main, "[FILE]" },
-	{ "hexdump", hexdump_main, "[FILE]" }, { "seq", seq_main, "[FROM] TO" },
-	{ "ps", ps_main, "processes" }, { "kill", kill_main, "[-SIG] PID" }, { "free", free_main, "memory" },
-	{ "uptime", uptime_main, "" }, { "uname", uname_main, "[-a]" }, { "dmesg", dmesg_main, "kernel log" },
-	{ "mount", mount_main, "[-t TYPE DEV DIR]" }, { "umount", umount_main, "DIR" },
-	{ "sleep", sleep_main, "SECONDS (0.5 works)" }, { "clear", clear_main, "" },
-	{ "gpio", gpio_main, "all pins | PIN | PIN 0/1 | PIN in/up/down" }, { "adc", adc_main, "0|1|2 (GP26-28)" },
-	{ "temp", temp_main, "chip temperature" }, { "led", led_main, "on|off" },
-	{ "peek", peek_main, "ADDR [COUNT] read registers" }, { "poke", poke_main, "ADDR VALUE" },
-	{ "img", img_main, "image processing; run it for the filters" }, { "rx", rx_main, "FILE SIZE  receive a file over USB" },
-	{ "digit", digit_main, "FILE.pgm  recognize a handwritten digit" },
-	{ "wifi", wifi_main, "[scan | join NAME | on | off | forget]" }, { "passwd", passwd_main, "set the SSH password, turns SSH on" },
-	{ "web", web_main, "on|off  page with status, photo filters, digits" },
-	{ "date", date_main, "Romanian time; TZ=0 date for UTC" }, { "df", df_main, "space in /data" },
-	{ "reboot", reboot_main, "[bootsel]" },
-	{ "crash", crash_main, NULL }, { "true", true_main, NULL }, { "false", false_main, NULL }, { "test", test_main, NULL }, { "[", test_main, NULL },
-	{ NULL, NULL, NULL } };
+	A("sh", sh_main, "shell; sh FILE runs a script"), 
+	A("help", help_main, "this list"),
+	A("ls", ls_main, "[-l] [PATH..]"), A("cat", cat_main, "[FILE..]"), A("echo", echo_main, "[-n] TEXT"),
+	A("cp", cp_main, "FROM TO"), A("mv", mv_main, "FROM TO"), A("rm", rm_main, "FILE.."),
+	A("mkdir", mkdir_main, "DIR.."), A("rmdir", rmdir_main, "DIR.."), A("touch", touch_main, "FILE.."),
+	A("grep", grep_main, "[-i] [-v] TEXT [FILE]"), A("head", head_main, "[-N] [FILE]"), A("wc", wc_main, "[FILE]"),
+	A("hexdump", hexdump_main, "[FILE]"), A("seq", seq_main, "[FROM] TO"),
+	A("ps", ps_main, "processes"), A("kill", kill_main, "[-SIG] PID"), A("free", free_main, "memory"),
+	A("uptime", uptime_main, ""), A("uname", uname_main, "[-a]"), A("dmesg", dmesg_main, "kernel log"),
+	A("mount", mount_main, "[-t TYPE DEV DIR]"), A("umount", umount_main, "DIR"),
+	A("sleep", sleep_main, "SECONDS (0.5 works)"), A("clear", clear_main, ""),
+	A("gpio", gpio_main, "all pins | PIN | PIN 0/1 | PIN in/up/down"), A("adc", adc_main, "0|1|2 (GP26-28)"),
+	A("temp", temp_main, "chip temperature"), A("led", led_main, "on|off"),
+	A("peek", peek_main, "ADDR [COUNT] read registers"), A("poke", poke_main, "ADDR VALUE"),
+	A("img", img_main, "image processing; run it for the filters"), A("rx", rx_main, "FILE SIZE  receive a file over USB"),
+	A("edit", edit_main, "FILE  text editor"),
+	A("digit", digit_main, "FILE.pgm  recognize a handwritten digit"),
+	A("wifi", wifi_main, "[scan | join NAME | on | off | forget]"), A("passwd", passwd_main, "set the SSH password, turns SSH on"),
+	A("get", get_main, "http://HOST/PATH [FILE]  download"), A("nc", nc_main, "HOST PORT  TCP connection"),
+	A("web", web_main, "on|off  page with status, photo filters, digits"),
+	A("date", date_main, "Romanian time; TZ=0 date for UTC"), A("df", df_main, "space in /data"),
+	A("selftest", selftest_main, "checks the board: flash, RAM, clock, radio"),
+	A("reboot", reboot_main, "[bootsel]"),
+	A("crash", crash_main, "\1"), A("true", true_main, "\1"), A("false", false_main, "\1"), A("test", test_main, "\1"), A("[", test_main, "\1"),
+	{ NULL, NULL } };

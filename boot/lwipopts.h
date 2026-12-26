@@ -30,7 +30,7 @@
 #define LWIP_RAW 0
 #define LWIP_DHCP 1
 #define LWIP_DNS 1
-#define DNS_TABLE_SIZE 1
+#define DNS_TABLE_SIZE 2
 #define DNS_MAX_NAME_LENGTH 64
 #define LWIP_IGMP 1
 #define LWIP_MDNS_RESPONDER 1

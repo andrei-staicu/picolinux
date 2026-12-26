@@ -63,18 +63,35 @@ static void blanks(void)
 		else return;
 	}
 }
+static int glob, skip;			/* the last word had an unquoted * or ? (kept as \1 and \2); not running */
+static void plain(char *w) { for (; *w; w++) if (*w < 3) *w = "*?"[*w - 1]; }
+/* The match after `prev` (the word itself first, when nothing fits) as a new word, or NULL. */
+static char *expand(char *w, const char *prev)
+{
+	char name[NAMELEN] = "", dir[96], *s = w, *o = ap; const char *q; u32 n;
+	for (q = w; *q; q++) if (*q == '/') s = (char *)q + 1;
+	n = s - w; if (n >= sizeof dir) return NULL;
+	memcpy(dir, w, n); dir[n] = 0;
+	if (prev) { for (q = prev; *q; q++) if (*q == '/') prev = q + 1; memcpy(name, prev, strlen(prev) + 1); }
+	if (nextname(n ? dir : ".", s, name, name) <= 0) {
+		if (prev) return NULL;
+		for (; *w; w++) put(*w == 1 ? '*' : *w == 2 ? '?' : *w);
+	} else { for (q = dir; *q; q++) put(*q); for (q = name; *q; q++) put(*q); }
+	put(0); return o;
+}
 static int isend(int c) { return !c || strchr(" \t\r\n;&|<>", c) != NULL; }
 /* Reads one expanded word into the arena; NULL at an operator or the end. */
 static char *word(void)
 {
 	char *w; int q = 0;
-	blanks();
+	blanks(); glob = 0;
 	if (isend(*p)) return NULL;
 	for (w = ap; *p && (q || !isend(*p)); ) {
 		if (*p == '\'' && q != '"') { q = q ? 0 : '\''; p++; }
 		else if (*p == '"' && q != '\'') { q = q ? 0 : '"'; p++; }
 		else if (*p == '$' && q != '\'') dollar();
 		else if (*p == '\\' && q != '\'' && p[1]) { p++; put(*p++); }
+		else if (!q && (*p == '*' || *p == '?')) { put(*p++ == '*' ? 1 : 2); glob = 1; }
 		else put(*p++);
 	}
 	if (q) more = 1;
@@ -177,9 +194,15 @@ static int simple(struct cmd *c)
 	if (t) c->argv[0] = "sh", c->argv[1] = "-c", c->argv[2] = t, c->argc = 3;
 	for (;;) {
 		blanks();
-		if (*p == '<') { p++; if (!(c->in = word())) return -1; continue; }
-		if (*p == '>') { p++; c->append = *p == '>'; if (c->append) p++; if (!(c->out = word())) return -1; continue; }
+		if (*p == '<') { p++; if (!(c->in = word())) return -1; plain(c->in); continue; }
+		if (*p == '>') { p++; c->append = *p == '>'; if (c->append) p++; if (!(c->out = word())) return -1; plain(c->out); continue; }
 		if (!(w = word())) break;
+		if (glob && !skip && !strchr(w, '=')) {
+			char *g = NULL;
+			while ((g = expand(w, g))) if (c->argc < NARG) c->argv[c->argc++] = g;
+			continue;
+		}
+		plain(w);
 		if (c->argc < NARG) c->argv[c->argc++] = w;
 	}
 	return (t && c->argc > 3) || !(c->argc || c->in || c->out) ? -1 : 0;
@@ -196,6 +219,7 @@ static int pipeline(int run)
 	}
 	for (;;) {
 		int piped;
+		skip = !run;
 		if ((i = simple(&c))) { if (i == -2) return -1; blanks(); if (!*p && cnt) more = 1; return syntax(); }
 		cnt++;
 		blanks();
@@ -250,7 +274,7 @@ static int compound(int run)
 		}
 	}
 	if (eat("for")) {
-		char *v = word(), *w; const char *words; u32 l;
+		char *v = word(), *w; const char *words; char last[NAMELEN]; u32 l; int many = 0;
 		if (!v || !eat("in")) { if (!*p) more = 1; return syntax(); }
 		words = p; while (word()) ap = v + strlen(v) + 1;
 		space(); if (!eat("do")) { if (!*p) more = 1; return syntax(); }
@@ -258,11 +282,19 @@ static int compound(int run)
 		if (list(0, s_done) < 0) return -1;
 		end = p;
 		l = strlen(v);
-		while (run && !intr && !exiting) {
-			ap = v + l; p = words;
-			*ap++ = '=';
-			if (!(w = word())) { break; }
-			setvar(v); v[l] = 0; words = p; p = top; ap = v + l + 1;
+		while (run && !intr && !exiting) {	/* v holds NAME=VALUE; the raw word sits further on */
+			char *g; const u32 gap = 160;
+			if (v + l + gap + 64 > arena + LINE) return syntax();
+			ap = v + l + gap; p = words; w = word();
+			if (!w) break;
+			v[l] = '='; ap = v + l + 1;
+			if (glob) {
+				if (!(g = expand(w, many ? last : NULL))) { many = 0; words = p; continue; }
+				for (w = g; *w; w++) if (*w == '/') g = w + 1;
+				for (many = 0; g[many] && many < NAMELEN - 1; many++) last[many] = g[many];
+				last[many] = 0;
+			} else { do put(*w); while (*w++); words = p; }
+			setvar(v); v[l] = 0; p = top; ap = v + l + 1;
 			list(1, s_done);
 		}
 		p = end; ap = mark;

@@ -47,7 +47,7 @@ FAST static int isolate(u8 *o)
 	if (edge / ne > lo) { for (i = 0; i < n; i++) px[i] = ~px[i]; lo = 255 - lo; }	/* ink on paper */
 	for (i = 0; i < n; i++) if (px[i] > lo) {
 		x = i % W; y = i / W; if (px[i] > hi) hi = px[i];
-		if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+		x0 = x < x0 ? x : x0; x1 = x > x1 ? x : x1; y0 = y < y0 ? y : y0; y1 = y > y1 ? y : y1;
 	}
 	if (hi < 40 || x1 < x0 + 1 || y1 < y0 + 3) return -1;	/* nothing drawn */
 	lo /= 2; w = x1 - x0 + 1; k = y1 - y0 + 1; n = w > k ? w : k;	/* n source pixels become 20 */

@@ -203,7 +203,18 @@ static const struct tty_operations term_ops = {
 	.write = term_write, .write_room = term_room,
 	.chars_in_buffer = term_pending, .unthrottle = term_unthrottle,
 };
-static const struct tty_port_operations term_port_ops;
+static int term_first(struct tty_port *t, struct tty_struct *tty)
+{
+	SHM->port[t - term_port].used = 1;
+	return 0;
+}
+
+static void term_last(struct tty_port *t)
+{
+	SHM->port[t - term_port].used = 0;
+	ring();
+}
+static const struct tty_port_operations term_port_ops = { .activate = term_first, .shutdown = term_last };
 
 static void term_retry(struct timer_list *t)
 {

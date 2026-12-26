@@ -10,6 +10,15 @@ mcu.logger = new ConsoleLogger(+(process.env.LOG || LogLevel.Error));
 mcu.loadFirmware(uf2, { initChip: false });
 if (process.env.GARBAGE) for (let i = 0x200000; i < 0x400000; i++) mcu.flash[i] = (i * 2654435761) >>> 24; // leftovers of another firmware
 if (mcu.adc?.channelValues) mcu.adc.channelValues[4] = 876; // the temperature sensor at about 27 C
+if (process.env.FLASHIN) mcu.flash.set(fs.readFileSync(process.env.FLASHIN).subarray(0x200000, 0x400000), 0x200000);
+// CUT=ms: lose power that long after the word GO appears, with the last flash operation half done
+const CUT = +(process.env.CUT || 0); let cutAt = Infinity, before: Uint8Array | null = null;
+function cutPower() {
+  const f = mcu.flash as Uint8Array, torn = []; let n = 0;
+  for (let i = 0x200000; i < 0x400000; i++) if (f[i] !== before![i - 0x200000]) { n++; const old = before![i - 0x200000]; if (Math.random() < 0.5) f[i] = Math.random() < 0.5 ? old : old ^ ((old ^ f[i]) & (Math.random() * 256)); }
+  if (process.env.FLASHOUT) fs.writeFileSync(process.env.FLASHOUT, f.subarray(0, 0x400000));
+  process.stderr.write(`\n[power cut at ${simt()}, ${n} bytes were being written]\n`); process.exit(0);
+}
 mcu.reset();
 let cdc = new USBCDC(mcu.usbCtrl);
 let out = '', conn = false;
@@ -73,12 +82,15 @@ const PACED = !!process.env.NET || process.env.RADIO === 'tap';
 function batch() {
   for (let k = 0; k < 40; k++) {
     if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 8388607]) trc[ti++ & 8388607] = p; step1(); } }
+    else if (CUT && cutAt < Infinity) for (let i = 0; i < 1500; i++) mcu.step();	// fine steps: catch single operations
     else if (FAST) {
       // skip idle time, but let nobody outside (network, terminal) see time run faster than real
       const now = mcu.clock.nanos, lim = now + 2e7; mcu.fastForward = !PACED || now / 1e6 < Date.now() - t0;
       for (let i = 0; i < 20000 && mcu.clock.nanos < lim; i++) mcu.step();
     }
     else for (let i = 0; i < 20000; i++) step1();
+    if (CUT) { const changed = () => { for (let i = 0; i < 0x200000; i += 4) if (mcu.flash[0x200000 + i] !== before![i] || mcu.flash[0x200001 + i] !== before![i + 1]) return true; return false; };
+      if (cutAt === Infinity && out.includes('\nGO')) cutAt = mcu.clock.nanos + CUT * 1e6; if (mcu.clock.nanos >= cutAt && (CUT % 4 === 0 || changed())) cutPower(); before = Uint8Array.from(mcu.flash.subarray(0x200000, 0x400000)); }
     if (net) net();
     if (hold > 0) hold--; else if (q.length) { const b = q.shift()!; if (b === 0xfe) hold = 200; else { cdc.sendSerialByte(b); for (let z = 0; z < 60 && q.length > 200 && q[0] !== 0xfe; z++) cdc.sendSerialByte(q.shift()!); } }
   }
@@ -108,6 +120,7 @@ function done(why: string) {
   if (process.env.STK) { for (const [p, pc] of lowpc) process.stderr.write(`low page ${p} free ${lows[p]} pc ${pc.toString(16)} : ${lowst.get(p)}\n`); process.stderr.write('user sp low offsets: ' + [...ulow].map(([k, v]) => v).sort((a, b) => a - b).slice(0, 8).join(' ') + '\n'); }
   if (E_LIVE) fs.writeFileSync('/tmp/live.txt', [...live].map(([a, v]) => a.toString(16) + ' ' + v).join('\n'));
   if (km) fs.writeFileSync('/tmp/km.txt', kml.join('\n'));
+  if (process.env.FLASHOUT) fs.writeFileSync(process.env.FLASHOUT, mcu.flash.subarray(0, 0x400000));
   if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, Buffer.from(mcu.sram));
   try { for (const x of c) process.stderr.write(`pc=${(x.PC ?? x.registers?.pc ?? x.regs?.pc)?.toString(16)} `); } catch {}
   process.exit(0);

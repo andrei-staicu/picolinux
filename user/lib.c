@@ -63,19 +63,23 @@ void pf(const char *f, ...)
 	}
 	va_end(ap);
 }
-static const char *const errs[] = { [1] = "not permitted", [2] = "no such file or directory",
-	[3] = "no such process", [5] = "I/O error", [8] = "not executable", [9] = "bad descriptor",
-	[10] = "no children", [11] = "try again", [12] = "out of memory", [13] = "permission denied",
-	[16] = "busy", [17] = "already exists", [19] = "no such device", [20] = "not a directory",
-	[21] = "is a directory", [22] = "invalid argument", [28] = "no space left",
-	[30] = "read-only file system", [32] = "broken pipe", [38] = "not supported",
-	[39] = "directory not empty" };
+/* number in octal, text: one string, because a table of pointers would live in RAM */
+static const char errs[] =
+	"\001" "not permitted\0" "\002" "no such file or directory\0" "\003" "no such process\0"
+	"\005" "I/O error\0" "\010" "not executable\0" "\011" "bad descriptor\0" "\012" "no children\0"
+	"\013" "try again\0" "\014" "out of memory\0" "\015" "permission denied\0" "\020" "busy\0"
+	"\021" "already exists\0" "\023" "no such device\0" "\024" "not a directory\0"
+	"\025" "is a directory\0" "\026" "invalid argument\0" "\031" "needs a terminal\0"
+	"\034" "no space left\0" "\036" "read-only file system\0" "\040" "broken pipe\0"
+	"\044" "name too long\0" "\046" "not supported\0" "\047" "directory not empty\0"
+	"\107" "not an HTTP answer\0" "\145" "the network is off, see wifi\0" "\150" "connection lost\0"
+	"\156" "no answer\0" "\157" "connection refused\0";
 int fail(const char *what, long e)
 {
 	char b[8]; const char *m = NULL;
 	flush();
 	if (e < 0) e = -e;
-	if (e < (long)(sizeof errs / sizeof *errs)) m = errs[e];
+	{ const char *q; for (q = errs; *q; q += strlen(q) + 1) if (*q == e) m = q + 1; }
 	if (!m) { char *p = b + 7; *p = 0; do *--p = '0' + e % 10; while (e /= 10); m = p; }
 	sys(NR_write, 2, what, strlen(what)); sys(NR_write, 2, ": ", 2);
 	sys(NR_write, 2, m, strlen(m)); sys(NR_write, 2, "\n", 1);
@@ -97,4 +101,27 @@ int cmain(int argc, char **argv, char **envp)
 			return r;
 		}
 	return fail(n, 2);
+}
+/* ---- names ---- */
+static int fits(const char *p, const char *s)	/* \1 stands for *, \2 for ? */
+{
+	for (; *p; p++, s++) {
+		if (*p == 1) { while (*p == 1) p++; for (; ; s++) { if (fits(p, s)) return 1; if (!*s) return 0; } }
+		if (!*s || (*p != 2 && *p != *s)) return 0;
+	}
+	return !*s;
+}
+/* The first name after `prev` in alphabetical order that fits the pattern; hidden ones only on request. */
+int nextname(const char *dir, const char *pat, const char *prev, char *out)
+{
+	long b[80], r, o; char last[NAMELEN]; int fd = sys(NR_open, dir, 0, 0), found = 0;
+	if (fd < 0) return fd;
+	memcpy(last, prev, strlen(prev) + 1);	/* prev and out may be the same */
+	while ((r = sys(NR_getdents64, fd, b, sizeof b)) > 0)
+		for (o = 0; o < r; ) {
+			struct dirent64 *e = (void *)((char *)b + o); const char *n = e->name; o += e->reclen;
+			if ((n[0] == '.' && !(pat && pat[0] == '.')) || strlen(n) >= NAMELEN || (last[0] && strcmp(n, last) <= 0) || (found && strcmp(n, out) >= 0) || (pat && !fits(pat, n))) continue;
+			memcpy(out, n, strlen(n) + 1); found = 1;
+		}
+	sys(NR_close, fd); return found;
 }

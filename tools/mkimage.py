@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lays boot stage, device tree, kernel and root filesystem out in flash; writes .bin and .uf2."""
-import struct, sys
+import struct, sys, zlib
 boot, dtb, kern, root, out = sys.argv[1:]
 parts = [(0, boot, 0x7f000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0x100000), (0x180000, root, 0x80000)]
 img = bytearray()
@@ -10,6 +10,9 @@ for off, path, room in parts:
     img += b'\xff' * (off - len(img)) + d
     print(f'  {0x10000000+off:#010x} {len(d):>8}  {path.split("/")[-1]}')
 img += b'\xff' * (-len(img) % 4096)
+# seal for `selftest`: magic, length and CRC-32 of the image (with these 16 bytes as 0xff)
+assert img[0x7fff0:0x80000] == b'\xff' * 16
+img[0x7fff0:0x80000] = struct.pack('<4sIII', b'PICO', len(img), zlib.crc32(img), 0)
 open(out + '.bin', 'wb').write(img)
 def blk(addr, data, i, n, fam, flags=0x2000):
     return struct.pack('<8I', 0x0A324655, 0x9E5D5157, flags, addr, 256, i, n, fam) + data.ljust(476, b'\0') + struct.pack('<I', 0x0AB16F30)
