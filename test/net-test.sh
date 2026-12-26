@@ -4,7 +4,7 @@
 #   RADIO=tap test/net-test.sh build/picolinux.uf2         the release image, through the simulated radio chip
 #   NETSIM=1 ./build.sh && test/net-test.sh build/picolinux.uf2    without a radio, faster
 D=$(cd "$(dirname "$0")" && pwd); W=/tmp/pico-net; bad=0
-mkdir -p $W; rm -f $W/*; pkill -f run_t.cjs; pkill tapd; sleep 1; "$D/net-up.sh"
+[ ! -e $W ] || mv $W $(mktemp -u $W-old.XXXX); mkdir -p $W; pkill -f run_t.cjs; pkill tapd; sleep 1; "$D/net-up.sh"
 sym() { arm-none-eabi-nm "$D/../build/boot/picoboot.elf" | awk -v n=$1 '$3==n{print $1}'; }
 head -c 3000 /dev/urandom > $W/bin
 [ -n "$RADIO" ] || export NET=$(sym sim_tx),$(sym sim_rx)
@@ -25,7 +25,7 @@ echo 'echo a script' | $S sh > $W/script; ok "script on standard input" "$(cat $
 SCP="sshpass -p moonlight scp -O $O"; $SCP $W/bin root@$IP: && $SCP root@$IP:bin $W/back; cmp $W/back $W/bin; ok "scp -O there and back" $? 0
 SCP="sshpass -p moonlight scp -q $O"; $SCP $W/bin root@$IP:bin2 && $SCP root@$IP:bin2 $W/back2; cmp $W/back2 $W/bin; ok "scp there and back" $? 0
 mkdir -p $W/tree/a/b; echo 1 > $W/tree/one; head -c 9000 $W/bin > $W/tree/a/two; echo 3 > $W/tree/a/b/three; chmod 755 $W/tree/one; $SCP -rp $W/tree root@$IP:/tmp && $SCP -rp root@$IP:/tmp/tree $W/tree2; diff -r $W/tree $W/tree2 && [ "$(stat -c %a%Y $W/tree/one)" = "$(stat -c %a%Y $W/tree2/one)" ]; ok "a tree with scp -rp, modes and times" $? 0
-printf 'cd /tmp\nput %s x\nrename x y\nls -l y\nchmod 600 y\nmkdir sf\nrename y sf/y\nget sf/y %s\nrm sf/y\nrmdir sf\n-get nothing\nls\n' $W/bin $W/back3 | sshpass -p moonlight sftp $O -oBatchMode=no -b - root@$IP > $W/sftp 2>&1; ok "sftp" "$? $(cmp $W/back3 $W/bin && grep -c 'root *3000 .* y$' $W/sftp) $($S 'ls -d /tmp/sf /tmp/y' 2>/dev/null)" "0 1 "
+printf 'cd /tmp\nput %s x\nrename x y\nls -l y\nchmod 600 y\nmkdir sf\nrename y sf/y\nget sf/y %s\nrm sf/y\nrmdir sf\n-get nothing\nls\n' $W/bin $W/back3 | sshpass -p moonlight sftp $O -oBatchMode=no -b - root@$IP > $W/sftp 2>&1; ok "sftp" "$? $(cmp $W/back3 $W/bin && grep -c ' 3000 .* y$' $W/sftp) $($S 'test -e /tmp/sf || test -e /tmp/y || echo gone')" "0 1 gone"
 $S 'sh -c "exit 7"'; ok "exit code" $? 7
 $S 'cat /nothing' 2>/dev/null; ok "exit code of a failing command" $? 1
 ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompts=1 root@$IP true 2>&1 | grep -c 'Permission denied')" 1

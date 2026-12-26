@@ -1,2 +1,3 @@
-# Read by every login shell. For example: alias ll='ls -l'
+# Read by every login shell. For example: export EDITOR=vi
 cat /etc/motd
+alias ll='ls -l'

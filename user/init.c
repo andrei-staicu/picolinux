@@ -115,7 +115,7 @@ static int part(const char **p, u32 x, u32 lo, u32 hi, const char *names)	/* doe
 		else for (k = 0; k < 2; k++) {
 			for (i = 0; names && names[3 * i] && ((q[0] | 32) != names[3 * i] || (q[1] | 32) != names[3 * i + 1] || (q[2] | 32) != names[3 * i + 2]); i++) ;
 			if (names && names[3 * i]) i += lo, q += 3; else if (*q >= '0' && *q <= '9') i = num(q, &q); else return -1;
-			if (!k) a = b = i; else b = i;
+			if (!k) a = b = i; else b = i || lo || !names || !a ? i : 7;	/* mon-sun */
 			if (k || *q != '-') { if (!k && *q == '/') b = hi; break; }
 			q++;
 		}

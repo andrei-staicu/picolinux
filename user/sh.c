@@ -313,8 +313,18 @@ static int job(const char *n, int stopped)	/* a new one in the list: its number 
 static int which(const char *s)	/* %2 or 2; without: the last one */
 { int i; if (s) { i = num(s + (*s == '%'), NULL); return i > 0 && i < 6 && jobs[i - 1].pg ? i - 1 : -1; } for (i = 4; i >= 0 && !jobs[i].pg; i--) ; return i; }
 static void joblist(int all) { int i; for (i = 0; i < 5; i++) if (jobs[i].pg) { int gone = sys(NR_kill, -jobs[i].pg, 0) < 0; if (all || gone) pf("[%d]  %-8s %s\n", i + 1, gone ? "Done" : jobs[i].stopped ? "Stopped" : "Running", jobs[i].name); if (gone) jobs[i].pg = 0; } }
+/* Opening a named pipe waits for the other side, and until exec the child holds up this process: so the program is
+ * started by a shell of its own, `sh -c 'exec "$@" <PIPE'`, which can wait alone. */
+static int isfifo(const char *f) { struct stat64 st; return f && sys(NR_stat64, f, &st) >= 0 && (st.mode & S_IFMT) == 0010000; }
+static void __attribute__((noinline)) aside(struct cmd *c)
+{
+	char *t = ap, *o; const char *in = isfifo(c->r.in) ? c->r.in : NULL, *out = isfifo(c->r.out) ? c->r.out : NULL; if ((!in && !out) || c->argc > c->max - 5 || (in && strchr(in, '\'')) || (out && strchr(out, '\''))) return;
+	o = t; puts_("exec \"$@\"", 1); if (in) puts_(" <'", 1), puts_(in, 1), put('\''), c->r.in = NULL; if (out) puts_(" >'", 1), puts_(out, 1), put('\''), c->r.out = NULL; put(0);
+	memmove(c->argv + 4, c->argv, 4 * (c->argc + 1)); c->argv[0] = "sh"; c->argv[1] = "-c"; c->argv[2] = o; c->argv[3] = "sh"; c->argc += 4;
+}
 static int spawn(struct cmd *c, int in, int out, int bg, int last)
 {
+	if (c->r.in || c->r.out) aside(c);
 	if (!strcmp(c->argv[0], "kill")) { int i, k; for (i = 1; i < c->argc; i++) if (c->argv[i][0] == '%' && (k = which(c->argv[i])) >= 0) { char *z = ap + 12; u32 v = jobs[k].pg; put(0); if (z < aend) { ap = z; *--z = 0; do *--z = '0' + v % 10; while (v /= 10); c->argv[i] = z; } } }
 	char b[96]; const char *path = find(c->argv[0], b); int pid; volatile long err = 0;
 	if (!path) { status = 127; if (!c->r.err && !(c->r.dup && c->r.out)) fail(c->argv[0], strchr(c->argv[0], '/') ? 2 : 127); return -1; }

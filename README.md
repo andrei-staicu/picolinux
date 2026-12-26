@@ -2,9 +2,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history and job control, about 140 of the usual commands with their usual options, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, Wi-Fi, an SSH server, `ping`, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. Of the 420 KB Linux manages, 304 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, about 170 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 416 KB Linux manages, FREEKB KB are free once the shell is up.
 
-> **Status: 1.6, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.7, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -38,14 +38,14 @@ The radio is 2.4 GHz only.
     web on                     # starts the page at http://pico.local; off by default
     wifi country RO            # optional: allows the channels of your country (12 and 13 in Europe)
 
-From any computer on the same network (two sessions at a time):
+From any computer on the same network (two sessions at a time, and beside them two connections for the web page or for programs on the board):
 
     ssh root@pico.local
     ssh -t root@pico.local 'img /usr/share/moon.pgm edges'      # draws in the terminal
     ssh root@pico.local 'img - blur edges' < in.pgm > out.pgm
     ssh root@pico.local 'cat > notes' < notes.txt
     ssh root@pico.local sh < script.sh
-    scp -O script.sh root@pico.local:
+    scp script.sh root@pico.local:        # also scp -r, sftp, sshfs and file managers that know SFTP
 
 To log in without typing the password, give the board your public key (up to four, ed25519 only; `ssh-keygen -t ed25519` makes one):
 
@@ -56,7 +56,7 @@ OpenSSH 10.1 and newer print a warning about a missing post-quantum key exchange
 
 `hostname NAME` changes the name, also on the network (NAME.local).
 
-Whoever knows the SSH password controls the board completely, and the web page has no password at all: it offers only the board's status, the LED, the photo filters, the digit reader and the oscilloscope. Do not forward either port to the internet.
+Whoever knows the SSH password controls the board completely, and the web page has no password at all: it offers only the board's status, the LED, the photo filters, the digit reader, the oscilloscope, the pins that you name with `web on 15 16`, and what you put into `/root/www`. Do not forward either port to the internet.
 
 ## Using it
 What works as on any Linux:
@@ -68,6 +68,34 @@ What works as on any Linux:
     sed -i 's/600/60/' script.sh; sort -t: -k2 -n data | uniq -c | head
     wget https://example.com/data.csv; curl -d 'temp=21' http://192.168.1.5:8080/
     while true; do echo "$(date) $(temp)"; sleep 10; done >> log &
+
+The words of a command complete with Tab (`wifi j`Tab), `man NAME` explains the options, and `man -k WORD` searches.
+
+### To and from other computers
+    ssh-keygen; ssh me@192.168.1.5 uptime         # keys or passwords; known computers are remembered
+    scp log me@192.168.1.5:backup/
+    mqtt pub -h 192.168.1.5 -t pico/temp -m 21.5  # or mosquitto_pub, with the same options
+    mqtt sub -h 192.168.1.5 -t light | while read x; do led $x; done
+    curl -u name:password -d @data.json https://example.com/api
+
+### Things that run by themselves
+    crontab -e                            # */10 * * * * temp >> /root/temperatures
+    service thermo enable                 # /etc/init.d/thermo, a script that goes on running, starts with the board
+    service                               # what runs, since when; one that fails starts again
+    dmesg -w                              # what they print, and messages of the kernel; logger adds to it
+
+All of this is done by `init`, so it costs no memory until something runs.
+
+### Web pages of your own
+`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input):
+
+    mkdir www; cp /usr/share/examples/page.sh www/index.cgi       # http://pico.local is yours now, /board the board's
+
+### Packages
+    nano /etc/pkg.conf                    # the address of a repository, and its key
+    pkg update; pkg search game; pkg install life; pkg upgrade; pkg remove life
+
+There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (`packages/` has two recipes): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
 
 ## Programming on the board
     cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes
@@ -96,6 +124,8 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
     while button wait; do led toggle; done   # BOOTSEL, the only button on the board
     pwm 15 1000 50; scope 0 100000        # a wire from GP15 to GP26: draws the signal
     i2c scan; i2c read 0x50 0 16          # sensors on GP4 and GP5
+    dmesg -w | oled                       # a display with an SSD1306 on the same pins, as a small terminal
+    oled -b "$(temp)"; oled img < /tmp/x  # large letters; pictures
     uart 9600                             # serial port on GP0 and GP1
     crash; crash stack; dmesg             # broken programs die alone
 
@@ -103,11 +133,11 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
 
 | Where | What |
 |---|---|
-| `/etc`, `/root`, `/usr/local/bin` | in flash, survive restarts and updates (they are part of `/data`, 2 MB). A power cut while writing does not damage other files |
+| `/etc`, `/root`, `/usr/local` | in flash, survive restarts and updates (they are part of `/data`, 2 MB). A power cut while writing does not damage other files |
 | `/tmp` | in RAM |
 | `/bin`, `/usr/share` | part of the image, read-only |
 
-What is different from a big distribution: everybody is root; there are no packages, programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
+What is different from a big distribution: everybody is root; programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
 
 ## How it fits
 | Where | What |
@@ -116,14 +146,14 @@ What is different from a big distribution: everybody is root; there are no packa
 | flash 0x1007f000 | device tree |
 | flash 0x10080000, 761 KB | kernel, executed in place |
 | flash 0x10160000, 37 KB | C library for programs made on the board or with the kit, one copy for all |
-| flash 0x10180000, 366 KB | read-only root file system; programs also run straight from flash |
+| flash 0x10180000, ROOTKB KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
-| RAM, 472 KB | Linux, on core 0 |
-| RAM, 40 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
+| RAM, 468 KB | Linux, on core 0 |
+| RAM, 44 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
 
 Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", reached through a mailbox in shared RAM and an inter-core interrupt, and it sleeps until there is something to do. It also writes the flash, because nothing can execute from flash during a write.
 
-A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 304 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
+A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to FREEKB KB. The programs are one binary that runs in place, so each running command costs 8 KB.
 
 When something breaks:
 - a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register, since there is no MMU)
@@ -134,13 +164,13 @@ When something breaks:
 ## Source
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
-- `user/`: init, shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, written from scratch without a C library; `digit.c` and the web page
+- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), packages (`pkg.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
 - `picolyne/`: the language: its compiler, the code generator behind it, runtime, guide, examples and tests
 - `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
-- `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 129 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls_test.py`), `pack.sh`, `awk.sh`
+- `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls_test.py`), `pack.sh`, `awk.sh`, `pkg.sh` with power cuts, `keys.py` for the keyboard
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
@@ -155,7 +185,8 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/run.sh build/picolinux.uf2 commands.txt
     test/pc.sh /tmp/pc && test/cases.py compare /tmp/pc/run.sh   # the programs alone, on the PC; root, qemu-user
     test/power-cut.sh build/picolinux.uf2
-    RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass; through a simulated CYW43439
+    RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass, sshd, mosquitto; through a simulated CYW43439
+    test/pkg.sh /tmp/pc/r /tmp/pc/run.sh; test/keys.py /tmp/pc/run.sh
 
 The digit network has 11,274 weights of 8 bits. It gets 99.3% of the 10,000 MNIST test images right, and 99.1% when they are redrawn at another size and go through the cropping and centering that real pictures need (95.6% for a very thin pen).
 

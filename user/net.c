@@ -96,10 +96,22 @@ int sshkey_main(int c, char **v)
 	if (!n && load("/etc/ssh_password", in, 2) < 0) ps("There is no password either: set one now with passwd, or only USB will work.\n");
 	return 0;
 }
+/* The address that /etc/hosts has for a name, or the name itself */
+static const char *hosts(const char *name, char *ip)
+{
+	char l[128]; int fd = sys(NR_open, "/etc/hosts", 0, 0), n = 0, k; char ch; long r; u32 m = strlen(name); if (fd < 0) return name;
+	do {
+		r = sys(NR_read, fd, &ch, 1); if (r == 1 && ch != '\n') { if (n < 127) l[n++] = ch <= ' ' ? ' ' : ch; continue; }
+		for (l[n] = 0, k = 0; l[k] && l[k] != ' ' && l[k] != '#'; k++) ;
+		if (k && k < 16 && l[k] == ' ' && !strchr(l, ':')) { const char *q = l + k; while ((q = strstr(q + 1, name))) if (q[-1] == ' ' && (!q[m] || q[m] == ' ' || q[m] == '#')) { memcpy(ip, l, k); ip[k] = 0; sys(NR_close, fd); return ip; } }
+		n = 0;
+	} while (r == 1);
+	sys(NR_close, fd); return name;
+}
 /* A TCP connection as a file descriptor, or a negative error. */
 int dial(const char *host, const char *port, char *line)
 {
-	char q[96], r[16]; struct termios t; int i, fd; long e; u32 n = strlen(host), m = strlen(port); char tty[] = "/dev/hvc0";
+	char q[96], r[16], ip[16]; struct termios t; int i, fd; long e; u32 n, m = strlen(port); char tty[] = "/dev/hvc0"; host = hosts(host, ip); n = strlen(host);
 	if (n + m > 70) return -36;
 	memcpy(q, "dial ", 5); memcpy(q + 5, host, n); q[5 + n] = ' '; memcpy(q + 6 + n, port, m + 1);
 	if ((e = pico(q, r, sizeof r)) < 0) return e;
@@ -209,7 +221,7 @@ again:
 /* ---- names and addresses ---- */
 static int lookup(const char *name, char *ip)		/* 0 or a negative error */
 {
-	char q[80] = "look "; u32 n = strlen(name), i; long r; if (n > 63) return -36;
+	char q[80] = "look "; u32 n, i; long r; name = hosts(name, ip); n = strlen(name); if (n > 63) return -36;
 	memcpy(q + 5, name, n + 1); if ((r = pico(q, NULL, 0)) < 0) return r;
 	for (i = 0; i < 100; i++, nap(i < 10 ? 20 : 100)) { if ((r = pico("looked", ip, 20)) < 0) return r; if (ip[0] == '-') return -113; if (ip[0] != 'b') return 0; }
 	return -110;

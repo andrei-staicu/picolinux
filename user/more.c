@@ -170,20 +170,19 @@ static void prim(char *o)
 	if (!strcmp(w, "length") && *xv) { prim(o); number(o, strlen(o)); return; }
 	if (!strcmp(w, "substr") && *xv) { char b[128]; int p, n; prim(o); prim(b); if (!whole(b, &p)) p = 0; prim(b); if (!whole(b, &n)) n = 0; if (p < 1 || n < 1 || p > (int)strlen(o)) o[0] = 0; else { if (n > (int)strlen(o + p - 1)) n = strlen(o + p - 1); cut(o, o + p - 1, n); } return; }
 	if (!strcmp(w, "index") && *xv) { char b[128]; int i; prim(o); prim(b); for (i = 0; o[i] && !strchr(b, o[i]); i++) ; number(o, o[i] ? i + 1 : 0); return; }
-	if (!strcmp(w, "match") && *xv) { char b[128], c[128]; prim(b); prim(c); matched(o, b, c); return; }
+	if (!strcmp(w, "match") && *xv) { char *b = LB + 400, c[128]; prim(o); prim(c); memcpy(b, o, 128); matched(o, b, c); return; }
 	cut(o, w, strlen(w));
 }
 static int nought(const char *s) { int v; return !*s || (whole(s, &v) && !v); }
 static int xe(int level, char *o)
 {
 	char b[128]; int k, l, x, y, z;
-	if (level > 6) { prim(o); return 0; }
-	xe(level + 1, o);
-	while ((k = xop(*xv, &l)) && l == level) {
-		xv++; xe(level + 1, b); z = whole(o, &x) & whole(b, &y);
+	prim(o);
+	while ((k = xop(*xv, &l)) && l >= level) {	/* a stronger one behind it is done first */
+		xv++; xe(l + 1, b); z = whole(o, &x) & whole(b, &y);
 		if (k == 1) { if (nought(o)) cut(o, nought(b) ? "0" : b, 127 < strlen(b) ? 127 : strlen(nought(b) ? "0" : b)); continue; }
 		if (k == 2) { if (nought(o) || nought(b)) cut(o, "0", 1); continue; }
-		if (k == 15) { char s[128]; memcpy(s, o, 128); matched(o, s, b); continue; }
+		if (k == 15) { memcpy(LB + 400, o, 128); matched(o, LB + 400, b); continue; }
 		if (k < 10) { int d = z ? x < y ? -1 : x > y : strcmp(o, b); number(o, k < 5 ? !d : k == 5 ? !!d : k == 6 ? d < 0 : k == 7 ? d <= 0 : k == 8 ? d > 0 : d >= 0); continue; }
 		if (!z) wrong("non-integer argument");
 		if (k > 12 && !y) wrong("division by zero");
