@@ -34,18 +34,23 @@ static int i2c_step(u32 cmd)	/* one byte; the byte read, or -1 when nobody answe
 	(void)R32(ib + 0x54); return -1;
 }
 static void i2c_to(u32 addr) { R32(ib + 0x6c) = 0; R32(ib + 4) = addr; R32(ib + 0x6c) = 1; }
-int i2c_main(int c, char **v)
+static u32 i2c_setup(void)	/* the pins and 100 kHz; the address of the peripheral, 0 after a message */
 {
-	const char *e = NULL; int sda = 4, i, r = 0, found = 0; u32 a, n;
-	for (i = 0; environ[i]; i++) if (!strncmp(environ[i], "SDA=", 4)) e = environ[i] + 4;
-	if (e && (sda = pin(e)) < 0) return 1;
-	if (sda & 1 || sda == 28) { ps("SDA must be an even pin; SCL is the next one\n"); return 1; }
-	if (c < 2 || !((c == 2 && !strcmp(v[1], "scan")) || (c >= 4 && (!strcmp(v[1], "read") || !strcmp(v[1], "write"))))) {
-		ps("usage: i2c scan\n       i2c read ADDRESS REGISTER [COUNT]\n       i2c write ADDRESS BYTE..\nSDA is GP4 and SCL is GP5; SDA=8 moves them to GP8 and GP9\n"); return 1; }
+	const char *e = env("SDA"); int sda = 4;
+	if (e && (sda = pin(e)) < 0) return 0;
+	if (sda & 1 || sda == 28) { ps("SDA must be an even pin; SCL is the next one\n"); return 0; }
 	ib = sda & 2 ? 0x40098000 : 0x40090000;
 	route(sda, 3, 0x5a); route(sda + 1, 3, 0x5a);	/* pull-ups on */
 	R32(ib + 0x6c) = 0; R32(ib) = 1 | 2 << 1 | 1 << 5 | 1 << 6 | 1 << 8; R32(ib + 0x3c) = 0; R32(ib + 0x38) = 0;
-	R32(ib + 0x1c) = 600; R32(ib + 0x20) = 900; R32(ib + 0xa0) = 56; R32(ib + 0x7c) = 46;	/* 100 kHz */
+	R32(ib + 0x1c) = 600; R32(ib + 0x20) = 900; R32(ib + 0xa0) = 56; R32(ib + 0x7c) = 46;
+	return ib;
+}
+int i2c_main(int c, char **v)
+{
+	int i, r = 0, found = 0; u32 a, n;
+	if (c < 2 || !((c == 2 && !strcmp(v[1], "scan")) || (c >= 4 && (!strcmp(v[1], "read") || !strcmp(v[1], "write"))))) {
+		ps("usage: i2c scan\n       i2c read ADDRESS REGISTER [COUNT]\n       i2c write ADDRESS BYTE..\nSDA is GP4 and SCL is GP5; SDA=8 moves them to GP8 and GP9\n"); return 1; }
+	if (!i2c_setup()) return 1;
 	if (v[1][0] == 's') {
 		for (a = 8; a < 0x78; a++) { i2c_to(a); if (i2c_step(1 << 8 | 1 << 9) >= 0) pf("0x%02x\n", a), found = 1; }
 		if (!found) ps("nothing answers\n");

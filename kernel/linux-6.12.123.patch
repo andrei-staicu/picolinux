@@ -1025,7 +1025,7 @@ index 5dffc4f53..a6069d553 100644
  /* Flags for a single printk record. */
  enum printk_info_flags {
 diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
-index f3d897ca6..b8d426819 100644
+index f3d897ca6..3ae5734e3 100644
 --- a/kernel/printk/printk.c
 +++ b/kernel/printk/printk.c
 @@ -360,7 +360,7 @@ static int console_locked;
@@ -1046,6 +1046,18 @@ index f3d897ca6..b8d426819 100644
  
  #if CONFIG_LOG_BUF_SHIFT <= PRB_AVGBITS
  #error CONFIG_LOG_BUF_SHIFT value too small.
+@@ -927,7 +927,10 @@ static int devkmsg_open(struct inode *inode, struct file *file)
+ 			return err;
+ 	}
+ 
+-	user = kvmalloc(sizeof(struct devkmsg_user), GFP_KERNEL);
++	/* three kilobytes of buffers are only for readers */
++	user = kvmalloc((file->f_flags & O_ACCMODE) == O_WRONLY ?
++			offsetof(struct devkmsg_user, pbufs) :
++			sizeof(struct devkmsg_user), GFP_KERNEL);
+ 	if (!user)
+ 		return -ENOMEM;
+ 
 diff --git a/kernel/resource.c b/kernel/resource.c
 index 5b0e2c43f..ff41abb90 100644
 --- a/kernel/resource.c

@@ -200,19 +200,33 @@ static char *field(char **s)
 	for (e = f; *e && *e != ' ' && *e != '\n' && *e != '\t'; e++) ;
 	*s = *e ? e + 1 : e; *e = 0; return f;
 }
+/* The next path that fits pattern w, behind the one that has been put together from `o` on; in every directory
+ * the search goes on where `prev`, the last result, has its part of the name. */
+static int seek(char *o, char *w, const char *prev, int deep)
+{
+	char name[NAMELEN], pat[NAMELEN], *at = ap, *q, *s; struct stat64 st; u32 n; int r;
+	for (s = q = w; *q && *q > 3; q++) if (*q == '/') s = q + 1;	/* names without a pattern */
+	if (!*q) s = q;
+	while (w < s) put(*w++); *ap = 0;
+	if (prev) prev += ap - at;
+	if (!*w) return !prev && sys(NR_lstat64, o, &st) >= 0;
+	for (n = 0; w[n] && w[n] != '/'; n++) ; if (n >= NAMELEN || deep > 5) return 0;
+	memcpy(pat, w, n); pat[n] = 0; w += n; at = ap; name[0] = 0;
+	if (prev) {
+		for (n = 0; prev[n] && prev[n] != '/' && n < NAMELEN - 1; n++) name[n] = prev[n]; name[n] = 0;
+		if (*w) { puts_(name, 1); if (seek(o, w, prev + n, deep + 1)) return 1; }
+	}
+	for (;;) {
+		ap = at; *ap = 0; r = nextname(at > o ? o : ".", pat, name, name); if (r <= 0) return 0;
+		puts_(name, 1); if (!*w || seek(o, w, NULL, deep + 1)) return 1;
+	}
+}
 /* The match after `prev` (the word itself first, when nothing fits) as a new word, or NULL. */
 static char *expand(char *w, const char *prev)
 {
-	char name[NAMELEN] = "", dir[96], *s = w, *o = ap; const char *q; u32 n;
-	for (q = w; *q; q++) if (*q == '/') s = (char *)q + 1;
-	n = s - w; if (n >= sizeof dir) return NULL;
-	memcpy(dir, w, n); dir[n] = 0; plain(dir);
-	if (prev) { for (q = prev; *q; q++) if (*q == '/') prev = q + 1; if (strlen(prev) >= NAMELEN) return NULL; memcpy(name, prev, strlen(prev) + 1); }
-	if (nextname(n ? dir : ".", s, name, name) <= 0) {
-		if (prev) return NULL;
-		puts_(w, 1); put(0); plain(o); return o;
-	}
-	puts_(dir, 1); puts_(name, 1); put(0); return o;
+	char *o = ap;
+	if (!seek(o, w, prev, 0)) { ap = o; if (prev) return NULL; puts_(w, 1); put(0); plain(o); return o; }
+	put(0); return o;
 }
 static int isend(int c) { return !c || strchr(" \t\r\n;&|<>()", c) != NULL; }
 /* Reads one expanded word into the arena; NULL at an operator or the end. */
@@ -299,8 +313,18 @@ static int job(const char *n, int stopped)	/* a new one in the list: its number 
 static int which(const char *s)	/* %2 or 2; without: the last one */
 { int i; if (s) { i = num(s + (*s == '%'), NULL); return i > 0 && i < 6 && jobs[i - 1].pg ? i - 1 : -1; } for (i = 4; i >= 0 && !jobs[i].pg; i--) ; return i; }
 static void joblist(int all) { int i; for (i = 0; i < 5; i++) if (jobs[i].pg) { int gone = sys(NR_kill, -jobs[i].pg, 0) < 0; if (all || gone) pf("[%d]  %-8s %s\n", i + 1, gone ? "Done" : jobs[i].stopped ? "Stopped" : "Running", jobs[i].name); if (gone) jobs[i].pg = 0; } }
+/* Opening a named pipe waits for the other side, and until exec the child holds up this process: so the program is
+ * started by a shell of its own, `sh -c 'exec "$@" <PIPE'`, which can wait alone. */
+static int isfifo(const char *f) { struct stat64 st; return f && sys(NR_stat64, f, &st) >= 0 && (st.mode & S_IFMT) == 0010000; }
+static void __attribute__((noinline)) aside(struct cmd *c)
+{
+	char *t = ap, *o; const char *in = isfifo(c->r.in) ? c->r.in : NULL, *out = isfifo(c->r.out) ? c->r.out : NULL; if ((!in && !out) || c->argc > c->max - 5 || (in && strchr(in, '\'')) || (out && strchr(out, '\''))) return;
+	o = t; puts_("exec \"$@\"", 1); if (in) puts_(" <'", 1), puts_(in, 1), put('\''), c->r.in = NULL; if (out) puts_(" >'", 1), puts_(out, 1), put('\''), c->r.out = NULL; put(0);
+	memmove(c->argv + 4, c->argv, 4 * (c->argc + 1)); c->argv[0] = "sh"; c->argv[1] = "-c"; c->argv[2] = o; c->argv[3] = "sh"; c->argc += 4;
+}
 static int spawn(struct cmd *c, int in, int out, int bg, int last)
 {
+	if (c->r.in || c->r.out) aside(c);
 	if (!strcmp(c->argv[0], "kill")) { int i, k; for (i = 1; i < c->argc; i++) if (c->argv[i][0] == '%' && (k = which(c->argv[i])) >= 0) { char *z = ap + 12; u32 v = jobs[k].pg; put(0); if (z < aend) { ap = z; *--z = 0; do *--z = '0' + v % 10; while (v /= 10); c->argv[i] = z; } } }
 	char b[96]; const char *path = find(c->argv[0], b); int pid; volatile long err = 0;
 	if (!path) { status = 127; if (!c->r.err && !(c->r.dup && c->r.out)) fail(c->argv[0], strchr(c->argv[0], '/') ? 2 : 127); return -1; }
@@ -495,6 +519,7 @@ static void call(const char *body, struct cmd *c)
 }
 static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 {
+	char *reply[2];
 	char **v = c->argv + 1, *m = ap, *b, *e; int raw = 0, quiet = 0, n = 0, eof = 0, esc = 0; const char *ifs = getvar("IFS", 3); u8 ch; struct { int fd; short ev, re; } pl = { 0, 1, 0 }; struct termios t;
 	for (; *v && v[0][0] == '-'; v++) { if (strchr(*v, 'r')) raw = 1; if (strchr(*v, 's')) quiet = 1; if (strchr(*v, 'p') && v[1]) { flush(); ofd = 2; ps(*++v); flush(); ofd = 1; } }
 	quiet = quiet && term(0, &t); if (quiet) { struct termios u = t; u.l &= ~8; sys(NR_ioctl, 0, 0x5402, &u); }
@@ -507,7 +532,7 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 		put(ch); esc = 0;
 	}
 	if (quiet) sys(NR_ioctl, 0, 0x5402, &t), ps("\n");
-	put(0); e = ap; over = 0; if (!*v) { static char *reply[] = { "REPLY", NULL }; v = reply; }
+	put(0); e = ap; over = 0; if (!*v) reply[0] = "REPLY", reply[1] = NULL, v = reply;
 	for (; *v; v++, n++) {
 		char *f; while (*b && *b <= ' ' && strchr(ifs, *b)) b++;
 		f = b;
@@ -872,13 +897,44 @@ static void draw(const char *pr, const char *b, u32 n, u32 cur)	/* a long line s
 	slid = off; pf("\r%s", pr); for (i = off; i < n; i++) { if ((b[i] & 0xc0) != 0x80 && x++ >= room) break; pc(b[i]); }
 	pf("\033[K\r\033[%uC", plen + chars(b, off, cur)); flush();
 }
+/* The words that a command understands (wifi scan, join..), taken from its help text, and the names of variables. */
+static u32 subtab(char *b, u32 n, u32 max, u32 at, u32 s, int again)
+{
+	char cmd[16], best[32]; u32 k, l, m = n - s, bl = 0; int hits = 0, pass, i, var = b[s] == '$'; const struct applet *a = NULL; const char *h, *w;
+	for (k = 0; k < 15 && at + k < n && b[at + k] != ' '; k++) cmd[k] = b[at + k]; cmd[k] = 0;
+	if (!var && !(a = command(cmd))) return 0;
+	for (pass = 0; pass < 1 + again; pass++) {
+		if (var) for (i = 0; env_[i]; i++) { for (l = 0; env_[i][l] != '='; l++) ; if (l > 30 || l < m - 1 || strncmp(env_[i], b + s + 1, m - 1)) continue; if (pass) { ps("\r\n$"); for (k = 0; k < l; k++) pc(env_[i][k]); continue; } if (!hits++) memcpy(best + 1, env_[i], l), best[0] = '$', bl = l + 1; else for (k = 1; k < bl; k++) if (k > l || best[k] != env_[i][k - 1]) bl = k; }
+		else for (h = helptext(a, &w); h < w - 1; h += l + !l) {
+			for (l = 0; (h[l] >= 'a' && h[l] <= 'z') || (h[l] == '-' && l); l++) ;
+			if (l < 2 || (h[l] != ' ' && h[l] != ']' && h[l] != '|') || (h > helptext(a, &w) && h[-1] != ' ' && h[-1] != '[')) { while (h + l < w - 1 && h[l] != ' ' && h[l] != '[' && h[l] != '|') l++; continue; }
+			if (l < m || l > 30 || strncmp(h, b + s, m)) continue;
+			if (pass) { ps(hits ? "\r\n" : "  "); hits = 0; for (k = 0; k < l; k++) pc(h[k]); continue; }
+			if (!hits++) memcpy(best, h, l), bl = l; else for (k = 0; k < bl; k++) if (k >= l || best[k] != h[k]) bl = k;
+		}
+		if (!hits && !pass) return 0;
+		if (pass) ps("\r\n");
+	}
+	if (hits > 1 && again) return n;
+	if (hits == 1 && bl < 31 && !again) best[bl++] = ' ';
+	if (again) return n;
+	for (k = m; k < bl && n < max - 1; k++) b[n++] = best[k];
+	return n;
+}
 /* Completes the last word. The second time, or when it leads nowhere, shows what there is. */
 static u32 tab(char *b, u32 n, u32 max, int again)
 {
-	char *const d = arena; char dir[96], best[64]; u32 s = n, sl, k, bl = 0, x = 0, wide = 0; int fd, hits = 0, first, pass; long r, o; const char *path = NULL;
+	char *const d = arena; char dir[96], best[64]; u32 s = n, sl, k, bl = 0, x = 0, wide = 0; int fd, hits = 0, first, pass, dirs = 0; long r, o; const char *path = NULL;
 	while (s && !strchr(" |;&<>=", b[s - 1])) s--;
 	for (k = s; k && b[k - 1] == ' '; k--) ;
-	first = !k || strchr("|;&", b[k - 1]) || (k > 3 && !strncmp(b + k - 4, "sudo", 4));
+	first = !k || strchr("|;&", b[k - 1]);
+	if (!first) {	/* the command in front of it */
+		u32 at = k, l, r; for (; at && !strchr("|;&", b[at - 1]); at--) ; while (b[at] == ' ') at++;
+		for (l = at; b[l] != ' '; l++) ;
+		first = l == k && (!strncmp(b + at, "sudo ", 5) || !strncmp(b + at, "man ", 4) || !strncmp(b + at, "which ", 6) || !strncmp(b + at, "watch ", 6) || !strncmp(b + at, "time ", 5) || !strncmp(b + at, "nohup ", 6));
+		dirs = !strncmp(b + at, "cd ", 3) || !strncmp(b + at, "rmdir ", 6);
+		if (!first && (b[s] == '$' || (!strchr(b + s, '/') && b[k] == ' ')) && (r = subtab(b, n, max, at, s, again))) return r;
+	}
 	for (sl = n; sl > s && b[sl - 1] != '/'; sl--) ;
 	for (pass = 0; pass < 1 + again; pass++) {
 		if (pass && hits < 2) break;
@@ -898,7 +954,7 @@ static u32 tab(char *b, u32 n, u32 max, int again)
 			while ((r = sys(NR_getdents64, fd, d, 512)) > 0)
 				for (o = 0; o < r; ) {
 					struct dirent64 *e = (void *)(d + o); u32 l = strlen(e->name); o += e->reclen;
-					if ((e->name[0] == '.' && b[sl] != '.') || l >= sizeof best - 1 || strncmp(e->name, b + sl, n - sl) || l < n - sl || (e->name[0] == '.' && (!e->name[1] || (e->name[1] == '.' && !e->name[2])))) continue;
+					if ((dirs && e->type != 4 && e->type != 10) || (e->name[0] == '.' && b[sl] != '.') || l >= sizeof best - 1 || strncmp(e->name, b + sl, n - sl) || l < n - sl || (e->name[0] == '.' && (!e->name[1] || (e->name[1] == '.' && !e->name[2])))) continue;
 					if (l > wide) wide = l;
 					if (!hits++) { memcpy(best, e->name, l + 1); bl = l; { char t[164]; struct stat64 st; u32 m = strlen(dir); memcpy(t, dir, m); t[m] = '/'; memcpy(t + m + 1, best, l + 1); best[bl++] = sys(NR_stat64, t, &st) >= 0 && ISDIR(st.mode) ? '/' : ' '; } }
 					else for (k = 0; k < bl; k++) if (k >= l || best[k] != e->name[k]) bl = k;

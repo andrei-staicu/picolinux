@@ -9,11 +9,13 @@ void sha256(u32 *h, const u8 *p); extern const u32 shak[];		/* text.c */
 #define BIG 129				/* words of the largest number, and one */
 struct hash { u32 h[8], n; u8 b[64]; };
 struct dir { u8 key[32], iv[12], secret[32]; u32 seq; };
+#define NREC (5 + 16384 + 256 + 4)
+#define NHS 16384
 struct tls {
 	int fd; char line[8]; u8 aes, plain, over, bad; const char *why;
 	struct dir in, out; struct hash log;
-	u8 rec[5 + 16384 + 256 + 4]; u32 have; u8 *data; u32 left;	/* a record from the net; what of it has not been read */
-	u8 hs[16384]; u32 nhs, used;			/* handshake messages, put together */
+	u8 *rec; u32 have; u8 *data; u32 left;	/* a record from the net; what of it has not been read */
+	u8 *hs; u32 nhs, used;				/* handshake messages, put together; only until it is done */
 	u32 num[8][BIG], tmp[BIG + 2], pt[24][12];		/* numbers for the signatures */
 	u8 buf[1200], rk[176]; u32 hm[16][4];
 };
@@ -352,7 +354,7 @@ static int record(void)
 {
 	u8 *b = T->rec, nonce[12], tag[16]; u32 n, need; long r; int type; crypto_aead_ctx a;
 	for (;;) {
-		need = T->have < 5 ? 5 : 5 + (b[3] << 8 | b[4]); if (need > sizeof T->rec) return T->why = "a record is too long", -1;
+		need = T->have < 5 ? 5 : 5 + (b[3] << 8 | b[4]); if (need > NREC) return T->why = "a record is too long", -1;
 		if (T->have >= 5 && T->have == need) break;
 		if ((r = hear(T->fd, (char *)b + T->have, need - T->have, T->line)) <= 0) return r;
 		T->have += r;
@@ -376,9 +378,9 @@ static u8 *message(u32 *n)	/* the next handshake message, with its 4 bytes in fr
 	int t, idle = 0; u32 l;
 	T->nhs -= T->used; memmove(T->hs, T->hs + T->used, T->nhs); T->used = 0;
 	for (;;) {
-		if (T->nhs >= 4) { l = 4 + (T->hs[1] << 16 | T->hs[2] << 8 | T->hs[3]); if (l > sizeof T->hs) { T->why = "the certificates are too long"; return NULL; } if (T->nhs >= l) { *n = l; T->used = l; return T->hs; } }
+		if (T->nhs >= 4) { l = 4 + (T->hs[1] << 16 | T->hs[2] << 8 | T->hs[3]); if (l > NHS) { T->why = "the certificates are too long"; return NULL; } if (T->nhs >= l) { *n = l; T->used = l; return T->hs; } }
 		if ((t = record()) == 0) { if (++idle > 75) { T->why = "the server does not answer"; return NULL; } continue; }
-		if (t != 22 || T->nhs + T->left > sizeof T->hs) { if (!T->why) T->why = "this is not TLS 1.3"; return NULL; }
+		if (t != 22 || T->nhs + T->left > NHS) { if (!T->why) T->why = "this is not TLS 1.3"; return NULL; }
 		memcpy(T->hs + T->nhs, T->data, T->left); T->nhs += T->left;
 	}
 }
@@ -439,12 +441,13 @@ static int handshake(const char *host, int check)
 }
 int tls_open(int fd, const char *line, const char *host, int check)	/* 0, or -1 with tls_why() */
 {
-	long r = sys(NR_mmap2, 0, sizeof *T, 3, 0x22, -1, 0); if (BADPTR(r)) return why_ = "not enough memory", -1;
-	T = (struct tls *)r; T->fd = fd; memcpy(T->line, line, 8); r = handshake(host, check); if (r) { why_ = T->why ? T->why : "the connection ended"; tls_close(); } return r;
+	long r = sys(NR_mmap2, 0, sizeof *T, 3, 0x22, -1, 0), a, b; if (BADPTR(r)) return why_ = "not enough memory", -1;	/* in three pieces, which are easier to find */
+	a = sys(NR_mmap2, 0, NREC, 3, 0x22, -1, 0); b = sys(NR_mmap2, 0, NHS, 3, 0x22, -1, 0);
+	T = (struct tls *)r; T->rec = BADPTR(a) ? NULL : (u8 *)a; T->hs = BADPTR(b) ? NULL : (u8 *)b; if (!T->rec || !T->hs) { T->plain = T->over = 1; tls_close(); return why_ = "not enough memory", -1; } T->fd = fd; memcpy(T->line, line, 8); r = handshake(host, check); if (r) { why_ = T->why ? T->why : "the connection ended"; tls_close(); } else sys(NR_munmap, T->hs, NHS), T->hs = NULL; return r;
 }
 const char *tls_why(void) { return why_; }
 int tls_on(void) { return !!T; }
-void tls_close(void) { if (T) { if (!T->plain && !T->over) send_(21, "\1", 2); memset(&T->in, 0, 2 * sizeof T->in); sys(NR_munmap, T, sizeof *T); T = NULL; } }
+void tls_close(void) { if (T) { if (!T->plain && !T->over) send_(21, "\1", 2); memset(&T->in, 0, 2 * sizeof T->in); if (T->rec) sys(NR_munmap, T->rec, NREC); if (T->hs) sys(NR_munmap, T->hs, NHS); sys(NR_munmap, T, sizeof *T); T = NULL; } }
 int tls_say(const char *d, u32 n) { while (n) { u32 k = n < 1000 ? n : 1000; if (send_(23, d, k)) return -1; d += k; n -= k; } return 0; }
 long tls_hear(char *d, u32 n)
 {
@@ -457,3 +460,4 @@ long tls_hear(char *d, u32 n)
 	if (n > T->left) n = T->left;
 	memcpy(d, T->data, n); T->data += n; T->left -= n; return n;
 }
+#include "sshc.c"

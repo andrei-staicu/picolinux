@@ -139,3 +139,17 @@ printf '1\n2\n3\n4\n5\n6\n' | sed -n '2,4p;6p'; printf '1\n2\n3\n4\n5\n' | sed '
 echo abc > f; md5sum f > s; sha256sum -c <<< "$(sha256sum f)"; md5sum -c s; echo x > f; md5sum -c s 2>/dev/null; echo $?
 printf 'aaa bbb\nccc ddd\n' | grep -E '(^| )b+'; printf 'The the\n' | grep -oi the; printf 'foobar\n' | grep -E 'foo(bar|baz)'; printf 'xyz\n' | grep -E '(x(y)z)'; echo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab' | grep -cE '^a*b$'; echo 1,2,3,4,5,6 | grep -oE '^([0-9],)*'
 echo "a  b" | sed -E 's/\s+/_/g'; echo 'don'"'"'t' | sed "s/'/\"/"; echo 'v=1.5' | grep -oE '[0-9]+\.[0-9]+'; echo 'q1' | sed -E 's/q([0-9])/Q\1!/'; printf 'l1\nl2\nl3\n' | sed '/l2/!s/$/ end/'; echo end | sed '/start/,/stop/d'
+mkdir -p a/x a/y b/x .h/x; touch a/x/1 a/x/2 a/y/3 b/x/4 b/5 .h/x/6; echo */*/*; echo */x/*; echo a/*/3; echo */; echo ./*/x; echo [ab]/x/[2-9]; echo */nothing; echo .h/*/*; for i in */*/[13]; do echo "<$i>"; done; echo $PWD/*/x | wc -w
+printf '1\n2\n3\n' > a; tac a; tac a a | tr -d '\n'; echo; printf 'x\ny' | tac; echo; rev <<< $'abc\n\nxy z'; printf 'a\n\nb\n' | nl; printf 'a\n\nb\n' | nl -b a
+echo 'the quick brown fox jumps over the lazy dog' | fold -w 10; echo 'the quick brown fox jumps over the lazy dog' | fold -s -w 10; echo abcdefghij | fold -w 5; printf 'abc' | fold -w 2; echo
+printf 'ab\0hello\1\2world!\0xyz\n' | strings; printf 'ab\0hello\1' | strings -n 2; seq 9 | shuf | sort | tr -d '\n'; echo; shuf -i 5-9 | sort | tr -d '\n'; shuf -n 2 -e a b c | wc -l
+seq 3 > a; seq 5 > b; paste a b; paste -d, a b; paste -s a b; seq 6 | paste - - ; seq 6 | paste -d' ' - - -; paste -sd+ b; paste -d':;' a b a
+printf 'a\nb\nd\n' > a; printf 'b\nc\nd\n' > b; comm a b; comm -12 a b; comm -23 a b; comm -3 a b
+seq 10 | split -l 4; ls; cat xac; printf abcdefgh | split -b 3 -d - p; ls p*; cat p02; echo
+printf 'a bb ccc\naaaa b c\n' | column -t; printf 'a:bb:ccc\naaaa::c\n' | column -t -s:
+printf 'hello\n\001\n' | od -c; printf 'hello' | od -An -tx1; printf 'hello\n' | od -x; printf 'hello\n' | od; printf 'abc' | od -An -tu1; printf '%s' 0123456789abcdefXYZ | od -A d -c; printf 'a\377' | od -b
+expr 2 + 3 \* 4; expr \( 2 + 3 \) \* 4; expr 10 / 3; expr 10 % 3; expr 5 - 8; expr 3 \< 10; expr abc \< abd; expr 3 = 3; echo $?; expr 3 = 4; echo $?; expr length hello; expr substr hello 2 3; expr index hello l; expr abc123 : '[a-z]*'; expr abc123 : '[a-z]*\([0-9]*\)'; expr abc : x; echo $?; expr '' \| 7; expr 0 \& 5; expr 1 / 0 2>/dev/null; echo $?; expr a + 1 2>/dev/null; echo $?; expr -5 + 2
+mkdir -p d/e d/f; touch d/a d/e/b d/f/c d/.h; tree d; tree -a d; tree -d d; tree -L 1 d
+truncate -s 100 f; wc -c < f; truncate -s -10 f; wc -c < f; truncate -s +1k f; wc -c < f; truncate -c -s 5 nothing; ls; t=$(mktemp); test -f $t && echo made; rm $t; d=$(mktemp -d); test -d $d && echo dir; rmdir $d; mktemp ./aXXXX | sed 's/a....$/a/'; mktemp bad 2>/dev/null; echo $?
+echo abc | sha512sum; : | sha512sum; seq 1000 | sha512sum; mkfifo p; ls -l p | cut -c1; echo through > p & cat p; chown root p; echo $?; chown root nothing 2>/dev/null; echo $?; cal 2 2024 | tail -n +2; cal 9 2026 | tail -n +2
+printf 'hello world, this is text\n' | xxd; printf 'hello' | xxd -p; echo 68656c6c6f0a | xxd -r -p; printf 'round trip\n\001' | xxd | xxd -r | od -c

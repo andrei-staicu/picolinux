@@ -215,7 +215,7 @@ int grep_main(int c, char **v)
 	ic_ = !!(gf & G_i); if (compile(a[0], RE, 380, !!(gf & G_E), !!(gf & G_F))) return bad("cannot use this pattern") + 1;
 	gcolor = term(1, NULL); gname = gf & G_H || (c > 1 && !(gf & G_h)) || (gf & (G_r | G_R) && !(gf & G_h));
 	if (gf & (G_r | G_R)) {
-		char path[128]; static char *dot[] = { ".", NULL }; if (!c) v = dot, c = 1;
+		char path[128]; char *dot[] = { ".", NULL }; if (!c) v = dot, c = 1;
 		for (; i < c; i++) { u32 l = strlen(v[i]); if (l > 120) continue; memcpy(path, v[i], l + 1); while (l > 1 && path[l - 1] == '/') path[--l] = 0; err |= grep_tree(path, 0); }
 	}
 	else while ((r = input(c, v, &i))) { if (r < 0) err = 1; else grep_input(c ? v[i - 1] : "(standard input)"); if (ghit && gf & G_q) return 0; }
@@ -639,7 +639,7 @@ int cmp_main(int c, char **v)
 /* xargs [-n N] [-I {}] CMD..: words of the input as arguments */
 int xargs_main(int c, char **v)
 {
-	const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "n:I:0rt", a), max = a[0] ? num(a[0], NULL) : 40, k, n = 0; char *w[52], *b, *e; int ch, ret = 0, i, ran = 0, zero = !!(f & 4); static char *echo_[] = { "echo", NULL };
+	const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "n:I:0rt", a), max = a[0] ? num(a[0], NULL) : 40, k, n = 0; char *w[52], *b, *e; int ch, ret = 0, i, ran = 0, zero = !!(f & 4); char *echo_[] = { "echo", NULL };
 	if (!c) v = echo_, c = 1;
 	if (c > 10) return usage();
 	if (a[1]) max = 1;
@@ -732,3 +732,6 @@ int base64_main(int c, char **v)
 	if (col) pc('\n');
 	return 0;
 }
+#ifndef APPS	/* not in ../cc */
+#include "more.c"
+#endif

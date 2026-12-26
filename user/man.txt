@@ -1,0 +1,259 @@
+= ls
+-l  one file per line, with permissions, size and date
+-a  hidden files too          -A  the same without . and ..
+-h  sizes as 1.5K, 2M         -1  one name per line
+-t  newest first              -S  largest first           -r  the other way round
+-R  what is inside directories too                        -d  directories themselves
+-F  marks directories /, programs *, links @              -i  numbers of the files
+= cp
+-r  directories with all that is in them       -a  the same, keeping times and links
+-p  keeps the times      -i  asks before it replaces      -n  never replaces
+-f  replaces without asking                    -v  says what it does
+Example: cp -r /usr/share/examples ~
+= mv
+-i  asks before it replaces     -n  never replaces     -f  does not ask     -v  says what it does
+= rm
+-r  directories with all that is in them       -f  no questions, no complaint about missing files
+-i  asks for every file       -d  empty directories       -v  says what it does
+There is no waste basket: what is removed is gone.
+= mkdir
+-p  makes the directories above it too, and does not mind if it exists     -v  says what it does
+= touch
+-c  does not make files that are missing
+= ln
+-s  a symbolic link: it holds the path, so the target may be anywhere or missing
+-f  replaces what is there    -n  does not go into a directory that is linked    -v  says what it does
+= chmod
+MODE is a number as 755 (read 4 + write 2 + execute 1, for owner, group and others) or letters:
+u+x (the owner may execute), a-w (nobody may write), +x.     -R  everything below as well
+= find
+-name PATTERN  names, with * ? [..]; put it in quotes       -iname  capitals or not
+-type f | d | l   files, directories, links      -maxdepth N   how deep to go
+-size +10k | -10k   larger or smaller             -newer FILE   changed later than FILE
+-empty   nothing in it        !   not the next condition
+-exec CMD {} \;   runs CMD for each, {} is the path       -delete   removes them
+Example: find / -name '*.sh' -size -2k -exec wc -l {} \;
+= du
+-s  only the sum     -h  sizes as 1.5M     -a  files too     -k  in KB
+= df
+-h  sizes as 1.5M. /data is the flash that keeps your files; /tmp is in RAM.
+= tree
+-a  hidden files too      -d  only directories      -L N  only N levels
+= mktemp
+-d  a directory     -p DIR  where; else /tmp     -u  only the name
+Example: t=$(mktemp); sort big > $t && mv $t big
+= split
+-l N  pieces of N lines (1000)      -b N  pieces of N bytes; 10k, 1M      -d  00, 01.. instead of aa, ab..
+Example: split -b 100k big.bin part-;  cat part-* > again
+= dd
+if=FILE of=FILE   from and to; without them standard input and output
+bs=N   bytes at a time     count=N   how many blocks     skip=N seek=N   blocks to leave out in the input, the output
+conv=notrunc   keeps the rest of the output      status=none   no report
+= tar
+c  makes an archive     x  unpacks     t  lists     f FILE  its name, - for standard output or input
+z  packed as with gzip     v  says what it does     O  unpacks to standard output     -C DIR  works there
+Examples: tar czf - /etc | ssh pc 'cat > etc.tgz'
+          tar xzf site.tgz -C /root/www
+= gzip gunzip zcat
+-d  unpacks     -c  to standard output, the file stays     -k  keeps the file     -f  replaces     -v  sizes
+= stat readlink realpath basename dirname truncate
+Example: for f in *.JPG; do mv $f $(basename $f .JPG).jpg; done
+truncate -s 0 FILE empties it; -s +1k makes it longer, -s -1k shorter.
+= cat
+-n  numbers lines       -b  only those that are not empty      -s  one empty line instead of several
+-A  shows ends of lines as $ and tabs as ^I        -E  only the ends
+= less more
+Space, b     a page on, a page back          Enter, arrows     a line
+/TEXT        searches; n and N go on         g, G     first and last line        q     ends
+= nano edit
+Ctrl-O saves, Ctrl-X ends, Ctrl-W searches, Ctrl-K cuts a line, Ctrl-U brings it back. The arrows, Home, End and
+the page keys move. +N opens the file at line N.
+= vi vim
+i a o O    begin to write; Esc ends it         :w  :q  :wq  :q!     save, leave
+x dd D     delete a letter, a line, the rest   yy p P     copy a line, put it back      u     undo
+w b 0 $    move by words, to the ends          gg G NG    first line, last line, line N
+/TEXT n N  search
+= grep egrep fgrep
+-i  capitals or not            -v  lines without it           -n  with their numbers
+-c  only how many              -l  only names of files        -q  only the exit status
+-r  directories as well        -o  only what fits             -w  whole words     -x  whole lines
+-E  extended patterns: + ? | ( ) { } without \                -F  plain text, no pattern
+-A N  N lines after each hit   -h -H  without, with names of files
+Patterns: . any letter, * any number of the one before, ^ $ ends of the line, [a-z] one of these, \w \d \b
+Example: dmesg | grep -iE 'error|fail'
+= sed
+s/PATTERN/TEXT/     replaces the first in each line; s/../../g all of them; & is what was found, \1 a group
+p d q = a i c y     print, delete, end, number, add, insert, change, exchange letters
+5   $   2,7   /PATTERN/   /A/,/B/     in front: only these lines; ! behind it: all the others
+-n  prints only what p says     -E  extended patterns, see man grep     -i  changes the files themselves
+Example: sed -i 's/^interval=.*/interval=60/' /etc/rc.local
+= awk
+A program is a list of PATTERN { ACTION }; $1 $2.. are the fields, $0 the line, NF how many, NR the line's number.
+-F C  what separates the fields      -v NAME=VALUE  sets a variable      -f FILE  the program is there
+Examples: awk '{ s += $2 } END { print s / NR }' data        ps | awk '$1 > 10'
+= head tail
+-n N  N lines (10); tail -n +N begins with line N        -c N  N bytes
+tail -f  waits for more: tail -f log
+= sort
+-n  by number      -r  the other way round     -u  each line once     -h  1K 2M 3G     -f  capitals or not
+-k N  by field N; -k 2n by the second one as a number        -t C  what separates the fields
+Example: du -a / | sort -n | tail
+= uniq
+The input has to be sorted.  -c  how often     -d  only repeated lines     -u  only the others     -i  capitals or not
+= cut
+-d C -f LIST  fields that C separates: -f 1,3 or -f 2-       -c LIST  letters
+Example: cut -d: -f1 /etc/passwd
+= tr
+tr a-z A-Z  exchanges     -d SET  deletes     -s SET  one instead of several     -c  all but these
+= wc
+-l  lines     -w  words     -c  bytes
+= tee
+-a  adds to the files instead of replacing them.   Example: temp | tee -a log
+= xargs
+-n N  N words for each call     -I {}  one line for each call, in place of {}      -0  ends are zero bytes
+Example: find . -name '*.log' | xargs rm
+= diff
+-u  with the lines around, as patches have it     -q  only whether they differ     -w  blanks do not count
+= printf
+%s text, %d number, %x hexadecimal, %c letter, %5d %-10s %05d with a width; \n \t \033 \x41
+= echo
+-n  no new line at the end     -e  \n \t \033 and others have their meaning
+= column
+-t  lines up the fields as a table     -s CHARACTERS  what separates them.    Example: column -t -s, data.csv
+= paste
+-d C  what goes between (tab)     -s  a file becomes a line; seq 5 | paste -sd+ gives 1+2+3+4+5
+= expr
+A + B  - \* / %  = != \< \> \<= \>=  A : PATTERN  \( \)    length T   substr T FROM N   index T LETTERS
+In scripts $((2 + 3)) is faster.
+= od xxd hexdump
+xxd FILE, xxd -p only digits, xxd -r makes bytes of them again.    od -c letters, od -An -tx1 bytes, od -x words
+= md5sum sha256sum sha512sum
+-c LIST  checks files against a list that was made with the same command (not sha512sum)
+= ps
+ps  numbers and commands     ps aux  with memory (RSS in KB) and processor     ps -ef  with parents (PPID)
+= top
+P by processor, M by memory, T by time, k asks for a number to end, space shows it anew, q ends.
+-b  plain text     -n N  only N times     -d SECONDS  between two
+= kill killall pkill
+kill PID asks a program to end, kill -9 PID ends it at once. -l lists the signals; -1 (HUP), -2 (INT, Ctrl-C),
+-19 (STOP) and -18 (CONT). killall takes the whole name, pkill a part of it.
+= free
+free is what programs can still have; buff/cache are files in /tmp. Linux manages 416 KB of the 520: the rest
+belongs to core 1, the USB, Wi-Fi and SSH side. A running command takes 8 KB.
+= date
+-u  in UTC      -d TIME  another time: @1700000000, '2026-05-01 12:00', 18:30        -r FILE  when it was changed
+-R  as in mail  -I  only the day      -s TIME  sets the clock; with Wi-Fi it sets itself
++%Y-%m-%d %H:%M:%S   %a %b names   %j day of the year   %s seconds since 1970   %F %T short for the usual
+= timedatectl
+set-timezone Europe/Bucharest       list-timezones shows the names
+= watch
+-n SECONDS  between two runs (2)     -t  no title.    Example: watch -n 1 'temp; adc 0'
+= timeout sleep
+Times are seconds; 0.5, 10m and 2h work too.
+= stty
+-echo hides what is typed: stty -echo; read -r x; stty echo.     raw gives every key at once.
+s=$(stty -g) and stty $s keep and bring back all settings.      stty sane repairs a terminal.
+= crontab
+-e  edits the timetable, with $EDITOR or nano     -l  shows it     -r  removes it     FILE or -  takes it from there
+A line has  minute hour day month weekday command :
+    */10 * * * *       temp >> /root/temperatures       every ten minutes
+    30 7 * * mon-fri   led on                           on working days at 7:30
+    0 0 1,15 * *       ...                              at midnight on the 1st and 15th
+    @reboot  @hourly  @daily  @weekly  @monthly  @yearly
+Commands begin in /root. What they print goes to dmesg. % needs no backslash, but may have one.
+= service systemctl
+A service is a script /etc/init.d/NAME that goes on running. init starts it with the word "start", and again when it
+fails (after 1, 2, 4.. 64 seconds); one that ends without an error is done. What it prints goes to dmesg.
+    start stop restart status        now
+    enable disable                   with every start of the board, or no longer: it is the x permission
+Example, /etc/init.d/thermo:  #!/bin/sh
+                              while sleep 60; do temp | mqtt pub -h 192.168.1.5 -t pico/temp -s; done
+At most eight. A script that ends in `exec PROGRAM` takes 8 KB less.
+= dmesg logread logger
+-w  goes on showing what comes (logread -f too)      -c  empties it afterwards     -C  only empties it
+The log has 4 KB, the oldest lines go first, and it begins anew with every start. logger TEXT writes to it.
+= pkg apt apk
+update              fetches the list of packages and checks its signature
+search [TEXT]       what there is          install NAME..   with what it needs; also a FILE.tgz
+remove NAME..       list                   upgrade          newer versions of what is installed
+files NAME          what belongs to it     --force          replaces files of others
+/etc/pkg.conf has the address of the repository and the key that must have signed it. Files go to /usr/local. When the
+power fails in the middle, the next pkg finishes the work. tools/mkrepo.py on a computer makes a repository.
+= wifi
+scan                what is there (2.4 GHz)        join NAME [PASSWORD]   remembers it and comes back by itself
+on, off, forget     country RO                     without a word: the state
+= ip ifconfig nslookup ping
+ping -c N  N times     -i SECONDS  between two
+= wget curl
+wget -O FILE  another name, - for the screen      -q  no words      -k  does not check who the server is
+curl prints what it gets.   -o FILE, -O  into a file     -d TEXT  sends a form; -d @FILE a file     -X METHOD
+-H 'Name: value'  a line for the header     -u NAME:PASSWORD     -i  shows the header     -I  only the header
+-f  an error is an error     -L  follows     -s  no words     -k  as above
+Example: curl -H 'Content-Type: application/json' -d '{"t": 21}' http://192.168.1.5/api
+Two connections to other computers fit at the same time, more when nobody is logged in over SSH.
+= mqtt mosquitto_pub mosquitto_sub
+pub  -t TOPIC -m TEXT    -r  the server keeps it for those who come later     -l  a message for each line of the input
+     -s  the whole input is the message
+sub  -t TOPIC            + and # stand for parts of topics     -v  shows topics     -C N  ends after N messages
+-h HOST (or $MQTT_HOST)   -p PORT (1883)   -u USER -P PASSWORD   -S  with TLS, port 8883
+Example: mqtt sub -h 192.168.1.5 -t light | while read x; do led $x; done
+= ssh
+-p PORT   -i KEYFILE   -y  trusts a new computer without asking   -t  a terminal for the command   -T  none
+ssh NAME@HOST COMMAND runs it there; input and output go through. ~. at the beginning of a line hangs up.
+ssh-keygen makes a key; put its public half into ~/.ssh/authorized_keys over there. Known computers are in
+/root/.ssh/known_hosts. Servers need curve25519, ed25519 and chacha20-poly1305, which OpenSSH has.
+= scp
+scp FILE me@pc:        scp me@pc:docs/x.txt .       -P PORT   -i KEYFILE
+From the other computer: scp FILE root@pico.local:   or sftp root@pico.local
+= nc telnet
+nc HOST PORT < request     After the input has ended it stays until the other side is silent for 3 seconds.
+= passwd sshkey
+passwd sets the password for SSH, which is off until then. sshkey add < id_ed25519.pub lets a key in; passwd off
+then turns the password off. sshkey lists the keys, sshkey del N removes one.
+= web
+on           http://NAME.local for everybody on the network, without a password
+on 15 16     and lets the page switch the pins 15 and 16
+off
+/root/www has pages of your own: files are sent, programs (chmod +x) run and what they print is sent. They find
+$QUERY_STRING, $REQUEST_METHOD and the body on standard input, and may begin with lines like
+"Content-Type: text/html" and an empty one. index.html or index.cgi is the first page; /board is still the board's.
+Example: /usr/share/examples/page.sh
+= gpio
+gpio  all pins     gpio 15  reads one     gpio 15 1  drives it     gpio 15 in | up | down  an input, with a resistor
+The pins carry 3.3 V and a few milliamperes. GP23, 24, 25 and 29 belong to the radio.
+= adc temp
+adc 0 measures GP26, 1 GP27, 2 GP28: the number (0-4095) and millivolts. Never more than 3.3 V.
+= pwm
+pwm 15 1000 50     1000 Hz, on for 50 %: tones, brightness      pwm 15 servo 90     a servo, 0 to 180 degrees
+pwm 15 off         14 and 15, 16 and 17.. share one frequency
+= i2c
+scan     read ADDRESS REGISTER [COUNT]     write ADDRESS BYTE..       SDA is GP4 and SCL GP5; SDA=8 i2c scan uses GP8, GP9
+Example: i2c write 0x68 0x6b 0; i2c read 0x68 0x3b 6
+= oled
+A display with an SSD1306 or SH1106, 128 x 64 points: SDA on GP4, SCL on GP5, 3.3 V.
+oled 'line one\nline two'        -b  letters twice as large       at 3 TEXT  only line 3 (0-7)
+COMMAND | oled                   eight lines that move up, like a terminal
+img FILE.pgm > x; oled img < x   a picture         clear, invert, normal, off
+-a 0x3d  another address
+Example: while :; do oled -b "$(date +%H:%M:%S)"; sleep 1; done
+= uart
+uart 9600     sends on GP0 and receives on GP1; uart 9600 4 uses GP4 and GP5. Ctrl-C ends.
+Example: echo AT | uart 115200
+= scope
+scope 0 [RATE]    draws GP26 (1 GP27, 2 GP28), RATE samples a second, 733 to 500000. No wire: pwm 15 1000 50, GP15 to GP26.
+= led button
+led on | off | toggle.     button tells whether BOOTSEL is pressed, button wait waits for it.
+= img
+img FILE.pgm FILTER..    draws the result, or sends it on when the output is no terminal.
+Example: img /usr/share/moon.pgm blur edges;  ssh root@pico.local 'img - half' < in.pgm > out.pgm
+= cc
+cc FILE.c -o NAME     -r  compiles and runs     -s KB  room for the stack     -D NAME=VALUE
+C99 without 64-bit integers and bit fields; <pico.h> has the pins. /usr/share/examples has some programs.
+= picolyne
+picolyne FILE.lyne    runs it     -o NAME  makes a command of it, to keep in /usr/local/bin
+A script with #!/bin/picolyne in its first line and chmod +x is a command too.
+= selftest
+Checks flash, RAM, clock, storage and radio of the board. Run it after the first start.
+= reboot poweroff shutdown
+reboot bootsel turns the board into a USB drive for a new version; your files stay. After poweroff the BOOTSEL
+button turns it on again.

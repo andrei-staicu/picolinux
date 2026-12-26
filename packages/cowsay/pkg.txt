@@ -1,0 +1,3 @@
+version 1.0
+text A cow with something to say
+bin cowsay.sh

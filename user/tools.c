@@ -4,13 +4,30 @@
 #define buf scratch
 #define BUF 1024
 static u32 field(const char *k) { char *p = strstr(buf, k); if (!p) return 0; p += strlen(k); while (*p == ' ' || *p == ':' || *p == '\t') p++; return num(p, NULL); }
+/* scp FILE [USER@]HOST:[PATH] and back, by way of `ssh HOST cat`, which every computer with a shell understands */
+static const char *remote(const char *s) { const char *p; for (p = s; *p && *p != '/'; p++) if (*p == ':') return p; return NULL; }
+static int copy_(int c, char **v)
+{
+	const char *a[2] = { NULL, NULL }, *w[12], *from, *to, *r, *n, *p; char *const cmd = scratch, *const host = scratch + 700, *const file = scratch + 900; int i, k = 0, fd, up, st = 0, pid; struct stat64 s; u32 l;
+	opts(&c, &v, "P:i:qpr", a); if (c != 2 || !!remote(v[0]) == !!remote(v[1])) { ps("usage: scp [-P PORT] [-i KEY] FILE [USER@]HOST:[PATH]\n       scp [-P PORT] [-i KEY] [USER@]HOST:PATH FILE\n"); return 1; }
+	from = v[0]; to = v[1]; up = remote(to) != NULL; r = up ? to : from; p = remote(r); l = p - r; if (l > 90 || strlen(p) > 200 || strchr(p, '\'')) return fail(r, 36);
+	memcpy(host, r, l); host[l] = 0; p++; for (n = r = up ? from : p; *r; r++) if (*r == '/' && r[1]) n = r + 1;
+	if (up && ((fd = sys(NR_open, from, 0, 0)) < 0 || sys(197, fd, &s) < 0 || ISDIR(s.mode))) return fail(from, fd < 0 ? fd : 21);
+	if (!up) { l = strlen(to); if (l + strlen(n) > 200) return fail(to, 36); memcpy(file, to, l + 1); if (sys(NR_stat64, to, &s) >= 0 && ISDIR(s.mode)) file[l] = '/', memcpy(file + l + 1, n, strlen(n) + 1); if ((fd = sys(NR_open, file, 01101, 0644)) < 0) return fail(file, fd); }
+	#define ADD(x) do { const char *q = x; while (*q) *(char *)r++ = *q++; } while (0)
+	r = cmd; if (up) { ADD("f='"); ADD(*p ? p : "."); ADD("'; [ -d \"$f\" ] && f=\"$f/"); if (strlen(n) > 100 || strchr(n, '"') || strchr(n, '$') || strchr(n, '`')) return fail(n, 22); ADD(n); ADD("\"; cat > \"$f\""); } else { ADD("cat '"); ADD(p); ADD("'"); } *(char *)r = 0;
+	w[k++] = "ssh"; w[k++] = "-T"; if (a[0]) w[k++] = "-p", w[k++] = a[0]; if (a[1]) w[k++] = "-i", w[k++] = a[1]; w[k++] = host; w[k++] = cmd; w[k] = NULL; (void)i;
+	if (!(pid = vfork())) { sys(NR_dup2, fd, up ? 0 : 1); sys(NR_execve, "/bin/ssh", w, environ); sys(NR_exit, 127); }
+	while (sys(NR_wait4, pid, &st, 0, 0) == -4) ;
+	if (st && !up) sys(NR_unlink, file); return st ? 1 : 0;
+}
 /* The far end of `scp -O`: one line per file, and a zero byte as the answer to everything. */
 static int ack(void) { u8 c = 1; return sys(NR_read, 0, &c, 1) == 1 && !c ? 0 : -1; }
 int scp_main(int c, char **v)
 {
 	char *const l = scratch, *const path = scratch + 256, *p, *q; int i = 1, k, sink = 0, fd, ret = 0; long r; u32 n, left; struct stat64 st;
 	for (; i < c && v[i][0] == '-'; i++) if (strchr(v[i], 't')) sink = 1; else if (strchr(v[i], 'f')) sink = 2;
-	if (!sink || i >= c) { ps("run it on the other computer:  scp -O FILE root@pico.local:\n                               scp -O root@pico.local:FILE .\n"); return 1; }
+	if (!sink || i >= c) return copy_(c, v);
 	if (sink == 2) {
 		if (ack()) return 1;
 		for (; i < c; i++) {
@@ -48,14 +65,14 @@ int scp_main(int c, char **v)
 #define CLRB 0x3000u
 int gpio_main(int c, char **v)
 {
-	static const char *const f[] = { "hstx", "spi", "uart", "i2c", "pwm", "sio", "pio0", "pio1", "pio2", "clk", "usb", "uart2" };
+	static const char f[] = "hstx\0 spi\0  uart\0 i2c\0  pwm\0  sio\0  pio0\0 pio1\0 pio2\0 clk\0  usb\0  uart2";
 	u32 p, i;
 	if (c < 2) {
 		u32 in = R32(SIO + 4), oe = R32(SIO + 0x30);
 		for (i = 0; i < 29; i++) {
 			u32 fn = R32(IO_BANK0 + i * 8 + 4) & 31;
 			if (i > 22 && i < 26) continue;	/* wired to the radio */
-			pf("GP%-2u %-5s %-3s %u%s", i, fn < 12 ? f[fn] : "-", oe >> i & 1 ? "out" : "in", in >> i & 1, i % 3 == 2 ? "\n" : "    ");
+			pf("GP%-2u %-5s %-3s %u%s", i, fn < 12 ? f + 6 * fn : "-", oe >> i & 1 ? "out" : "in", in >> i & 1, i % 3 == 2 ? "\n" : "    ");
 		}
 		pc('\n'); return 0;
 	}
@@ -182,6 +199,7 @@ int help_main(int c, char **v)
 	pc('\n'); return 0;
 }
 #include "io.c"
+#include "oled.c"
 #include "scope.c"
 #include "web.c"
 #include "selftest.c"
@@ -200,6 +218,7 @@ A("du", du_main, "[-shak] [PATH..]|space used by files") A("df", df_main, "[-h] 
 A("dd", dd_main, "[if=F] [of=F] [bs=N] [count=N] [skip=N] [seek=N] [conv=notrunc]|copies blocks") A("basename", basename_main, "PATH [SUFFIX]|the last part of a path") A("dirname", dirname_main, "PATH|a path without its last part")
 A("readlink", readlink_main, "[-f] FILE|where a link points") A("realpath", readlink_main, "FILE|the full path")
 A("tar", tar_main, "c | x | t [zvO] f FILE [-C DIR] [PATH..]|packs or unpacks many files, with z also smaller") A("gzip", gzip_main, "[-dckfv] [FILE..]|makes files smaller") A("gunzip", gzip_main, "[-ckf] [FILE..]|unpacks .gz files") A("zcat", gzip_main, "[FILE..]|prints .gz files")
+A("tree", tree_main, "[-ad] [-L DEPTH] [DIR..]|draws the directories") A("mktemp", mktemp_main, "[-d] [-p DIR] [NAMEXXXXXX]|makes a file or directory with a new name") A("truncate", truncate_main, "[-c] -s SIZE FILE..|makes files shorter or longer") A("split", split_main, "[-l LINES | -b BYTES] [-d] [FILE [NAME]]|cuts a file into pieces") A("mkfifo", mkfifo_main, "NAME..|makes named pipes") A("chown", chown_main, "OWNER FILE..|does nothing: everything belongs to root") A("chgrp", chown_main, "\\001GROUP FILE..|does nothing: everything belongs to root")
 GROUP("Text")
 A("cat", cat_main, "[-nbsAE] [FILE..]|prints files") A("less", less_main, "[FILE..]|shows a file page by page; h in it for the keys") A("more", less_main, "[FILE..]|the same as less")
 A("nano", edit_main, "[+LINE] [FILE]|text editor; the keys are at the bottom of its screen") A("vi", edit_main, "[+LINE] [FILE]|text editor, the usual vi keys") A("edit", edit_main, "\\001[+LINE] [FILE]|text editor, the same as nano") A("vim", edit_main, "\\001[+LINE] [FILE]|the same as vi")
@@ -208,23 +227,27 @@ A("awk", other_main, "[-F SEPARATOR] [-v NAME=VALUE] PROGRAM | -f FILE [FILE..]|
 A("wc", wc_main, "[-lwc] [FILE..]|counts lines, words, bytes") A("sort", sort_main, "[-nrufh] [-k N] [-t C] [FILE..]|sorts lines") A("uniq", uniq_main, "[-cdui] [FILE]|leaves out repeated lines")
 A("cut", cut_main, "-d C -f LIST | -c LIST [FILE..]|columns of a text") A("tr", tr_main, "[-dsc] SET [SET]|changes characters") A("tee", tee_main, "[-a] FILE..|copies the input to files and on")
 A("xargs", xargs_main, "[-n N] [-I {}] [-0] CMD..|runs a command on the words of the input") A("echo", echo_main, "[-ne] TEXT|prints text") A("printf", printf_main, "FORMAT [ARG..]|prints with a format") A("seq", seq_main, "[FROM [STEP]] TO|counts") A("yes", yes_main, "[TEXT]|repeats a text for ever")
-A("hexdump", hexdump_main, "[-C] [FILE..]|bytes in hexadecimal") A("diff", diff_main, "[-uqw] FILE FILE|the lines that two files do not share") A("cmp", cmp_main, "[-s] FILE FILE|compares two files") A("md5sum", sum_main, "[-c] [FILE..]|MD5 checksums") A("sha256sum", sum_main, "[-c] [FILE..]|SHA-256 checksums") A("base64", base64_main, "[-d] [FILE]|encodes or decodes")
+A("tac", tac_main, "[FILE..]|prints the last line first") A("rev", rev_main, "[FILE..]|turns every line round") A("nl", nl_main, "[-b a] [FILE..]|numbers the lines") A("fold", fold_main, "[-s] [-w WIDTH] [FILE..]|breaks long lines") A("column", column_main, "[-t] [-s SEPARATORS] [FILE]|arranges in columns; -t: a table")
+A("paste", paste_main, "[-s] [-d CHARACTERS] FILE..|puts files side by side") A("comm", comm_main, "[-123] FILE FILE|the lines that two sorted files share") A("shuf", shuf_main, "[-n N] [-i LOW-HIGH | -e WORD.. | FILE]|random order") A("expr", expr_main, "EXPRESSION|calculates: 2 + 3, length TEXT, TEXT : PATTERN") A("strings", strings_main, "[-n N] [FILE..]|texts inside other data")
+A("od", od_main, "[-c | -b | -x] [-A n] [-t x1] [-N BYTES] [FILE]|bytes in octal and more") A("xxd", od_main, "[-p] [-r] [-l BYTES] [-c COLUMNS] [FILE]|bytes in hexadecimal, and back with -r") A("hexdump", hexdump_main, "[-C] [FILE..]|bytes in hexadecimal") A("diff", diff_main, "[-uqw] FILE FILE|the lines that two files do not share") A("cmp", cmp_main, "[-s] FILE FILE|compares two files") A("md5sum", sum_main, "[-c] [FILE..]|MD5 checksums") A("sha256sum", sum_main, "[-c] [FILE..]|SHA-256 checksums") A("sha512sum", sha512_main, "[FILE..]|SHA-512 checksums") A("base64", base64_main, "[-d] [FILE]|encodes or decodes")
 GROUP("System")
 A("ps", ps_main, "[aux | -ef]|running programs") A("top", top_main, "[-b] [-n N] [-d SECONDS]|programs by processor use; q quits") A("kill", kill_main, "[-SIGNAL | -l] PID..|sends a signal") A("killall", killall_main, "[-SIGNAL] NAME..|kill by name") A("pkill", killall_main, "[-SIGNAL] TEXT..|kill by part of the name") A("pgrep", killall_main, "[-l] TEXT..|numbers of programs by name") A("pidof", killall_main, "NAME..|numbers of programs by name")
-A("free", free_main, "[-hmkb]|memory") A("uptime", uptime_main, "|time since the start, load") A("uname", uname_main, "[-asnrvm]|kernel name and version") A("arch", uname_main, "\\001|the kind of processor") A("dmesg", dmesg_main, "[-cC]|kernel messages")
+A("free", free_main, "[-hmkb]|memory") A("pkg", pkg_main, "update | search [TEXT] | install NAME.. | remove NAME.. | upgrade | list | files NAME|programs from a repository, see /etc/pkg.conf") A("apt", pkg_main, "\\001update | search | install | remove|the same as pkg") A("apk", pkg_main, "\\001update | search | add | del|the same as pkg") A("uptime", uptime_main, "|time since the start, load") A("uname", uname_main, "[-asnrvm]|kernel name and version") A("arch", uname_main, "\\001|the kind of processor") A("dmesg", dmesg_main, "[-cCw]|the log of the kernel, services, crontab and rc.local; -w goes on")
 A("date", date_main, "[-u] [-d TIME] [-s TIME] [-r FILE] [-RI] [+FORMAT]|shows or sets the time") A("timedatectl", timedatectl_main, "[status | list-timezones | set-timezone ZONE | set-time TIME]|clock and time zone")
-A("hostname", hostname_main, "[-I] [NAME]|shows or changes the name of the board") A("whoami", whoami_main, "|the user's name") A("id", id_main, "[-ugn]|the user's numbers") A("who", who_main, "|who is logged in") A("w", who_main, "\\001|who is logged in") A("tty", tty_main, "|the terminal's name") A("nproc", nproc_main, "|processors for Linux")
-A("env", env_main, "[-i] [NAME=VALUE..] [CMD..]|environment variables") A("printenv", env_main, "\\001[NAME]|environment variables") A("which", which_main, "NAME..|where a command is") A("time", time_main, "CMD..|how long a command takes") A("timeout", timeout_main, "TIME CMD..|stops a command that takes longer") A("watch", watch_main, "[-n SECONDS] CMD..|repeats a command on a full screen") A("sleep", sleep_main, "TIME..|waits: 0.5, 2, 1m, 1h") A("su", sudo_main, "\\001|everybody is root here: just a shell") A("nohup", sudo_main, "CMD..|keeps a command running after logging out") A("sudo", sudo_main, "CMD..|everybody is root here: just runs it")
-A("sh", sh_main, "[-c TEXT | FILE [ARG..]]|the shell") A("bash", sh_main, "\\001[-c TEXT | FILE [ARG..]]|the same shell as sh, not the real bash") A("ash", sh_main, "\\001[-c TEXT | FILE [ARG..]]|the shell") A("help", help_main, "[NAME]|this list") A("man", man_main, "NAME|how to use a command") A("clear", clear_main, "|empties the screen") A("resize", resize_main, "|tells the system the size of a serial terminal's window") A("reset", clear_main, "|puts the terminal right again") A("neofetch", neofetch_main, "|the board at a glance")
+A("hostname", hostname_main, "[-I] [NAME]|shows or changes the name of the board") A("whoami", whoami_main, "|the user's name") A("id", id_main, "[-ugn]|the user's numbers") A("who", who_main, "|who is logged in") A("w", who_main, "\\001|who is logged in") A("stty", stty_main, "[-a | -g | size | [-]echo | [-]icanon | raw | sane | rows N | cols N]|settings of the terminal") A("tty", tty_main, "|the terminal's name") A("lscpu", lscpu_main, "|the processor") A("lsblk", lsblk_main, "|how the flash is divided") A("nproc", nproc_main, "|processors for Linux")
+A("env", env_main, "[-i] [NAME=VALUE..] [CMD..]|environment variables") A("printenv", env_main, "\\001[NAME]|environment variables") A("which", which_main, "NAME..|where a command is") A("cal", cal_main, "[-m] [[MONTH] YEAR]|a calendar; -m begins with Monday") A("time", time_main, "CMD..|how long a command takes") A("timeout", timeout_main, "TIME CMD..|stops a command that takes longer") A("watch", watch_main, "[-n SECONDS] CMD..|repeats a command on a full screen") A("sleep", sleep_main, "TIME..|waits: 0.5, 2, 1m, 1h") A("su", sudo_main, "\\001|everybody is root here: just a shell") A("nohup", sudo_main, "CMD..|keeps a command running after logging out") A("sudo", sudo_main, "CMD..|everybody is root here: just runs it")
+A("sh", sh_main, "[-c TEXT | FILE [ARG..]]|the shell") A("bash", sh_main, "\\001[-c TEXT | FILE [ARG..]]|the same shell as sh, not the real bash") A("ash", sh_main, "\\001[-c TEXT | FILE [ARG..]]|the shell") A("help", help_main, "[NAME]|this list") A("man", man_main, "NAME | -k WORD|how to use a command; -k searches") A("apropos", man_main, "\\001WORD|searches in the manual") A("clear", clear_main, "|empties the screen") A("resize", resize_main, "|tells the system the size of a serial terminal's window") A("reset", clear_main, "|puts the terminal right again") A("neofetch", neofetch_main, "|the board at a glance")
 A("reboot", reboot_main, "[bootsel]|restarts; with bootsel it becomes a USB drive, for a new version") A("poweroff", reboot_main, "|stops the board") A("halt", reboot_main, "\\001|stops the board") A("shutdown", reboot_main, "[-h | -r] now|stops or restarts the board")
 A("true", true_main, "\\001|succeeds") A("false", false_main, "\\001|fails") A("test", test_main, "\\001CONDITION|for if and while: -f FILE, A = B, N -lt M") A("[", test_main, "\\001CONDITION ]|see test") A("[[", test_main, "\\001CONDITION ]]|see test")
+A("crontab", crontab_main, "[-e | -l | -r | FILE]|commands at fixed times; -e edits the timetable") A("service", service_main, "[NAME start | stop | restart | status | enable | disable]|programs that run all the time: scripts in /etc/init.d") A("systemctl", service_main, "\\001[start | stop | restart | status | enable | disable] NAME|the same as service")
+A("logger", logger_main, "[-t NAME] [TEXT]|writes to the log that dmesg shows") A("logread", dmesg_main, "[-f]|the log; -f goes on showing what comes")
 GROUP("Network")
 A("wifi", wifi_main, "[scan | join NAME [PASSWORD] | on | off | forget | country XX]|Wi-Fi") A("ip", ip_main, "[addr | route | link]|addresses") A("ifconfig", ifconfig_main, "|addresses") A("ping", ping_main, "[-c N] [-i SECONDS] HOST|is a computer there?") A("nslookup", nslookup_main, "NAME|address of a name") A("host", nslookup_main, "\\001NAME|address of a name")
-A("wget", wget_main, "[-qk] [-O FILE] URL|downloads a file; -k does not check who the server is") A("curl", wget_main, "[-sSfLiIk] [-o FILE | -O] [-X METHOD] [-d DATA] [-H HEADER] URL|talks to web servers; -k does not check who the server is") A("nc", nc_main, "HOST PORT|plain TCP connection") A("telnet", nc_main, "\\001HOST [PORT]|plain TCP connection") A("scp", scp_main, "|copies files; run it on the other computer")
-A("passwd", passwd_main, "[off]|sets the SSH password, which turns SSH on") A("sshkey", sshkey_main, "[add [KEY] | del N]|keys that may log in") A("web", web_main, "on | off|a page with status, photo filters and an oscilloscope")
+A("wget", wget_main, "[-qk] [-O FILE] URL|downloads a file; -k does not check who the server is") A("curl", wget_main, "[-sSfLiIk] [-o FILE | -O] [-X METHOD] [-d DATA | @FILE] [-H HEADER] [-u NAME:PASSWORD] URL|talks to web servers; -k does not check who the server is") A("mqtt", mqtt_main, "pub -t TOPIC -m TEXT [-r] | sub -t TOPIC [-v] [-C N], with [-h HOST] [-p PORT] [-u USER] [-P PASSWORD] [-S]|messages of sensors and smart homes; pub -l sends every line of the input; -S is TLS") A("mosquitto_pub", mqtt_main, "\\001-h HOST -t TOPIC -m TEXT|the same as mqtt pub") A("mosquitto_sub", mqtt_main, "\\001-h HOST -t TOPIC [-v]|the same as mqtt sub") A("nc", nc_main, "HOST PORT|plain TCP connection") A("telnet", nc_main, "\\001HOST [PORT]|plain TCP connection") A("scp", scp_main, "[-P PORT] [-i KEY] FROM TO|copies a file to or from another computer, HOST:PATH") A("ssh", ssh_main, "[-p PORT] [-i KEY] [-tTy] [USER@]HOST [COMMAND..]|logs in on another computer; ~. ends it, -y trusts a new one") A("ssh-keygen", keygen_main, "[-f FILE] [-C TEXT] [-y]|makes a key for logging in elsewhere without a password")
+A("sftp-server", sftp_main, "\\001|the other end of sftp and scp; ssh starts it") A("passwd", passwd_main, "[off]|sets the SSH password, which turns SSH on") A("sshkey", sshkey_main, "[add [KEY] | del N]|keys that may log in") A("web", web_main, "on [PIN..] | off|a page with status, graphs, photo filters and an oscilloscope; also your own in /root/www")
 GROUP("Board")
 A("gpio", gpio_main, "[PIN [0 | 1 | in | up | down]]|reads and drives pins") A("adc", adc_main, "0 | 1 | 2|measures the voltage on GP26, 27 or 28") A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off|pulses: brightness, sound, servos")
-A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")
+A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("oled", oled_main, "[-a ADDRESS] [-b] [TEXT | at LINE TEXT | img | clear | invert | normal | off]|a small display, SSD1306, on GP4 and GP5; without TEXT it shows the input like a terminal; -b: big") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")
 A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_main, "[wait]|the BOOTSEL button") A("temp", temp_main, "|chip temperature") A("peek", peek_main, "ADDR [COUNT]|reads registers") A("poke", poke_main, "ADDR VALUE|writes a register")
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
 A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write]|breaks on purpose")
