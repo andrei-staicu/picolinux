@@ -408,6 +408,61 @@ static void __init last_restart(void)
 	atomic_notifier_chain_register(&panic_notifier_list, &panic_nb);
 }
 
+/*
+ * The floating-point unit. It is off until a program uses it: that instruction faults once, and the program becomes
+ * the owner of its registers. They are saved only when another program wants the unit, so programs without
+ * fractions pay nothing. The kernel itself never uses it, and exceptions do not stack its registers (FPCCR).
+ */
+#define CPACR		__iomem_ptr(0xe000ed88)
+#define FPCCR		__iomem_ptr(0xe000ef34)
+#define __iomem_ptr(a)	((void __iomem *)(a))
+#define FPU_ON		(15 << 20)
+static struct thread_info *fpu_owner;
+
+static u32 **fpu_regs(struct thread_info *t) { return (u32 **)&t->vfpstate.hard.fpexc; }	/* 32 registers and FPSCR */
+static void fpu_switch(bool on)
+{
+	writel_relaxed(on ? FPU_ON : 0, CPACR);
+	dsb();
+	isb();
+}
+static bool fpu_wanted(struct pt_regs *regs)	/* stopped at one of its instructions while it was off? */
+{
+	u16 h[2];
+
+	return !(readl_relaxed(CPACR) & FPU_ON) && !copy_from_user(h, (void __user *)(regs->ARM_pc & ~1), 4) &&
+		(h[0] & 0xec00) == 0xec00 && (h[1] & 0x0e00) == 0x0a00;
+}
+static bool fpu_take(void)
+{
+	struct thread_info *t = current_thread_info();
+	u32 **mine = fpu_regs(t), *p, x;
+
+	if (!*mine)
+		*mine = kzalloc(33 * 4, GFP_ATOMIC);
+	if (!*mine)
+		return false;
+	fpu_switch(true);
+	if (fpu_owner) {
+		p = *fpu_regs(fpu_owner);
+		asm volatile(".fpu fpv5-sp-d16\n vstmia %0!, {s0-s31}\n vmrs %1, fpscr\n str %1, [%0]" : "+r"(p), "=&r"(x) : : "memory");
+	}
+	p = *mine;
+	asm volatile(".fpu fpv5-sp-d16\n vldmia %0!, {s0-s31}\n ldr %1, [%0]\n vmsr fpscr, %1" : "+r"(p), "=&r"(x) : : "memory");
+	fpu_owner = t;
+	return true;
+}
+static void fpu_forget(struct thread_info *t)
+{
+	if (fpu_owner == t) {
+		fpu_owner = NULL;
+		if (t == current_thread_info())
+			fpu_switch(false);
+	}
+	kfree(*fpu_regs(t));
+	*fpu_regs(t) = NULL;
+}
+
 void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long lr);
 asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long lr)
 {
@@ -420,6 +475,8 @@ asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long
 	/* an overflowing stack also pends a second fault while this one is entered */
 	writel_relaxed(readl_relaxed(SCB(SHCSR)) & ~SHCSR_FAULTPENDED, SCB(SHCSR));
 	if ((lr & 0xc) == 0xc && exc >= 4 && exc <= 7) {	/* from thread mode */
+		if (exc == 6 && fpu_wanted(regs) && fpu_take())
+			return;
 		pr_info("%s[%d]: fault %lu at pc %08lx, address %08x, status %08x\n",
 			current->comm, current->pid, exc, regs->ARM_pc, addr, cfsr);
 		if (cfsr & UNDEFINSTR)
@@ -438,7 +495,7 @@ asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long
 }
 
 /* The M33 checks every push against PSPLIM: programs have 3 KB stacks and no guard page. */
-static int stack_limit(struct notifier_block *n, unsigned long cmd, void *t)
+static int on_thread(struct notifier_block *n, unsigned long cmd, void *t)
 {
 	struct task_struct *p = container_of(t, struct task_struct, thread_info);
 	unsigned long lim = 0;
@@ -447,9 +504,15 @@ static int stack_limit(struct notifier_block *n, unsigned long cmd, void *t)
 		lim = ALIGN(p->mm->context.end_brk, 8);
 	if (cmd == THREAD_NOTIFY_SWITCH || cmd == THREAD_NOTIFY_FLUSH)
 		asm volatile(".arch_extension sec\n.arch armv8-m.main\nmsr psplim, %0" : : "r" (lim));
+	if (cmd == THREAD_NOTIFY_SWITCH && (t == fpu_owner) != !!(readl_relaxed(CPACR) & FPU_ON))
+		fpu_switch(t == fpu_owner);
+	else if (cmd == THREAD_NOTIFY_COPY)
+		*fpu_regs(t) = NULL;
+	else if (cmd == THREAD_NOTIFY_FLUSH || cmd == THREAD_NOTIFY_EXIT)
+		fpu_forget(t);
 	return NOTIFY_DONE;
 }
-static struct notifier_block stack_limit_nb = { .notifier_call = stack_limit };
+static struct notifier_block thread_nb = { .notifier_call = on_thread };
 
 static DEFINE_MUTEX(cmd_lock);
 
@@ -682,7 +745,9 @@ static int __init rp2350_init(void)
 	register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_DEFAULT,
 				 rp2350_power_off, NULL);
 	last_restart();
-	thread_register_notifier(&stack_limit_nb);
+	writel_relaxed(readl_relaxed(FPCCR) & ~(BIT(31) | BIT(30) | BIT(0)), FPCCR);
+	fpu_switch(false);
+	thread_register_notifier(&thread_nb);
 	misc_register(&ctl_dev);
 	blank = is_blank(DATA_OFF, DATA_SIZE);
 	mtd_device_register(&data_mtd, NULL, 0);

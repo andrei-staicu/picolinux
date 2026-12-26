@@ -257,3 +257,5 @@ pl_servo pl_servo
 pl_lcopy pl_lcopy
 vsscanf64 vsscanf64
 vfscanf64 vfscanf64
+pl_index_ pl_index_
+pl_zero pl_zero

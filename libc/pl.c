@@ -60,6 +60,11 @@ char *pl_ltext(struct list *l)	/* as it is printed */
 struct list *pl_split(const char *s, const char *sep) { struct list *l = pl_list(4 << 8 | L_TEXT); u32 m = pl_len(sep); s = T0(s); for (;;) { const char *e; struct temp *t; char *c; if (!m) { while (isspace((u8)*s)) s++; if (!*s) break; for (e = s; *e && !isspace((u8)*e); e++) ; } else if (!(e = strstr(s, sep))) e = s + strlen(s); c = bring(s, e - s); t = HEAD(c); S->temps = t->next; *(char **)pl_more(l) = c; if (!*e) break; s = e + m; } return l; }
 char *pl_join(const char *sep, struct list *l) { u32 i, n = 0, m = pl_len(sep); char *p, *o; for (i = 0; i < l->n; i++) n += pl_len(((char **)l->p)[i]) + (i ? m : 0); o = p = room_(n); for (i = 0; i < l->n; i++) { if (i) memcpy(o, sep, m), o += m; strcpy(o, ((char **)l->p)[i]); o += strlen(o); } return p; }
 struct list *pl_fill(int what, int v, int n) { struct list *l = pl_list(what); if (n > 0) { l->p = need(n * 4); l->room = n; while (l->n < (u32)n) ((int *)l->p)[l->n++] = v; } return l; }
+/* a[i] outside of the list: from the end when i is below 0, else it is over. On the stack are the line, the length
+ * and i, which it changes; all registers stay as they are. */
+int __attribute__((used)) index_(int line, int n, int i) { if (i < 0 && i + n >= 0) return i + n; if (n) snprintf32(S->small + 16, 48, "no element %d in a list of %d", i, n); else strcpy(S->small + 16, "the list is empty"); pl_stop(S->small + 16, line); }
+void __attribute__((naked)) pl_index_(void) { __asm__("push {r0-r3, r12, lr}\n ldrd r0, r1, [sp, #24]\n ldr r2, [sp, #32]\n bl index_\n str r0, [sp, #32]\n pop {r0-r3, r12, pc}"); }
+void pl_zero(int line) { pl_stop("division by zero", line); }
 /* numbers */
 float fmodf(float, float);
 int pl_ipow(int a, int n) { int r = 1; if (n < 0) return a == 1 ? 1 : a == -1 ? n & 1 ? -1 : 1 : 0; for (; n; n >>= 1, a *= a) if (n & 1) r *= a; return r; }

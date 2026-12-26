@@ -12,7 +12,7 @@ Needs: arm-none-eabi-gcc (macOS: brew install --cask gcc-arm-embedded; Linux: gc
 and for Rust: rustup target add thumbv8m.main-none-eabi"""
 import os, shutil, struct, subprocess, sys, tempfile
 K = os.path.dirname(os.path.realpath(__file__)); L = os.path.join(K, '..', 'libc')
-CPU = ['-mcpu=cortex-m33', '-mthumb', '-mfloat-abi=soft']
+CPU = ['-mcpu=cortex-m33', '-mthumb', '-mfloat-abi=softfp', '-mfpu=fpv5-sp-d16']
 
 def stop(m): sys.exit('picobuild: ' + m)
 def call(cmd):

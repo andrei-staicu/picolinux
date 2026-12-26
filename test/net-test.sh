@@ -12,6 +12,9 @@ for i in $(seq 240); do sleep 1; [ "$(tr -d '\r' < $W/console | grep -ac 'TIME C
 IP=$(tr -d '\r' < $W/console | sed -n 's/^address: //p' | tail -1); echo "board at ${IP:?no address, see $W/console}"; GW=${IP%.*}.1
 O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=$W/known -o LogLevel=ERROR -o ConnectTimeout=60"
 S="sshpass -p moonlight ssh $O root@$IP"
+# made early: the board's clock may be a second behind
+(cd $W && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -subj /CN=Test -days 30 -addext basicConstraints=critical,CA:TRUE &&
+	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout key.pem -out r.pem -subj /CN=x && echo "subjectAltName=IP:$GW" > ext && openssl x509 -req -in r.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 20 -extfile ext -out cert.pem) > /dev/null 2>&1
 ok() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', expected '$3'"; bad=1; fi; }
 clean() { tr -d '\r' < $1 | sed 's/\x1b\[[0-9;]*[mK]//g'; }
 
@@ -55,8 +58,6 @@ ok "ping" "$($S "ping -c 2 $GW" | grep -c 'time=')" 2; ok "names" "$($S 'nslooku
 (cd $W && exec python3 -m http.server 8123 --bind $GW > /dev/null 2>&1) & H=$!; sleep 1
 $S "cd /tmp; wget -q http://$GW:8123/bin; cat bin; rm bin" | cmp - $W/bin; ok "wget" $? 0; $S "curl -s http://$GW:8123/bin" | cmp - $W/bin; ok "curl" $? 0; kill $H; pkill -f 'http.server 8123'
 ok "the shell and the text tools" "$(python3 "$D/cases.py" script | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null' | diff - "$D/cases.out" | wc -l)" 0
-(cd $W && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -subj /CN=Test -days 30 -addext basicConstraints=critical,CA:TRUE &&
-	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout key.pem -out r.pem -subj /CN=x && echo "subjectAltName=IP:$GW" > ext && openssl x509 -req -in r.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 20 -extfile ext -out cert.pem) > /dev/null 2>&1
 python3 "$D/../tools/mkroots.py" $W/roots $W/ca.pem > /dev/null; $S 'cat > /tmp/roots' < $W/roots
 (cd $W && exec python3 -c "import http.server, ssl; s = http.server.ThreadingHTTPServer(('$GW', 8443), http.server.SimpleHTTPRequestHandler); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain('cert.pem', 'key.pem'); s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()" > /dev/null 2>&1) & H=$!; sleep 4
 $S "SSL_CERT_FILE=/tmp/roots curl -s https://$GW:8443/bin" | cmp - $W/bin; ok "https with a known authority" $? 0; $S "curl -s https://$GW:8443/bin" > /dev/null 2>&1; ok "https with an unknown one refused" $? 60; kill $H; pkill -f 'GW.*8443'; pkill -f "'$GW', 8443"
