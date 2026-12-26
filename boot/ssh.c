@@ -69,7 +69,7 @@ enum { DISCONNECT = 1, IGNORE, UNIMPLEMENTED, DEBUG, SERVICE_REQUEST, SERVICE_AC
 	AUTH_REQUEST = 50, AUTH_FAILURE, AUTH_SUCCESS, KEY_OK = 60, GLOBAL_REQUEST = 80, REQUEST_SUCCESS, REQUEST_FAILURE, CHANNEL_OPEN = 90, OPEN_CONFIRM,
 	OPEN_FAILURE, WINDOW_ADJUST, CHANNEL_DATA, CHANNEL_EXT, CHANNEL_EOF, CHANNEL_CLOSE, CHANNEL_REQUEST, CHANNEL_SUCCESS, CHANNEL_FAILURE };
 enum { S_VERSION, S_KEXINIT, S_ECDH, S_NEWKEYS, S_RUN };
-#define IDENT "SSH-2.0-PicoLinux_1.6"
+#define IDENT "SSH-2.0-PicoLinux_1.7"
 
 static uint8_t tx[SSH_TX]; static size_t tn;	/* one packet at a time, shared by all sessions */
 static void b(uint8_t v) { if (tn < SSH_TX - 32) tx[tn++] = v; }
@@ -227,10 +227,12 @@ static void on_request(struct ssh *s, const uint8_t *p, size_t n)
 	if (is(t, l, "pty-req")) { gs(&r, &k); l = g32(&r); k = g32(&r); s->pty = ok = !r.bad; ch_size(s, l, k); l = 7; }
 	else if (is(t, l, "shell") && !s->started) { ok = s->started = true; }
 	else if (is(t, l, "exec") && !s->started) { c = gs(&r, &k); if (!r.bad && k && k < 600) { ok = s->started = true; } }
+	else if (is(t, l, "subsystem") && !s->started) { c = gs(&r, &k); if (is(c, k, "sftp")) { ok = s->started = true; } }
 	else if (is(t, l, "window-change")) { uint32_t w = g32(&r), h = g32(&r); if (!r.bad) ch_size(s, w, h); ok = true; }
 	if (want) { begin(ok ? CHANNEL_SUCCESS : CHANNEL_FAILURE); u32(s->peer_chan); send(s); }
 	if (ok && is(t, l, "shell")) ch_start(s, NULL, 0);
 	if (ok && is(t, l, "exec")) ch_start(s, (const char *)c, k);
+	if (ok && is(t, l, "subsystem")) ch_start(s, "sftp-server", 11);
 }
 static void on_packet(struct ssh *s, const uint8_t *p, size_t n)
 {
