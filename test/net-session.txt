@@ -3,5 +3,5 @@ passwd\x0d\xfemoonlight\x0d\xfemoonlight\x0d
 web on
 echo 'echo started > /tmp/boot-ok; date >> /tmp/boot-ok' > /data/boot.sh; sleep 1
 reboot
-wifi; cat /tmp/boot-ok
+sleep 4; wifi; cat /tmp/boot-ok
 sleep 3; free; ps

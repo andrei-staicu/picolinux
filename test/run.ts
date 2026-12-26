@@ -2,6 +2,7 @@
 import { RP2350 } from '@EMU@/index';
 import { USBCDC } from '@EMU@/usb/cdc';
 import { ConsoleLogger, LogLevel } from '@EMU@/utils/logging';
+import { Cyw43 } from './cyw43.cjs';
 import fs from 'fs';
 const [uf2, script, maxs, delay] = [process.argv[2], process.argv[3], +(process.argv[4] || 60), +(process.argv[5] || 0)];
 const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP } as any);
@@ -13,7 +14,7 @@ mcu.reset();
 let cdc = new USBCDC(mcu.usbCtrl);
 let out = '', conn = false;
 const lines = script && fs.existsSync(script) ? fs.readFileSync(script, 'latin1').split('\n').filter((l) => l) : [];
-let hold = 0, seen = 0, li = 0;
+let hold = 0, seen = 0, li = 0, until = 0; // script lines starting with ! drive the simulated radio
 const dec = new TextDecoder();
 cdc.onDeviceConnected = () => { conn = true; process.stderr.write(`[usb connected t=${simt()}]\n`); };
 cdc.onSerialData = (v: Uint8Array, n: number) => { const s = dec.decode(v.subarray(0, n)); out += s; process.stdout.write(Buffer.from(v.subarray(0, n))); };
@@ -49,30 +50,41 @@ function step1() { if (E_LIVE) liveStep(); if (E_STK) { const q = (mcu.core[1].r
   try { process.stderr.write([...r.r].map((x: number, i: number) => `r${i}=${(x >>> 0).toString(16)}`).join(' ') + '\n'); } catch {}
   if (process.env.TRACE) { const a = []; for (let k = Math.max(0, ti - 8388607); k < ti; k++) a.push(trc[k & 8388607].toString(16)); fs.writeFileSync(process.env.TRACE, a.join('\n')); }
   done('emulator error'); } }
-// Network: frames cross between the simulated NIC in RAM and a TAP helper process.
-const net = process.env.NET ? (() => {
-  const [tx, rx] = process.env.NET!.split(',').map((x) => parseInt(x, 16) - 0x20000000);
+// The network side is a TAP helper process (test/net-up.sh).
+function tap(got: (f: Buffer) => void) {
   const p = require('child_process').spawn(process.env.TAPD || '/tmp/tapd', [], { stdio: ['pipe', 'pipe', 'inherit'] });
-  let b = Buffer.alloc(0); const inq: Buffer[] = [];
-  p.stdout.on('data', (d: Buffer) => { b = Buffer.concat([b, d]); while (b.length >= 2 && b.length >= 2 + b.readUInt16LE(0)) { const n = b.readUInt16LE(0); if (inq.length < 200) inq.push(b.subarray(2, 2 + n)); b = b.subarray(2 + n); } });
+  let b = Buffer.alloc(0);
+  p.stdout.on('data', (d: Buffer) => { b = Buffer.concat([b, d]); while (b.length >= 2 && b.length >= 2 + b.readUInt16LE(0)) { const n = b.readUInt16LE(0); got(b.subarray(2, 2 + n)); b = b.subarray(2 + n); } });
+  return (f: Buffer) => { const h = Buffer.alloc(2); h.writeUInt16LE(f.length); if (process.env.NETLOG) process.stderr.write(`[tx ${f.length} t=${simt()}]\n`); p.stdin.write(Buffer.concat([h, f])); };
+}
+// NET=tx,rx (NETSIM builds): frames cross through RAM, without a radio.
+const net = process.env.NET ? (() => {
+  const [tx, rx] = process.env.NET!.split(',').map((x) => parseInt(x, 16) - 0x20000000), inq: Buffer[] = [];
+  const send = tap((f) => { if (inq.length < 200) inq.push(f); });
   return () => { const m = Buffer.from(mcu.sram.buffer); const n = m.readUInt32LE(tx);
-    if (n && n <= 1520) { const h = Buffer.alloc(2); h.writeUInt16LE(n); if (process.env.NETLOG) process.stderr.write(`[tx ${n} t=${simt()}]\n`); p.stdin.write(Buffer.concat([h, m.subarray(tx + 4, tx + 4 + n)])); m.writeUInt32LE(0, tx); }
+    if (n && n <= 1520) { send(Buffer.from(m.subarray(tx + 4, tx + 4 + n))); m.writeUInt32LE(0, tx); }
     if (inq.length && !m.readUInt32LE(rx)) { const f = inq.shift()!; f.copy(m, rx + 4); m.writeUInt32LE(f.length, rx); } };
 })() : null;
+// RADIO=1: the real driver talks to a simulated radio chip; RADIO=tap connects its network to the TAP.
+const radio: Cyw43 | null = process.env.RADIO ? new Cyw43(mcu, [
+  { ssid: 'Test Network', pass: 'secret123', rssi: -51, ch: 6, on: true }, { ssid: 'Cafe', pass: '', rssi: -70, ch: 1, on: true }, { ssid: 'Neighbour', pass: 'x', rssi: -84, ch: 11, on: true } ],
+  process.env.RADIO === 'tap' ? tap((f) => radio!.receive(f)) : () => {}, (s) => process.stderr.write(`[radio ${simt()}: ${s}]\n`)) : null;
 function batch() {
   for (let k = 0; k < 40; k++) {
     if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 8388607]) trc[ti++ & 8388607] = p; step1(); } }
     else if (FAST) for (let i = 0; i < 20000; i++) mcu.step();
     else for (let i = 0; i < 20000; i++) step1();
-    if (net) net();
+    if (net) net(); if (radio) radio.poll();
     if (hold > 0) hold--; else if (q.length) { const b = q.shift()!; if (b === 0xfe) hold = 200; else { cdc.sendSerialByte(b); for (let z = 0; z < 60 && q.length > 200 && q[0] !== 0xfe; z++) cdc.sendSerialByte(q.shift()!); } }
   }
   { const m = Buffer.from(mcu.sram.buffer, 0x80000, 8).readUInt32LE(4); if (m < lastw) { process.stderr.write('[chip reset seen]\n'); cdc = plug(); } lastw = m; }
   if (out.length !== last) { last = out.length; idleAt = Date.now(); }
   const tail = out.slice(seen);
-  if (!q.length && /\x1b\[0m:[^\n]*# (\x1b\[K)?$|> (\x1b\[K)?$/.test(tail)) {
+  if (!q.length && mcu.clock.nanos >= until && /\x1b\[0m:[^\n]*# (\x1b\[K)?$|> (\x1b\[K)?$/.test(tail)) {
     seen = out.length;
-    if (li < lines.length) { const l = lines[li++].replace(/\\x(..)/g, (_, h) => String.fromCharCode(parseInt(h, 16))); for (const c of l) q.push(c.charCodeAt(0)); if (!l.endsWith('\x03') && !l.endsWith('\xfe')) q.push(13); }
+    while (li < lines.length && lines[li][0] === '!') { const c = lines[li++].slice(1); if (c.startsWith('sleep ')) { until = mcu.clock.nanos + +c.slice(6) * 1e9; seen = 0; break; } radio?.control(c); }
+    if (mcu.clock.nanos < until) {}
+    else if (li < lines.length) { const l = lines[li++].replace(/\\x(..)/g, (_, h) => String.fromCharCode(parseInt(h, 16))); for (const c of l) q.push(c.charCodeAt(0)); if (!l.endsWith('\x03') && !l.endsWith('\xfe')) q.push(13); }
     else if (script && !process.env.STAY) return done('script finished');
   }
   if ((Date.now() - t0) / 1000 > maxs) return done('time limit');
@@ -80,6 +92,7 @@ function batch() {
 }
 function done(why: string) {
   if (E_TRACE) { const a = []; for (let k = Math.max(0, ti - 8388607); k < ti; k++) a.push(trc[k & 8388607].toString(16)); fs.writeFileSync(process.env.TRACE!, a.join('\n')); }
+  if (radio) process.stderr.write('\nradio: ' + JSON.stringify(radio.stats));
   const c = mcu.cores ?? [mcu.core0, mcu.core1];
   process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - t0) / 1000).toFixed(0)} s]\n`);
   if (process.env.KMSG) { const d = Buffer.from(mcu.sram); process.stderr.write('\n--- ring ---\n' + d.subarray(0x8001c, 0x8001c + Math.min(2048, d.readUInt32LE(0x80004))).toString('latin1') + '\n'); }

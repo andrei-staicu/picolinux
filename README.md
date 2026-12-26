@@ -77,7 +77,7 @@ Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-co
 Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.patch` applied:
 
     test/run.sh build/picolinux.uf2 commands.txt
-    NETSIM=1 ./build.sh && test/net-up.sh && test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass
+    RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass; through a simulated CYW43439
 
 The digit network has 11,274 weights of 8 bits. It gets 99.3% of the 10,000 MNIST test images right, and 99.1% when they are redrawn at another size and go through the cropping and centering that real pictures need (95.6% for a very thin pen).
 

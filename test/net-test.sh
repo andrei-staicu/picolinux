@@ -1,12 +1,15 @@
 #!/bin/bash
-# End-to-end test with a real OpenSSH client over the simulated network. Needs root, sshpass, dnsmasq:
-#   NETSIM=1 ./build.sh && test/net-up.sh && test/net-test.sh build/picolinux.uf2
-D=$(cd "$(dirname "$0")" && pwd); W=/tmp/pico-net; IP=${IP:-10.7.0.60}; bad=0
-mkdir -p $W; rm -f $W/*; pkill -f run_t.cjs; pkill tapd; ssh-keygen -R $IP >/dev/null 2>&1
+# End-to-end test with a real OpenSSH client and curl. Needs root, sshpass and dnsmasq:
+#   RADIO=tap test/net-test.sh build/picolinux.uf2         the release image, through the simulated radio chip
+#   NETSIM=1 ./build.sh && test/net-test.sh build/picolinux.uf2    without a radio, faster
+D=$(cd "$(dirname "$0")" && pwd); W=/tmp/pico-net; bad=0
+mkdir -p $W; rm -f $W/*; pkill -f run_t.cjs; pkill tapd; sleep 1; "$D/net-up.sh"
 sym() { arm-none-eabi-nm "$D/../build/boot/picoboot.elf" | awk -v n=$1 '$3==n{print $1}'; }
 head -c 3000 /dev/urandom > $W/bin
-NET=$(sym sim_tx),$(sym sim_rx) STAY=1 "$D/run.sh" "$1" "$D/net-session.txt" ${2:-400} > $W/console 2>&1 &
-for i in $(seq 90); do sleep 1; [ "$(tr -d '\r' < $W/console | grep -ac 'VM KB')" -ge 1 ] && break; done
+[ -n "$RADIO" ] || export NET=$(sym sim_tx),$(sym sim_rx)
+STAY=1 "$D/run.sh" "$1" "$D/net-session.txt" ${2:-900} > $W/console 2>&1 &
+for i in $(seq 240); do sleep 1; [ "$(tr -d '\r' < $W/console | grep -ac 'VM KB')" -ge 1 ] && break; done
+IP=$(tr -d '\r' < $W/console | sed -n 's/^address: //p' | tail -1); echo "board at ${IP:?no address, see $W/console}"
 O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=$W/known -o LogLevel=ERROR -o ConnectTimeout=60"
 S="sshpass -p moonlight ssh $O pico@$IP"
 ok() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', expected '$3'"; bad=1; fi; }
