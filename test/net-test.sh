@@ -18,6 +18,9 @@ clean() { tr -d '\r' < $1 | sed 's/\x1b\[[0-9;]*[mK]//g'; }
 ok "boot script and time" "$($S 'cat /tmp/boot-ok' | head -1)" started
 $S 'cat /tmp/boot-ok'
 $S 'rx /data/bin 3000' < $W/bin; for i in 1 2 3; do $S 'cat /data/bin' > $W/back; cmp $W/bin $W/back; ok "3000 binary bytes, read $i" $? 0; done
+$S 'cat > /data/piped' < $W/bin; $S 'cat /data/piped' | cmp - $W/bin; ok "end of input reaches the program" $? 0
+echo 'echo a script' | $S sh > $W/script; ok "script on standard input" "$(cat $W/script)" "a script"
+SCP="sshpass -p moonlight scp -O $O"; $SCP $W/bin pico@$IP:/data/copied && $SCP pico@$IP:/data/copied $W/back; cmp $W/back $W/bin; ok "scp there and back" $? 0
 $S 'sh -c "exit 7"'; ok "exit code" $? 7
 $S 'cat /nothing' 2>/dev/null; ok "exit code of a failing command" $? 1
 ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompts=1 pico@$IP true 2>&1 | grep -c 'Permission denied')" 1
@@ -39,6 +42,7 @@ $U/img?blur,edges --data-binary @$W/moon > $W/edges; ok "web filter" "$(head -c 
 $S 'img /etc/moon.pgm blur edges | cat' | tail -c 19200 | cmp - <(tail -c 19200 $W/edges); ok "same result over SSH" $? 0
 $U'/img?blur;reboot' --data-binary x -o /dev/null -w '%{http_code}' > $W/code; ok "shell characters refused" "$(cat $W/code)" 400
 $U/nothing -o /dev/null -w '%{http_code}' > $W/code; ok "unknown page" "$(cat $W/code)" 404
+ok "scope" "$($U/scope?0,50000 | wc -c)" 2054
 for i in 1 2 3 4 5; do $U/status > $W/p$i & P="$P $!"; done; wait $P; echo "five at once: $(cat $W/p? | grep -c free) answered"
 [ -z "$SEVEN" ] || $U/digit --data-binary @$SEVEN
 $S 'wifi; date; free; ps'

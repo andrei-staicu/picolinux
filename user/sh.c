@@ -497,7 +497,7 @@ int sh_main(int c, char **v)
 		if ((u32)b > 0xfffff000u) return fail(v[1], (long)b), 127;
 		pos = v + 1; npos = c - 1; run(b); return status;
 	}
-	tty = sys(NR_ioctl, 0, 0x5401, &cooked) >= 0;
+	tty = sys(NR_ioctl, 0, 0x5401, &cooked) >= 0 && cooked.l & 2;	/* `ssh host sh` without a terminal is raw */
 	interactive = tty; sigint(1);
 	if (v[0][0] == '-') run(". /etc/profile");
 	interact();

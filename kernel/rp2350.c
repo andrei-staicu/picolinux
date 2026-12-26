@@ -232,7 +232,7 @@ static void term_pull(int i)
 	struct tty_struct *tty = term_port[i].tty;
 	u32 n = p->in_w - p->in_r, k, got = 0;
 
-	if (!n || !tty || tty_throttled(tty))
+	if (!tty || (n && tty_throttled(tty)))
 		return;
 	mb();
 	while (n) {
@@ -251,6 +251,9 @@ static void term_pull(int i)
 		ring();		/* room for more input */
 		tty_flip_buffer_push(&term_port[i]);
 	}
+	/* the end of the input: readers get what is left and then 0 bytes */
+	if (p->eof && !n && !test_and_set_bit(TTY_OTHER_CLOSED, &tty->flags))
+		wake_up_interruptible(&tty->read_wait);
 }
 
 /* Core 1 rings the inter-core doorbell for new input, drained output and init. */

@@ -219,6 +219,40 @@ int tail_main(int c, char **v)
 	for (; k < len && (r = sys(NR_write, 1, b + k, len - k)) > 0; k += r) ;
 	return 0;
 }
+/* The far end of `scp -O`: one line per file, and a zero byte as the answer to everything. */
+static int ack(void) { u8 c = 1; return sys(NR_read, 0, &c, 1) == 1 && !c ? 0 : -1; }
+int scp_main(int c, char **v)
+{
+	char *const l = scratch, *const path = scratch + 256, *p, *q; int i = 1, k, sink = 0, fd, ret = 0; long r; u32 n, left; struct stat64 st;
+	for (; i < c && v[i][0] == '-'; i++) if (strchr(v[i], 't')) sink = 1; else if (strchr(v[i], 'f')) sink = 2;
+	if (!sink || i >= c) { ps("run it on the other computer:  scp -O FILE pico@pico.local:/data/\n                               scp -O pico@pico.local:/data/FILE .\n"); return 1; }
+	if (sink == 2) {
+		if (ack()) return 1;
+		for (; i < c; i++) {
+			if ((fd = sys(NR_open, v[i], 0, 0)) < 0 || sys(NR_stat64, v[i], &st) < 0 || ISDIR(st.mode)) { pf("\1scp: %s: not a readable file\n", v[i]); flush(); ret = 1; if (fd >= 0) sys(NR_close, fd); continue; }
+			for (p = q = v[i]; *q; q++) if (*q == '/') p = q + 1;
+			pf("C0644 %u %s\n", (u32)st.size, p); flush(); if (ack()) return 1;
+			for (left = st.size; left && (r = sys(NR_read, fd, buf, left > BUF ? BUF : left)) > 0; left -= r) if (sys(NR_write, 1, buf, r) != r) return 1;
+			sys(NR_close, fd); sys(NR_write, 1, "", 1); if (left || ack()) return 1;
+		}
+		return ret;
+	}
+	sys(NR_write, 1, "", 1);
+	for (;;) {
+		for (k = 0; k < 250 && sys(NR_read, 0, l + k, 1) == 1 && l[k] != '\n'; k++) ;
+		if (!k) return ret;
+		l[k] = 0;
+		if (l[0] == 'T') { sys(NR_write, 1, "", 1); continue; }
+		if (l[0] != 'C' || !(p = strchr(l, ' ')) || !(q = strchr(p + 1, ' '))) { ps("\1scp: only files\n"); return 1; }
+		n = num(p + 1, NULL); r = sys(NR_stat64, v[i], &st); k = strlen(v[i]); if (k + strlen(q) > 250) return 1;
+		memcpy(path, v[i], k + 1); if (r >= 0 && ISDIR(st.mode)) { path[k] = '/'; memcpy(path + k + 1, q + 1, strlen(q)); }
+		if ((fd = sys(NR_open, path, 01101, 0644)) < 0) { pf("\1scp: %s cannot be written; use /data or /tmp\n", path); flush(); ret = 1; continue; }
+		sys(NR_write, 1, "", 1);
+		for (left = n, r = 0; left; left -= k) { if ((k = sys(NR_read, 0, buf, left > BUF ? BUF : left)) <= 0) return 1; if (r >= 0) r = sys(NR_write, fd, buf, k); }
+		sys(NR_close, fd); ack();
+		if (r < 0) { pf("\1scp: %s: no space left\n", path); flush(); ret = 1; } else sys(NR_write, 1, "", 1);
+	}
+}
 int wc_main(int c, char **v)
 {
 	u32 l = 0, w = 0, b = 0; int in = 0, ch;
@@ -386,7 +420,7 @@ A("edit", edit_main, "FILE  text editor") A("digit", digit_main, "FILE.pgm  reco
 A("wifi", wifi_main, "[scan | join NAME | on | off | forget]") A("passwd", passwd_main, "set the SSH password, turns SSH on")
 A("get", get_main, "http://HOST/PATH [FILE]  download") A("nc", nc_main, "HOST PORT  TCP connection")
 A("web", web_main, "on|off  page with status, photo filters, digits") A("date", date_main, "Romanian time; TZ=0 date for UTC")
-A("df", df_main, "space in /data") A("selftest", selftest_main, "checks the board: flash, RAM, clock, radio")
+A("df", df_main, "space in /data") A("scp", scp_main, "copies files, run from the other computer") A("selftest", selftest_main, "checks the board: flash, RAM, clock, radio")
 A("reboot", reboot_main, "[bootsel]") A("crash", crash_main, "\\001") A("true", true_main, "\\001")
 A("false", false_main, "\\001") A("test", test_main, "\\001") A("[", test_main, "\\001")
 __asm__(".pushsection .rodata.applets,\"a\"\n.word 0, 0\n.popsection\n");

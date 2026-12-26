@@ -233,6 +233,20 @@ index 07f7da2b6..2de13e2dd 100644
  	if (proc_mtd)
  		remove_proc_entry("mtd", NULL);
  	class_unregister(&mtd_class);
+diff --git a/drivers/tty/n_tty.c b/drivers/tty/n_tty.c
+index 94fa98108..88e0205e1 100644
+--- a/drivers/tty/n_tty.c
++++ b/drivers/tty/n_tty.c
+@@ -2252,7 +2252,8 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
+ 			down_read(&tty->termios_rwsem);
+ 			if (!input_available_p(tty, 0)) {
+ 				if (test_bit(TTY_OTHER_CLOSED, &tty->flags)) {
+-					retval = -EIO;
++					/* PicoLinux: the plain end of a session's input */
++					retval = IS_ENABLED(CONFIG_PICOLINUX_RP2350) ? 0 : -EIO;
+ 					break;
+ 				}
+ 				if (tty_hung_up_p(file))
 diff --git a/fs/binfmt_flat.c b/fs/binfmt_flat.c
 index b5b5ca1a4..41a947a4b 100644
 --- a/fs/binfmt_flat.c

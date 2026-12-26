@@ -77,7 +77,7 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 void ch_start(struct ssh *s, const char *cmd, size_t n)
 {
 	struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s);
-	p->out_r = p->out_w; p->open = 1;
+	p->out_r = p->out_w; p->open = 1; p->eof = 0;
 	memset(e->cmd, 0, sizeof e->cmd); if (cmd) memcpy(e->cmd, cmd, n);
 	e->tty = s->pty; e->hup = 0; e->status = 0; __dmb(); e->st = 1;
 	mbx->wake = 1; net_bell();
@@ -202,7 +202,7 @@ static int out_dial(const char *q, char *r)	/* HOST PORT */
 	struct conn *c = &conn[i];
 	memcpy(host, q, p - q); host[p - q] = 0; memset(&c->s, 0, sizeof c->s);
 	c->kind = OUT; c->peer_gone = c->ready = false; c->held = 0; c->left = ssh_ms(); c->s.slot = i; c->s.peer_chan = strtoul(p + 1, NULL, 10);
-	t = port_of(&c->s); t->out_r = t->out_w; t->open = 1;
+	t = port_of(&c->s); t->out_r = t->out_w; t->open = 1; t->eof = 0;
 	e = dns_gethostbyname(host, &ip, out_found, c);
 	if (e == ERR_OK) out_call(c, &ip); else if (e != ERR_INPROGRESS) c->peer_gone = true;
 	r[0] = '1' + i; r[1] = 0; return 0;
@@ -256,6 +256,7 @@ static void ssh_service(struct conn *c, int i)
 	}
 	/* a command's input waits until init has set its terminal up */
 	if (e->st == 2 && c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
+	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s.eof_in && !c->s.pty)) { p->eof = 1; __dmb(); net_bell(); }
 	if (e->st == 3 && !c->pcb) { p->open = 0; p->in_r = p->in_w; c->held = 0; __dmb(); e->st = 0; }
 }
 static void ssh_listen(void)

@@ -127,6 +127,7 @@ int img_main(int c, char **v)
 		return 1;
 	}
 	if (!readpgm(v[1])) return 1;
+	if (v[1][0] == '-') img_raw = 1;	/* picture in, picture out */
 	sys(NR_clock_gettime, 1, &t0);
 	for (i = 2; i < c; i += k + 1) if ((k = apply(v + i)) < 0) return fail(v[i], 22);
 	n = since(&t0);
