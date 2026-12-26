@@ -53,7 +53,12 @@ int wifi_main(int c, char **v)
 }
 int passwd_main(int c, char **v)
 {
-	char *const q = scratch, *const a = scratch + 200, *const r = scratch + 400; long e; (void)c; (void)v;
+	char *const q = scratch, *const a = scratch + 200, *const r = scratch + 400; long e;
+	if (c > 1) {
+		if (strcmp(v[1], "off")) { ps("usage: passwd [off]\n"); return 1; }
+		if (pico("nopw", NULL, 0) < 0) { ps("add a key first, with sshkey\n"); return 1; }
+		sys(NR_unlink, "/data/etc/ssh_password"); ps("Only keys can log in now.\n"); return 0;
+	}
 	memcpy(q, "passwd ", 8);
 	if (ask("New SSH password (6 or more characters): ", q + 7, 100, 1) < 6) { ps("too short, nothing changed\n"); return 1; }
 	ask("Again: ", a, 100, 1);
@@ -62,6 +67,35 @@ int passwd_main(int c, char **v)
 	if (e < 0) return fail("passwd", e);
 	if (strlen(r) != 96 || store("/data/etc/ssh_password", r, 96)) return 1;
 	ps("Saved. SSH: ssh pico@pico.local\n"); return 0;
+}
+/* Keys that may log in: up to four, one line of KEYREC characters each. */
+static int b64(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
+int sshkey_main(int c, char **v)
+{
+	char *const f = scratch, *const in = scratch + 400, *p, *e, q[80]; long n = load("/data/etc/ssh_keys", f, 4 * KEYREC + 1), r, i, k = 0, bits = 0; u32 a = 0; u8 *const o = (u8 *)scratch + 1000;
+	if (n < 0) n = 0;
+	n /= KEYREC;
+	if (c == 1) { for (i = 0; i < n; i++) { f[(i + 1) * KEYREC - 1] = 0; pf("%d  %s\n", (int)i + 1, f + i * KEYREC + 65); } if (!n) ps("no keys; from the other computer: ssh pico@pico.local sshkey add < ~/.ssh/id_ed25519.pub\n"); return 0; }
+	if (!strcmp(v[1], "del") && c == 3 && (i = num(v[2], NULL)) > 0 && i <= n) memmove(f + (i - 1) * KEYREC, f + i * KEYREC, (n - i) * KEYREC), n--;
+	else if (!strcmp(v[1], "add")) {
+		if (n == 4) { ps("four keys already; sshkey del 1 makes room\n"); return 1; }
+		for (i = 2; i < c && k + strlen(v[i]) < 500; i++) { memcpy(in + k, v[i], strlen(v[i])); k += strlen(v[i]); in[k++] = ' '; }
+		if (c == 2) while (k < 500 && (r = sys(NR_read, 0, in + k, 500 - k)) > 0) { k += r; if (in[k - 1] == '\n') break; }
+		in[k] = 0; for (e = in; (u8)*e >= 32; e++) ; *e = 0;
+		for (p = strstr(in, "ssh-ed25519 "), i = 0, p = p ? p + 12 : e; i < 51 && (r = b64(*p)) >= 0; p++) { a = a << 6 | r; if ((bits += 6) >= 8) bits -= 8, o[i++] = a >> bits; }
+		if (i < 51 || memcmp(o, "\0\0\0\x0bssh-ed25519\0\0\0\x20", 19)) { ps("this is not an ssh-ed25519 public key; ssh-keygen -t ed25519 makes one\n"); return 1; }
+		while (*p && *p != ' ') p++;
+		while (*p == ' ') p++;
+		p[30] = 0; e = f + n++ * KEYREC; memset(e, ' ', KEYREC);
+		for (i = 0; i < 32; i++) e[2 * i] = "0123456789abcdef"[o[19 + i] >> 4], e[2 * i + 1] = "0123456789abcdef"[o[19 + i] & 15];
+		memcpy(e + 65, *p ? p : "key", *p ? strlen(p) : 3); e[KEYREC - 1] = '\n';
+	}
+	else { ps("usage: sshkey [add [KEY] | del NUMBER]\n"); return 1; }
+	if (store("/data/etc/ssh_keys", f, n * KEYREC)) return 1;
+	for (i = 0; i < 4; i++) { memcpy(q, "sshkey 0", 9); q[7] += i; if (i < n) q[8] = ' ', memcpy(q + 9, f + i * KEYREC, 64), q[73] = 0; if ((r = pico(q, NULL, 0)) < 0) return fail("sshkey", r); }
+	pf("%d of 4 keys may log in\n", (int)n);
+	if (!n && load("/data/etc/ssh_password", in, 2) < 0) ps("There is no password either: set one now with passwd, or only USB will work.\n");
+	return 0;
 }
 /* A TCP connection as a file descriptor, or a negative error. */
 static int dial(const char *host, const char *port, char *line)

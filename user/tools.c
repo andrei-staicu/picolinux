@@ -398,7 +398,7 @@ int help_main(int c, char **v)
 #include "scope.c"
 #include "web.c"
 #include "selftest.c"
-int rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **), nc_main(int, char **), get_main(int, char **), edit_main(int, char **);
+int rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), sshkey_main(int, char **), date_main(int, char **), df_main(int, char **), nc_main(int, char **), get_main(int, char **), edit_main(int, char **);
 /* The table lives in flash: offsets instead of addresses, which would need fixing up in RAM. */
 #define A(name, fn, help) extern int fn(int, char **); __asm__(".pushsection .rodata.applets,\"a\"\n.word 9f-., " #fn "-.\n.popsection\n.pushsection .rodata.names,\"a\"\n9: .asciz \"" name "\", \"" help "\"\n.popsection\n");
 __asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets:\n.popsection\n");
@@ -417,7 +417,8 @@ A("uart", uart_main, "BAUD [PIN]  serial port") A("temp", temp_main, "chip tempe
 A("peek", peek_main, "ADDR [COUNT] read registers") A("poke", poke_main, "ADDR VALUE")
 A("img", img_main, "image processing; run it for the filters") A("rx", rx_main, "FILE SIZE  receive a file over USB")
 A("edit", edit_main, "FILE  text editor") A("digit", digit_main, "FILE.pgm  recognize a handwritten digit")
-A("wifi", wifi_main, "[scan | join NAME | on | off | forget]") A("passwd", passwd_main, "set the SSH password, turns SSH on")
+A("wifi", wifi_main, "[scan | join NAME | on | off | forget]") A("passwd", passwd_main, "[off]  set the SSH password, turns SSH on")
+A("sshkey", sshkey_main, "[add | del N]  log in with a key instead")
 A("get", get_main, "http://HOST/PATH [FILE]  download") A("nc", nc_main, "HOST PORT  TCP connection")
 A("web", web_main, "on|off  page with status, photo filters, digits") A("date", date_main, "Romanian time; TZ=0 date for UTC")
 A("df", df_main, "space in /data") A("scp", scp_main, "copies files, run from the other computer") A("selftest", selftest_main, "checks the board: flash, RAM, clock, radio")

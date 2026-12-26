@@ -68,6 +68,7 @@ int fail(const char *what, long err);
 /* control device and small files */
 long pico(const char *req, char *reply, u32 max);
 long load(const char *path, char *b, u32 n); int store(const char *path, const char *b, u32 n);
+#define KEYREC 96	/* line in /data/etc/ssh_keys: 64 hex digits, a space, 30 characters of comment */
 #define NAMELEN 64
 int nextname(const char *dir, const char *pat, const char *prev, char *out);
 /* applets */

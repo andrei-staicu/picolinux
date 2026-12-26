@@ -66,10 +66,10 @@ void pw_hash(uint8_t out[32], const char *pw, size_t n, const uint8_t salt[16])
 
 /* ---- packets ---- */
 enum { DISCONNECT = 1, IGNORE, UNIMPLEMENTED, DEBUG, SERVICE_REQUEST, SERVICE_ACCEPT, KEXINIT = 20, NEWKEYS, ECDH_INIT = 30, ECDH_REPLY,
-	AUTH_REQUEST = 50, AUTH_FAILURE, AUTH_SUCCESS, GLOBAL_REQUEST = 80, REQUEST_SUCCESS, REQUEST_FAILURE, CHANNEL_OPEN = 90, OPEN_CONFIRM,
+	AUTH_REQUEST = 50, AUTH_FAILURE, AUTH_SUCCESS, KEY_OK = 60, GLOBAL_REQUEST = 80, REQUEST_SUCCESS, REQUEST_FAILURE, CHANNEL_OPEN = 90, OPEN_CONFIRM,
 	OPEN_FAILURE, WINDOW_ADJUST, CHANNEL_DATA, CHANNEL_EXT, CHANNEL_EOF, CHANNEL_CLOSE, CHANNEL_REQUEST, CHANNEL_SUCCESS, CHANNEL_FAILURE };
 enum { S_VERSION, S_KEXINIT, S_ECDH, S_NEWKEYS, S_RUN };
-#define IDENT "SSH-2.0-PicoLinux_1.3"
+#define IDENT "SSH-2.0-PicoLinux_1.4"
 
 static uint8_t tx[SSH_TX]; static size_t tn;	/* one packet at a time, shared by all sessions */
 static void b(uint8_t v) { if (tn < SSH_TX - 32) tx[tn++] = v; }
@@ -101,6 +101,8 @@ static void send(struct ssh *s)
 }
 static void bye(struct ssh *s, int code, const char *why)
 { if (!s->dead) { begin(DISCONNECT); u32(code); cstr(why); cstr(""); send(s); } s->dead = true; }
+
+void ssh_bye(struct ssh *s, const char *why) { if (s->state == S_RUN) bye(s, 11, why); s->dead = true; }
 
 struct rd { const uint8_t *p, *e; bool bad; };
 static uint32_t g32(struct rd *r) { uint32_t v; if (r->e - r->p < 4) { r->bad = true; return 0; } v = rd32(r->p); r->p += 4; return v; }
@@ -179,7 +181,30 @@ static void on_ecdh(struct ssh *s, const uint8_t *p, size_t n)
 }
 
 /* ---- login and channel ---- */
-static void auth_fail(struct ssh *s) { begin(AUTH_FAILURE); cstr("password"); b(0); send(s); }
+static void auth_fail(struct ssh *s) { begin(AUTH_FAILURE); cstr(ssh_methods()); b(0); send(s); }
+static void auth_ok(struct ssh *s) { s->authed = true; begin(AUTH_SUCCESS); send(s); }
+static void auth_wrong(struct ssh *s) { s->tries++; s->fail_due = true; s->fail_at = ssh_ms() + 1500; }	/* slow guessing down */
+static bool signed_by(const uint8_t key[32], const uint8_t sig[64], const struct ssh *s, const uint8_t *d, size_t n)
+{	/* the signature covers the session id, so it is worth nothing in another session */
+	crypto_sha512_ctx c; uint8_t h[64], l[4];
+	wr32(l, 32); crypto_sha512_init(&c);
+	crypto_sha512_update(&c, sig, 32); crypto_sha512_update(&c, key, 32);
+	crypto_sha512_update(&c, l, 4); crypto_sha512_update(&c, s->sid, 32); crypto_sha512_update(&c, d, n);
+	crypto_sha512_final(&c, h); crypto_eddsa_reduce(h, h);
+	return !crypto_eddsa_check_equation(sig, key, h);
+}
+#define HEAD "\0\0\0\x0bssh-ed25519\0\0\0"
+static void on_key(struct ssh *s, const uint8_t *p, struct rd *r)
+{
+	bool has_sig = g8(r); uint32_t al, kl, gl; const uint8_t *a = gs(r, &al), *k = gs(r, &kl), *end = r->p, *g;
+	if (r->bad || !is(a, al, "ssh-ed25519") || kl != 51 || memcmp(k, HEAD "\x20", 19) || !ssh_check_key(k + 19)) {
+		if (++s->offers > 20) bye(s, 2, "too many keys"); else auth_fail(s);
+		return;
+	}
+	if (!has_sig) { begin(KEY_OK); str(a, al); str(k, kl); send(s); return; }
+	g = gs(r, &gl);
+	if (!r->bad && gl == 83 && !memcmp(g, HEAD "\x40", 19) && signed_by(k + 19, g + 19, s, p, end - p)) auth_ok(s); else auth_wrong(s);
+}
 static void on_auth(struct ssh *s, const uint8_t *p, size_t n)
 {
 	struct rd r = { p + 1, p + n, false }; uint32_t ul, sl, ml, pl; const uint8_t *svc, *m, *pw;
@@ -189,10 +214,10 @@ static void on_auth(struct ssh *s, const uint8_t *p, size_t n)
 	if (is(m, ml, "password")) {
 		if (g8(&r)) { auth_fail(s); return; }
 		pw = gs(&r, &pl);
-		if (!r.bad && ssh_check_pw(pw, pl)) { s->authed = true; begin(AUTH_SUCCESS); send(s); return; }
-		s->tries++; s->fail_due = true; s->fail_at = ssh_ms() + 1500;	/* slow guessing down */
+		if (!r.bad && ssh_check_pw(pw, pl)) auth_ok(s); else auth_wrong(s);
 		return;
 	}
+	if (is(m, ml, "publickey")) { on_key(s, p, &r); return; }
 	auth_fail(s);
 }
 static void on_request(struct ssh *s, const uint8_t *p, size_t n)

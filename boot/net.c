@@ -95,6 +95,9 @@ int ch_exit(struct ssh *s)
 { struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s); return e->st == 3 && p->out_r == p->out_w ? e->status : -1; }
 bool ssh_check_pw(const uint8_t *pw, size_t n)
 { uint8_t h[32]; if (!have_pw || !n) return false; pw_hash(h, (const char *)pw, n, pw_salt); return !crypto_verify32(h, pw_want); }
+static uint8_t login_key[4][32], login_keys;	/* bit per key in use */
+bool ssh_check_key(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && !memcmp(login_key[i], key, 32)) return true; return false; }
+const char *ssh_methods(void) { return !login_keys ? "password" : have_pw ? "publickey,password" : "publickey"; }
 void ssh_rand(void *d, size_t n) { uint8_t *p = d; while (n) { uint32_t r = get_rand_32(); size_t k = MIN(n, 4u); memcpy(p, &r, k); p += k; n -= k; } }
 uint32_t ssh_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
@@ -271,7 +274,7 @@ static void ssh_service(struct conn *c, int i)
 static void ssh_listen(void)
 {
 	struct tcp_pcb *l;
-	if (listening || !lwip_up || !have_key || !have_pw) return;
+	if (listening || !lwip_up || !have_key || !(have_pw || login_keys)) return;
 	l = tcp_new_ip_type(IPADDR_TYPE_ANY);
 	if (!l || tcp_bind(l, IP_ANY_TYPE, 22) != ERR_OK) return;
 	l = tcp_listen_with_backlog(l, 2);
@@ -391,6 +394,9 @@ void net_poll(void)
 	}
 }
 
+void net_hangup(const char *why)
+{ for (int i = 0; i < NSSH; i++) if (conn[i].pcb && conn[i].kind == SSH) ssh_bye(&conn[i].s, why); }
+
 /* ---- requests from Linux programs ---- */
 static void hex(char *o, const uint8_t *d, int n) { while (n--) o += sprintf(o, "%02x", *d++); }
 static bool unhex(uint8_t *o, const char *s, int n)
@@ -441,7 +447,7 @@ int net_request(const char *q, char *r, unsigned max)
 			r += sprintf(r, "gateway: %s\n", ip4addr_ntoa(netif_ip4_gw(nif)));
 		}
 		for (int i = 0; i < NSSH; i++) n += mbx->sess[i].st != 0;
-		sprintf(r, "ssh: %s\nweb: %s\nsessions: %d of %d\n", listening ? "ssh pico@" HOST ".local" : have_pw ? "waiting" : "off, set a password with passwd",
+		sprintf(r, "ssh: %s\nweb: %s\nsessions: %d of %d\n", listening ? "ssh pico@" HOST ".local" : have_pw || login_keys ? "waiting" : "off, set a password with passwd",
 			web_pcb ? "http://" HOST ".local" : "off, web on starts it", n, NSSH);
 		return 0;
 	}
@@ -467,6 +473,13 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strncmp(q, "pwhash ", 7)) {
 		if (strlen(q) < 103 || !unhex(pw_salt, q + 7, 16) || !unhex(pw_want, q + 39, 32)) return -22;
 		have_pw = true; ssh_listen(); return 0;
+	}
+	if (!strcmp(q, "nopw")) { if (!login_keys) return -1; have_pw = false; crypto_wipe(pw_want, 32); return 0; }
+	if (!strncmp(q, "sshkey ", 7)) {		/* sshkey SLOT [64 hex digits] */
+		int i = q[7] - '0'; if (i < 0 || i > 3) return -22;
+		login_keys &= ~(1 << i); if (!q[8]) return 0;
+		if (strlen(q) < 73 || !unhex(login_key[i], q + 9, 32)) return -22;
+		login_keys |= 1 << i; ssh_listen(); return 0;
 	}
 	return -22;
 }

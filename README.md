@@ -4,7 +4,7 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It has a shell, Wi-Fi, an SSH server, permanent storage, a text editor, image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. About 190 of Linux's 408 KB are free once the shell is up.
 
-> **Status: 1.3, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.4, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | The oscilloscope in a terminal | The self-test after flashing |
 |---|---|
@@ -42,6 +42,13 @@ From any computer on the same network (any user name works, two sessions at a ti
     ssh pico@pico.local 'img - blur edges' < in.pgm > out.pgm
     ssh pico@pico.local sh < script.sh
     scp -O script.sh pico@pico.local:/data/
+
+To log in without typing the password, give the board your public key (up to four, ed25519 only; `ssh-keygen -t ed25519` makes one):
+
+    ssh pico@pico.local sshkey add < ~/.ssh/id_ed25519.pub
+    ssh pico@pico.local passwd off        # optional: from now on only keys can log in
+
+OpenSSH 10.1 and newer print a warning about a missing post-quantum key exchange. The connection is encrypted (curve25519, ChaCha20-Poly1305), but the newer key exchange does not fit in this board's RAM; `WarnWeakCrypto no` for this host in `~/.ssh/config` hides the message.
 
 Whoever knows the SSH password controls the board completely, and the web page has no password at all: it offers only the board's status, the LED, the photo filters, the digit reader and the oscilloscope. Do not forward either port to the internet.
 

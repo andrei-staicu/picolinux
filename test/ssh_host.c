@@ -24,6 +24,8 @@ void ch_put(struct ssh *s, const uint8_t *d, size_t n) { while (n) { ssize_t r =
 size_t ch_get(struct ssh *s, uint8_t *d, size_t m) { ssize_t r = pt < 0 ? 0 : read(pt, d, m); return r > 0 ? r : 0; }
 void ch_start(struct ssh *s, const char *c, size_t n) { char *cmd = c ? strndup(c, n) : NULL; st = -1; pid = forkpty(&pt, 0, 0, 0); if (!pid) { if (cmd) execl("/bin/sh", "sh", "-c", cmd, NULL); execl("/bin/sh", "sh", NULL); } fcntl(pt, F_SETFL, O_NONBLOCK); }
 int ch_exit(struct ssh *s) { int w; struct pollfd p = { pt, POLLIN }; if (st < 0 && waitpid(pid, &w, WNOHANG) == pid) st = WIFEXITED(w) ? WEXITSTATUS(w) : 128 + WTERMSIG(w); if (st >= 0 && poll(&p, 1, 0) > 0 && p.revents & POLLIN) return -1; return st; }
+static uint8_t good[32]; /* the key in KEY=hex may log in */
+bool ssh_check_key(const uint8_t *k) { return !memcmp(k, good, 32); } const char *ssh_methods(void) { return "publickey,password"; }
 bool ssh_check_pw(const uint8_t *p, size_t n) { uint8_t h[32]; pw_hash(h, (const char *)p, n, salt); return !memcmp(h, hash, 32); }
 void ssh_rand(void *d, size_t n) { if (getrandom(d, n, 0)) {} }
 uint32_t ssh_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000 + t.tv_nsec / 1000000; }
@@ -32,6 +34,7 @@ int main(int c, char **v)
 	uint8_t seed[32] = { 7 }; int l = socket(AF_INET, SOCK_STREAM, 0), o = 1; struct sockaddr_in a = { AF_INET, htons(atoi(v[1])), { htonl(INADDR_LOOPBACK) } };
 	static struct ssh s; uint8_t b[700]; size_t bn;
 	crypto_ed25519_key_pair(ssh_host_key, ssh_host_pub, seed); ssh_rand(salt, 16); pw_hash(hash, "luna123", 7, salt);
+	if (getenv("KEY")) for (int i = 0; i < 32; i++) sscanf(getenv("KEY") + 2 * i, "%2hhx", good + i);
 	signal(SIGPIPE, SIG_IGN); setsockopt(l, SOL_SOCKET, SO_REUSEADDR, &o, 4); if (bind(l, (void *)&a, sizeof a)) return 1; listen(l, 5);
 	while ((fd = accept(l, 0, 0)) >= 0) {
 		on = bn = 0; pt = -1; fcntl(fd, F_SETFL, O_NONBLOCK); ssh_open(&s, 0);

@@ -38,6 +38,11 @@ static void network(void)
 	if (!spare("/data/etc/ssh_host_key") && pico("newkey", b, 65) >= 0) store("/data/etc/ssh_host_key", b, 64);
 	memcpy(b, "key ", 5); if ((n = load("/data/etc/ssh_host_key", b + 4, 65)) == 64) pico(b, NULL, 0);
 	memcpy(b, "pwhash ", 8); if ((n = load("/data/etc/ssh_password", b + 7, 97)) == 96) pico(b, NULL, 0);
+	if ((n = sys(NR_open, "/data/etc/ssh_keys", 0, 0)) >= 0) {
+		memcpy(b, "sshkey 0 ", 10);
+		for (; sys(NR_read, n, b + 9, KEYREC) == KEYREC; b[7]++) b[73] = 0, pico(b, NULL, 0);
+		sys(NR_close, n);
+	}
 	memcpy(b, "country ", 9); if (load("/data/etc/country", b + 8, 3) == 2) pico(b, NULL, 0);
 	memcpy(b, "join\n", 6); if ((n = load("/data/etc/wifi", b + 5, 100)) > 0) pico(b, NULL, 0);
 	if (spare("/data/etc/web")) pico("web 1", NULL, 0);

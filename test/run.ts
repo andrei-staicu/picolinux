@@ -35,6 +35,7 @@ const blame = (what: string) => { const k = `${what} core${mcu.currentCore} pc=$
 if (STRICT) for (const f of ['readUint32', 'readUint16', 'readUint8']) { const g = mcu[f].bind(mcu); mcu[f] = (a: number) => { if (inFlash(a) && away()) blame('read ' + (a >>> 0).toString(16)); return g(a); }; }
 function strict() { const d = away(); if (d && !wasDirect) writes++; wasDirect = d; if (d) for (const c of [0, 1]) if (inFlash(mcu.core[c].PC)) { const k = `run core${c} pc=${mcu.core[c].PC.toString(16)}`; bad.set(k, (bad.get(k) ?? 0) + 1); } }
 mcu.reset();
+const woke = Uint8Array.from(mcu.sram.subarray(0x81000, 0x82000)); // where core 1 keeps its stack
 if (process.env.NOISE) process.stderr.write("[ram starts as " + Buffer.from(mcu.sram.subarray(0x40000, 0x40008)).toString("hex") + "]\n");
 let cdc = new USBCDC(mcu.usbCtrl);
 let out = '', conn = false;
@@ -128,6 +129,7 @@ function batch() {
 }
 function done(why: string) {
   if (E_TRACE) { const a = []; for (let k = Math.max(0, ti - 8388607); k < ti; k++) a.push(trc[k & 8388607].toString(16)); fs.writeFileSync(process.env.TRACE!, a.join('\n')); }
+  if (process.env.NOISE) { let n = 0; while (n < 4096 && mcu.sram[0x81000 + n] === woke[n]) n++; process.stderr.write(`\ncore 1 stack: ${n} of 4096 bytes never used\n`); }
   if (STRICT) process.stderr.write(`\nflash taken over ${writes} times, ${bad.size} kinds of use while it was away\n` + [...bad].slice(0, 20).map(([k, n]) => `  ${n} x ${k}\n`).join(''));
   if (radio) process.stderr.write('\nradio: ' + JSON.stringify(radio.stats));
   const c = mcu.cores ?? [mcu.core0, mcu.core1];

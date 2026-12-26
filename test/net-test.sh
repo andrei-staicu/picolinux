@@ -24,6 +24,9 @@ SCP="sshpass -p moonlight scp -O $O"; $SCP $W/bin pico@$IP:/data/copied && $SCP 
 $S 'sh -c "exit 7"'; ok "exit code" $? 7
 $S 'cat /nothing' 2>/dev/null; ok "exit code of a failing command" $? 1
 ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompts=1 pico@$IP true 2>&1 | grep -c 'Permission denied')" 1
+for i in 1 2; do ssh-keygen -q -t ed25519 -N '' -C "tester $i" -f $W/id$i; done; $S sshkey add < $W/id1.pub > /dev/null
+K="ssh $O -o BatchMode=yes -o IdentitiesOnly=yes"; ok "login with a key" "$($K -i $W/id1 pico@$IP echo in)" in
+$K -i $W/id2 pico@$IP true 2>/dev/null; ok "unknown key refused" $? 255
 $S 'crash' >/dev/null 2>&1; ok "crash over SSH stays in its session" $? 139
 # the emulator runs slower than real time, so wait for the clients, not for a fixed time
 printf 'echo S1 $$; sleep 12; free; exit\n' | timeout 120 $S -tt > $W/s1 2>&1 & A=$!
@@ -46,4 +49,7 @@ ok "scope" "$($U/scope?0,50000 | wc -c)" 2054
 for i in 1 2 3 4 5; do $U/status > $W/p$i & P="$P $!"; done; wait $P; echo "five at once: $(cat $W/p? | grep -c free) answered"
 [ -z "$SEVEN" ] || $U/digit --data-binary @$SEVEN
 $S 'wifi; date; free; ps'
+ok "restart ends the session" "$(timeout 60 $S reboot 2>&1 | grep -c 'disconnect.*restarting')" 1
+for i in $(seq 20); do sleep 2; R=$(timeout 30 $K -i $W/id1 pico@$IP 'cat /data/copied' 2>/dev/null | cmp -s - $W/bin && echo same); [ "$R" ] && break; done
+ok "back by itself, key and files kept" "$R" same
 exit $bad

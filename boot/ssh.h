@@ -15,7 +15,7 @@ void sha256_end(struct sha256 *s, uint8_t out[32]);
 void pw_hash(uint8_t out[32], const char *pw, size_t n, const uint8_t salt[16]);
 
 struct ssh {
-	uint8_t slot, state, tries;
+	uint8_t slot, state, tries, offers;
 	bool enc_in, enc_out, strict, skip_guess, have_sid, authed;
 	bool chan, started, eof_in, closing, sent_close, got_close, len_ok, dead, pty, fail_due;
 	uint32_t seq_in, seq_out, need, rlen;
@@ -29,6 +29,8 @@ void ssh_open(struct ssh *s, int slot);
 size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n);	/* returns bytes consumed */
 void ssh_poll(struct ssh *s);					/* timers, shell output, exit */
 
+void ssh_bye(struct ssh *s, const char *why);			/* tells the client, then ends */
+
 /* provided by the environment */
 extern uint8_t ssh_host_key[64], ssh_host_pub[32];
 size_t ssh_room(struct ssh *s);			/* free space towards the network */
@@ -39,6 +41,8 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max);
 void ch_start(struct ssh *s, const char *cmd, size_t n);
 int ch_exit(struct ssh *s);			/* exit status, or -1 while running */
 bool ssh_check_pw(const uint8_t *pw, size_t n);
+bool ssh_check_key(const uint8_t key[32]);	/* may this ed25519 key log in? */
+const char *ssh_methods(void);			/* ways to log in, for the client */
 void ssh_rand(void *d, size_t n);
 uint32_t ssh_ms(void);
 #endif

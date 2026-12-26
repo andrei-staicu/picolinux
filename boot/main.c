@@ -68,21 +68,27 @@ static int flash_job(uint32_t cmd)
 	return memcmp((void *)(XIP_BASE + off), page + off - base, mbx->a2) ? -5 : 0;
 }
 
+static void output(void);
 static void command(uint32_t cmd)
 {
 	int ret = -22;
 
+	if (cmd == CMD_REBOOT || cmd == CMD_BOOTSEL)	/* the last words go out, then the network hangs up */
+		for (int i = 0; i < 300; i++) {
+			if (i == 100)
+				net_hangup("restarting");
+			output();
+			net_poll();
+			sleep_ms(1);
+		}
 	if (cmd == CMD_REBOOT) {
-		sleep_ms(100);
 		if (watchdog_hw->scratch[0] != WD_PANIC && watchdog_hw->scratch[0] != WD_FAULT)
 			watchdog_hw->scratch[0] = WD_CLEAN;
 		watchdog_reboot(0, 0, 10);
 		while (true) tight_loop_contents();
 	}
-	if (cmd == CMD_BOOTSEL) {
-		sleep_ms(100);
+	if (cmd == CMD_BOOTSEL)
 		reset_usb_boot(0, 0);
-	}
 	if (cmd == CMD_REQ)
 		ret = net_request(mbx->req, mbx->reply, sizeof mbx->reply);
 	if (cmd == CMD_ERASE || cmd == CMD_PROG)
