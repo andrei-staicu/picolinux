@@ -205,6 +205,8 @@ static const struct tty_operations term_ops = {
 };
 static int term_first(struct tty_port *t, struct tty_struct *tty)
 {
+	if (t != term_port)
+		tty_ldisc_flush(tty);	/* what the session before did not read */
 	SHM->port[t - term_port].used = 1;
 	return 0;
 }
@@ -230,7 +232,11 @@ static void term_pull(int i)
 {
 	struct port *p = &SHM->port[i];
 	struct tty_struct *tty = term_port[i].tty;
-	u32 n = p->in_w - p->in_r, k, got = 0;
+	bool eof = p->eof;	/* read first: once it is set, in_w is final */
+	u32 n, k, got = 0;
+
+	mb();
+	n = p->in_w - p->in_r;
 
 	if (!tty || (n && tty_throttled(tty)))
 		return;
@@ -252,7 +258,7 @@ static void term_pull(int i)
 		tty_flip_buffer_push(&term_port[i]);
 	}
 	/* the end of the input: readers get what is left and then 0 bytes */
-	if (p->eof && !n && !test_and_set_bit(TTY_OTHER_CLOSED, &tty->flags))
+	if (eof && !n && !test_and_set_bit(TTY_OTHER_CLOSED, &tty->flags))
 		wake_up_interruptible(&tty->read_wait);
 }
 
