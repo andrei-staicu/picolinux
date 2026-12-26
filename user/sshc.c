@@ -64,7 +64,7 @@ static int among(const char *w)	/* in the next list of names? */
 { u32 n, l = strlen(w), i, k; u8 *q = gstr(&n); for (i = 0; i < n; i = k + 1) { for (k = i; k < n && q[k] != ','; k++) ; if (k - i == l && !memcmp(q + i, w, l)) return 1; } return 0; }
 static void hstr(const void *d, u32 n) { u8 l[4]; put32(l, n); hadd(&co->kh, l, 4); hadd(&co->kh, d, n); }
 static void entropy(u8 *b, u32 n) { int fd = sys(NR_open, "/dev/urandom", 0, 0); if (fd < 0 || sys(NR_read, fd, b, n) != (long)n) sdie("no random numbers"); sys(NR_close, fd); }
-static u32 to64(char *o, const u8 *d, u32 n)
+u32 to64(char *o, const u8 *d, u32 n)
 { static const char T64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; u32 k = 0, i; for (i = 0; i < n; i += 3) { u32 v = d[i] << 16 | (i + 1 < n ? d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0); o[k++] = T64[v >> 18]; o[k++] = T64[v >> 12 & 63]; o[k++] = i + 1 < n ? T64[v >> 6 & 63] : '='; o[k++] = i + 2 < n ? T64[v & 63] : '='; } o[k] = 0; return k; }
 static u32 from64(u8 *o, const char *s, u32 max)	/* blanks and line ends are passed over */
 { u32 a = 0, bits = 0, n = 0; int c; for (; *s && *s != '-' && *s != '=' && n < max; s++) { c = *s; c = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 71 : c >= '0' && c <= '9' ? c + 4 : c == '+' ? 62 : c == '/' ? 63 : -1; if (c < 0) continue; a = a << 6 | c; if ((bits += 6) >= 8) bits -= 8, o[n++] = a >> bits; } return n; }

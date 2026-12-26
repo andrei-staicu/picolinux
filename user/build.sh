@@ -16,7 +16,7 @@ link cc 12288 -DAPPS -I../picolyne/src ../cc/apps.c ../picolyne/src/gen.c ../cc/
 mkdir -p $R/usr/include $R/usr/lib; cp -r ../libc/include/* $R/usr/include/; cp $O/libc.names $R/usr/lib/
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | grep -v other_main | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 cp -r etc share/* $S/; cp ../picolyne/examples/* $S/examples/; sed -i "s/@VERSION@/$VERSION/" $S/os-release; chmod 755 $S/examples/*.sh $S/etc/rc.local
-gzip -9nc index.html > $S/index.html.gz
+gzip -9nc man.txt > $S/man.gz; gzip -9nc index.html > $S/index.html.gz
 for f in $S/etc/* $S/os-release; do ln $f $R/etc/; done	# used only when /data cannot be mounted
 ln -s bin $R/sbin; ln -s ../bin $R/usr/bin; ln -s ../bin $R/usr/sbin; ln -s /data/local $R/usr/local
 for n in console,c,5,1 tty,c,5,0 hvc0,c,229,0 null,c,1,3 zero,c,1,5 urandom,c,1,9 random,c,1,8 kmsg,c,1,11 pico,c,10,240 hvc1,c,229,1 hvc2,c,229,2 hvc3,c,229,3 hvc4,c,229,4; do : > "$R/dev/@$n"; done

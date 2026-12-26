@@ -509,6 +509,7 @@ static void call(const char *body, struct cmd *c)
 }
 static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 {
+	char *reply[2];
 	char **v = c->argv + 1, *m = ap, *b, *e; int raw = 0, quiet = 0, n = 0, eof = 0, esc = 0; const char *ifs = getvar("IFS", 3); u8 ch; struct { int fd; short ev, re; } pl = { 0, 1, 0 }; struct termios t;
 	for (; *v && v[0][0] == '-'; v++) { if (strchr(*v, 'r')) raw = 1; if (strchr(*v, 's')) quiet = 1; if (strchr(*v, 'p') && v[1]) { flush(); ofd = 2; ps(*++v); flush(); ofd = 1; } }
 	quiet = quiet && term(0, &t); if (quiet) { struct termios u = t; u.l &= ~8; sys(NR_ioctl, 0, 0x5402, &u); }
@@ -521,7 +522,7 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 		put(ch); esc = 0;
 	}
 	if (quiet) sys(NR_ioctl, 0, 0x5402, &t), ps("\n");
-	put(0); e = ap; over = 0; if (!*v) { static char *reply[] = { "REPLY", NULL }; v = reply; }
+	put(0); e = ap; over = 0; if (!*v) reply[0] = "REPLY", reply[1] = NULL, v = reply;
 	for (; *v; v++, n++) {
 		char *f; while (*b && *b <= ' ' && strchr(ifs, *b)) b++;
 		f = b;

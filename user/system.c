@@ -56,18 +56,18 @@ int ps_main(int c, char **v)
 	ps(o.style == 0 ? "  PID USER      TIME COMMAND\n" : o.style == 1 ? "USER       PID %CPU %MEM    VSZ   RSS TTY     STAT START  TIME COMMAND\n" : "UID        PID  PPID  C STIME TTY         TIME CMD\n");
 	return procs(ps1, &o);
 }
-struct topt { int n; struct { int pid; u32 ticks, d; } a[24], old[24]; int nold; };
+struct topt { int n; struct { int pid; u32 ticks, d, rss; } a[24], old[24]; int nold; };
 static int top1(struct proc *p, void *a)
 {
 	struct topt *t = a; int i; if (t->n == 24) return 0;
-	t->a[t->n].pid = p->pid; t->a[t->n].ticks = p->ticks; t->a[t->n].d = p->ticks;
+	t->a[t->n].pid = p->pid; t->a[t->n].rss = p->rss; t->a[t->n].ticks = p->ticks; t->a[t->n].d = p->ticks;
 	for (i = 0; i < t->nold; i++) if (t->old[i].pid == p->pid) t->a[t->n].d = p->ticks - t->old[i].ticks;
 	t->n++; return 0;
 }
 static void uptime_line(void);
 int top_main(int c, char **v)
 {
-	struct termios was, raw; struct topt t; const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "bn:d:", a), left = a[0] ? num(a[0], NULL) : ~0u, wait = a[1] ? num(a[1], NULL) * 1000 : 2000, last = 0, now, total, w = width(1), idle0 = 0, idle; int i, j, tty; struct { int fd; short ev, re; } p = { 0, 1, 0 }; u16 ws[4] = { 0 }; int batch = f & 1; char k = 0;
+	struct termios was, raw; struct topt t; const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "bn:d:", a), left = a[0] ? num(a[0], NULL) : ~0u, wait = a[1] ? num(a[1], NULL) * 1000 : 2000, last = 0, now, total, w = width(1), idle0 = 0, idle; int i, j, tty; struct { int fd; short ev, re; } p = { 0, 1, 0 }; u16 ws[4] = { 0 }; int batch = f & 1; char k = 0, by = 'P';
 	t.nold = 0; tty = !batch && w && term(0, &was); if (tty) { raw = was; raw.l &= ~(2 | 8); raw.cc[6] = 1; raw.cc[5] = 0; sys(NR_ioctl, 0, 0x5402, &raw); sys(NR_ioctl, 1, 0x5413, ws); ps("\033[?1049h"); }
 	if (!w) w = 80;
 	for (; left--; ) {
@@ -75,7 +75,7 @@ int top_main(int c, char **v)
 		t.n = 0; procs(top1, &t); now = up_ticks(); el = last ? now - last : now; if (!el) el = 1;
 		load("/proc/stat", FB, 256); idle = num(skip(FB, 4), NULL) + num(skip(FB, 5), NULL); busy = idle - idle0 > el ? 0 : 1000 - (idle - idle0) * 1000 / el; if (!last) busy = idle > el ? 0 : 1000 - idle * 1000 / el; if (busy > 1000) busy = 0;
 		idle0 = idle; last = now;
-		for (i = 1; i < t.n; i++) for (j = i; j && t.a[j].d > t.a[j - 1].d; j--) { __typeof__(t.a[0]) x = t.a[j]; t.a[j] = t.a[j - 1]; t.a[j - 1] = x; }
+		for (i = 1; i < t.n; i++) for (j = i; j && (by == 'M' ? t.a[j].rss > t.a[j - 1].rss : by == 'T' ? t.a[j].ticks > t.a[j - 1].ticks : t.a[j].d > t.a[j - 1].d); j--) { __typeof__(t.a[0]) x = t.a[j]; t.a[j] = t.a[j - 1]; t.a[j - 1] = x; }
 		if (tty) ps("\033[H");
 		ps("top -"); uptime_line(); if (tty) ps("\033[K"); load("/proc/meminfo", FB, 1024); total = mem("MemTotal"); if (!total) total = 1;
 		pf("\nTasks: %d total   %%Cpu: %u.%u used, %u.%u idle%s\n", t.n, busy / 10, busy % 10, (1000 - busy) / 10, (1000 - busy) % 10, tty ? "\033[K" : "");
@@ -92,7 +92,7 @@ int top_main(int c, char **v)
 		flush(); (void)running;
 		memcpy(t.old, t.a, sizeof t.a); t.nold = t.n;
 		if (!left) break;
-		if (tty) { if (sys(NR_poll, &p, 1, wait) > 0) { if (sys(NR_read, 0, &k, 1) != 1 || k == 'q' || k == 3) break; } } else nap(wait);
+		if (tty) { if (sys(NR_poll, &p, 1, wait) > 0) { if (sys(NR_read, 0, &k, 1) != 1 || k == 'q' || k == 3) break; if (strchr("PMT", k & ~32)) by = k & ~32; if (k == 'k') { char b[8]; long r; sys(NR_ioctl, 0, 0x5402, &was); ps("\033[5;1H\033[KNumber of the program to end: "); flush(); r = sys(NR_read, 0, b, 7); if (r > 1) b[r] = 0, sys(NR_kill, num(b, NULL), 15); sys(NR_ioctl, 0, 0x5402, &raw); } } } else nap(wait);
 	}
 	if (tty) { ps("\033[H\033[2J\033[?1049l"); flush(); sys(NR_ioctl, 0, 0x5402, &was); }
 	return 0;
@@ -205,7 +205,7 @@ int which_main(int c, char **v)
 	return ret;
 }
 int sudo_main(int c, char **v)	/* everybody is root here already */
-{ static char *shell[] = { "sh", NULL }; int i = 1; while (i < c && v[i][0] == '-') i++; if (me[0] == 'n' && c < 2) return usage(); if (me[0] == 'n') { u32 sa[5] = { 1 }; sys(NR_sigaction, 1, sa, 0, 8); } return run(i < c ? v + i : shell); }
+{ char *shell[] = { "sh", NULL }; int i = 1; while (i < c && v[i][0] == '-') i++; if (me[0] == 'n' && c < 2) return usage(); if (me[0] == 'n') { u32 sa[5] = { 1 }; sys(NR_sigaction, 1, sa, 0, 8); } return run(i < c ? v + i : shell); }
 static const char shhelp[] = "\n\nScripts and lines work as in other shells:\n"
 	"    A | B   A && B   A || B   A ; B   A &   ! A   ( A )   { A; }   > >> < 2> 2>&1 &> <<END\n"
 	"    if A; then B; elif C; then D; else E; fi      while A; do B; done      until A; do B; done\n"
@@ -214,13 +214,24 @@ static const char shhelp[] = "\n\nScripts and lines work as in other shells:\n"
 	"    $X ${X:-default} ${#X} ${X%.txt} ${X#*/} $? $# $@ $! $$ $(A) $((1 + 2)) * ? [a-z] ~ '..' \"..\" #\n"
 	"Keys: Tab completes, the arrows go through the history, Ctrl-R searches it, Ctrl-A -E -U -K -W -L edit.\n"
 	"All variables are exported. There are no arrays.\n";
+int manual(const char *name);	/* pack.c */
 int man_main(int c, char **v)
 {
-	const struct applet *a; const char *h, *w; if (c < 2) { ps("What manual page do you want?\nFor example, try 'man ls'; 'help' lists the commands.\n"); return 1; }
+	const struct applet *a; const char *h, *w, *n; int p[2], pid = 0, st; if (c < 2) { ps("What manual page do you want?\nFor example, try 'man ls'; 'help' lists the commands, 'man -k WORD' searches.\n"); return 1; }
+	if (!strcmp(v[1], "-k") || me[0] == 'a') {	/* apropos */
+		int hits = 0; const char *x = v[c - 1]; for (a = applets; a->name; a++) { n = APP_NAME(a); if (*n == 2 || n[strlen(n) + 1] == 1) continue; h = helptext(a, &w); if (strstr(n, x) || strstr(w, x)) pf("%s - %s\n", n, w), hits++; }
+		if (!hits) pf("%s: nothing appropriate\n", x); return !hits;
+	}
 	if (c > 2 && v[1][0] >= '0' && v[1][0] <= '9') v++;
-	if (!(a = command(v[1])) || v[1][0] == 2) { pf("No manual entry for %s\n", v[1]); return 16; }
-	h = helptext(a, &w); pf("\033[1mNAME\033[0m\n    %s - %s\n\n\033[1mSYNOPSIS\033[0m\n    %s ", v[1], w, v[1]); while (h < w - 1) pc(*h++);
-	ps(a->fn + (long)&a->fn == (long)sh_main ? shhelp : "\n\nPicoLinux has small versions of the usual commands: these are all their options.\n"); return 0;
+	n = v[1]; if (!(a = command(n)) || n[0] == 2) { pf("No manual entry for %s\n", n); return 16; }
+	if (width(1) && term(0, NULL) && sys(NR_pipe2, p, 02000000) >= 0) {	/* page by page */
+		const char *l[] = { "less", NULL }; if (!(pid = vfork())) { sys(NR_dup2, p[0], 0); sys(NR_execve, "/bin/less", l, environ); sys(NR_exit, 127); }
+		sys(NR_close, p[0]); ofd = p[1]; { u32 sa[5] = { 1 }; sys(NR_sigaction, 13, sa, 0, 8); }
+	}
+	h = helptext(a, &w); pf("\033[1mNAME\033[0m\n    %s - %s\n\n\033[1mSYNOPSIS\033[0m\n    %s ", n, w, n); while (h < w - 1) pc(*h++);
+	ps("\n\n\033[1mDESCRIPTION\033[0m\n"); if (!manual(n)) ps(a->fn + (long)&a->fn == (long)sh_main ? shhelp + 2 : "    There is not more to it.\n"); flush();
+	if (pid > 0) { sys(NR_close, p[1]); ofd = 1; while (sys(NR_wait4, pid, &st, 0, 0) == -4) ; }
+	return 0;
 }
 int dmesg_main(int c, char **v)
 {

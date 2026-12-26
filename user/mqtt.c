@@ -1,6 +1,10 @@
 /* mqtt: publishes and receives messages (version 3.1.1, QoS 0), with the options of mosquitto_pub and mosquitto_sub.
  * Included by net.c. */
-static int mfd; static char mline[8]; static u32 mat, mgot;	/* IN: what has come and was not looked at */
+#define MQ ((struct { int fd; char line[8]; u32 at, got; } *)(scratch + 1700))	/* at, got: what has come and was not looked at */
+#define mfd MQ->fd
+#define mline MQ->line
+#define mat MQ->at
+#define mgot MQ->got
 #define MIN_ (scratch + 1088)	/* 512 */
 #define MOUT scratch		/* 1088 */
 static int mbyte(u32 wait)	/* the next byte; -1 the end, -2 nothing for so many fifths of a second */

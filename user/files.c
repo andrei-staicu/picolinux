@@ -112,7 +112,7 @@ static int ls_dir(char *path, u32 f, int color, u32 width, int title)
 int ls_main(int c, char **v)
 {
 	struct stat64 st; int i, ret = 0, dirs = 0, shown = 0; u32 width_ = width(1), tty = !!width_; char rb[80]; const char *rule = NULL; struct ts t; long r;
-	u32 f = opts(&c, &v, "lAa1hRdFrtSi", NULL), width = width_; static char *here[] = { ".", NULL };
+	u32 f = opts(&c, &v, "lAa1hRdFrtSi", NULL), width = width_; char *here[] = { ".", NULL };
 	if (!c) v = here, c = 1;
 	sys(NR_clock_gettime, 0, &t); if (f & L_L) rule = tzrule(rb);
 	for (i = 0; i < c; i++) {		/* plain files first */
@@ -325,7 +325,7 @@ static int find1(char *path, struct stat64 *st, int after, int depth)
 }
 int find_main(int c, char **v)
 {
-	int i, n, ret = 0; static char *here[] = { ".", NULL }; char **from = v + 1;
+	int i, n, ret = 0; char *here[] = { ".", NULL }; char **from = v + 1;
 	for (n = 1; n < c && v[n][0] != '-' && strcmp(v[n], "!"); n++) ;
 	fs_.expr = v + n; fs_.max = 99; if (n == 1) from = here, n = 2;
 	for (i = 0; fs_.expr[i]; i++) {
@@ -349,7 +349,7 @@ static int du1(char *path, struct stat64 *st, int after, int depth)
 }
 int du_main(int c, char **v)
 {
-	int i, ret = 0; static char *here[] = { ".", NULL }; cf = opts(&c, &v, "shak", NULL); if (!c) v = here, c = 1;
+	int i, ret = 0; char *here[] = { ".", NULL }; cf = opts(&c, &v, "shak", NULL); if (!c) v = here, c = 1;
 	for (i = 0; i < c; i++) if (setpath(PB, v[i])) ret = 1; else ret |= walk(PB, du1, 0);
 	return ret;
 }

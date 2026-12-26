@@ -152,12 +152,13 @@ static void progress(const char *name, u32 got, u32 want, u32 t0)
 }
 int wget_main(int c, char **v)
 {
-	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[4] = { NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
-	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet; long r, n; u32 got, want, t0, last, f;
-	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kv", a) : opts(&c, &v, "qO:k", a);
+	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
+	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet, typed = 0; long r, n; u32 got, want, t0, last, f;
+	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kvu:", a) : opts(&c, &v, "qO:k", a);
 	if (c != 1) return usage();
 	if (strlen(v[0]) > 500) return fail(v[0], 36);
 	memcpy(url, v[0], strlen(v[0]) + 1); if (curl) file = a[0], data = a[2]; else file = a[0];
+	if (data && *data == '@') { u32 k; fd = data[1] == '-' && !data[2] ? 0 : sys(NR_open, data + 1, 0, 0); if (fd < 0) return fail(data + 1, fd); if (!(data = readall(fd, &k, NULL))) return fail("-d", 12); if (fd) sys(NR_close, fd); }
 	method = curl && a[1] ? a[1] : curl && f & K_I ? "HEAD" : data ? "POST" : "GET"; quiet = curl ? f & K_s : f & W_q;
 again:
 	h = url; port = "80"; got = want = 0;
@@ -167,8 +168,9 @@ again:
 	if ((q = strchr(h, '#'))) *q = 0;
 	p = add(add(b, method), " /"); if (path) { if ((q = strchr(path + 1, '#'))) *q = 0; p = add(p, path + 1); }
 	p = add(add(add(p, " HTTP/1.0\r\nHost: "), h), curl ? "\r\nUser-Agent: curl/8 (PicoLinux)\r\nAccept: */*\r\nConnection: close\r\n" : "\r\nUser-Agent: Wget (PicoLinux)\r\nAccept: */*\r\nConnection: close\r\n");
-	for (char **x = args; curl && x < v; x++) if (!strcmp(x[0], "-H")) p = add(add(p, x[1]), "\r\n");
-	if (data) { char d[12], *e = d + 11; u32 x = strlen(data); *e = 0; do *--e = '0' + x % 10; while (x /= 10); p = add(add(add(p, "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: "), e), "\r\n"); }
+	for (char **x = args; curl && x < v; x++) if (!strcmp(x[0], "-H")) { p = add(add(p, x[1]), "\r\n"); if (strstr(x[1], "ontent-")) typed = 1; }
+	if (a[4]) { char o[140]; u32 l = strlen(a[4]); if (l > 100) return usage(); to64(o, (const u8 *)a[4], l); p = add(add(add(p, "Authorization: Basic "), o), "\r\n"); }
+	if (data) { char d[12], *e = d + 11; u32 x = strlen(data); *e = 0; do *--e = '0' + x % 10; while (x /= 10); p = add(add(add(p, typed ? "Content-Length: " : "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: "), e), "\r\n"); }
 	if (!(p = add(p, "\r\n"))) return bad("the request is too long");
 	n = p - b; if (path) *path = '/';
 	{ char host[72]; u32 k = 0; while (h[k] && h[k] != '/' && k < 71) host[k] = h[k], k++; host[k] = 0; if ((q = strchr(host, ':'))) *q = 0, port = q + 1;

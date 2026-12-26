@@ -340,3 +340,22 @@ int diff_main(int c, char **v)
 	}
 	return 1;
 }
+/* ---- the manual: /usr/share/man.gz has "= NAME NAME..", then the text ---- */
+struct page { const char *want; u8 on, bol, head, hit; char w[24]; u32 n; };
+static int paged(struct z *z, const u8 *p, u32 n)
+{
+	struct page *g = z->who;
+	for (; n--; p++) {
+		int c = *p;
+		if (g->bol && c == '=') { if (g->on) return 1; g->head = 1; g->n = 0; g->bol = 0; continue; }	/* the next page: enough */
+		g->bol = c == '\n';
+		if (g->head) { if (c > ' ') { if (g->n < 23) g->w[g->n++] = c; } else { g->w[g->n] = 0; if (g->n && !strcmp(g->w, g->want)) g->on = 1; g->n = 0; if (c == '\n') g->head = 0; } continue; }
+		if (g->on) { if (g->hit != 2) ps("    "), g->hit = 2; pc(c); if (c == '\n') g->hit = 1; }
+	}
+	return 0;
+}
+int manual(const char *name)	/* prints what there is about a command; 1: something */
+{
+	struct z *z = (struct z *)more(sizeof *z); struct page g = { name, 0, 1, 0, 0, "", 0 }; int fd = sys(NR_open, "/usr/share/man.gz", 0, 0); if (!z || fd < 0) return 0;
+	z->in = fd; z->sink = paged; z->who = &g; byte(z); byte(z); inflate(z); sys(NR_close, fd); sys(NR_munmap, z, sizeof *z); return g.hit;
+}
