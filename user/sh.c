@@ -291,14 +291,24 @@ static int keep(struct redir *c, int *old)	/* the same, with the way back */
 static void back(int *old) { int i; flush(); for (i = 0; i < 3; i++) if (old[i] >= 0) sys(NR_dup2, old[i], i), sys(NR_close, old[i]); }
 static void done(struct redir *c) { if (c->here) sys(NR_close, c->here), c->here = 0; }
 static u8 held;				/* SIGPIPE is held back */
+/* Jobs: every command line at a terminal is a group of its own, and one group at a time has the terminal. */
+static struct { int pg; u8 stopped; char name[19]; } jobs[5]; static int mypg, grp; static u8 halted;	/* mypg: 0 without a terminal */
+static void front(int pg) { if (mypg) sys(NR_ioctl, 2, 0x5410, &pg); }
+static int job(const char *n, int stopped)	/* a new one in the list: its number */
+{ int i, k; for (i = 0; i < 4 && jobs[i].pg; i++) ; jobs[i].pg = grp; jobs[i].stopped = stopped; for (k = 0; k < 18 && n[k]; k++) jobs[i].name[k] = n[k]; jobs[i].name[k] = 0; return i + 1; }
+static int which(const char *s)	/* %2 or 2; without: the last one */
+{ int i; if (s) { i = num(s + (*s == '%'), NULL); return i > 0 && i < 6 && jobs[i - 1].pg ? i - 1 : -1; } for (i = 4; i >= 0 && !jobs[i].pg; i--) ; return i; }
+static void joblist(int all) { int i; for (i = 0; i < 5; i++) if (jobs[i].pg) { int gone = sys(NR_kill, -jobs[i].pg, 0) < 0; if (all || gone) pf("[%d]  %-8s %s\n", i + 1, gone ? "Done" : jobs[i].stopped ? "Stopped" : "Running", jobs[i].name); if (gone) jobs[i].pg = 0; } }
 static int spawn(struct cmd *c, int in, int out, int bg, int last)
 {
+	if (!strcmp(c->argv[0], "kill")) { int i, k; for (i = 1; i < c->argc; i++) if (c->argv[i][0] == '%' && (k = which(c->argv[i])) >= 0) { char *z = ap + 12; u32 v = jobs[k].pg; put(0); if (z < aend) { ap = z; *--z = 0; do *--z = '0' + v % 10; while (v /= 10); c->argv[i] = z; } } }
 	char b[96]; const char *path = find(c->argv[0], b); int pid; volatile long err = 0;
 	if (!path) { status = 127; if (!c->r.err && !(c->r.dup && c->r.out)) fail(c->argv[0], strchr(c->argv[0], '/') ? 2 : 127); return -1; }
 	flush();
 	if (last || !(pid = vfork())) {
+		if (mypg) { sys(NR_setpgid, 0, grp); if (!bg) front(grp ? grp : sys(NR_getpid)); }
 		if (interactive || held) { u32 none[2] = { 0, 0 }; sys(NR_sigprocmask, 2, none, 0, 8); }
-		if (bg) { sys(NR_setpgid, 0, 0); if (!in && interactive && !c->r.in) { int fd = sys(NR_open, "/dev/null", 0, 0); if (fd > 0) sys(NR_dup2, fd, 0), sys(NR_close, fd); } }
+		if (bg) { if (!mypg) sys(NR_setpgid, 0, 0); if (!in && interactive && !c->r.in) { int fd = sys(NR_open, "/dev/null", 0, 0); if (fd > 0) sys(NR_dup2, fd, 0), sys(NR_close, fd); } }
 		if (in != 0) sys(NR_dup2, in, 0), sys(NR_close, in);
 		if (out != 1) sys(NR_dup2, out, 1), sys(NR_close, out);
 		if (apply(&c->r)) sys(NR_exit, 1);
@@ -312,14 +322,16 @@ static int spawn(struct cmd *c, int in, int out, int bg, int last)
 	}
 	if (err) fail(c->argv[0], err);
 	if (pid < 0) { status = 1; return fail("vfork", pid), -1; }
+	if (!grp) grp = pid;
 	return pid;
 }
 static void await(int pid)
 {
 	int st = 0, r;
-	while ((r = sys(NR_wait4, pid, &st, 0, 0)) == -4) ;
+	while ((r = sys(NR_wait4, pid, &st, mypg ? 2 : 0, 0)) == -4) ;
 	pending();
 	if (r < 0) return;
+	if ((st & 255) == 127) { halted = intr = 1; status = 148; return; }	/* Ctrl-Z */
 	if (st & 127) { int s = st & 127; status = 128 + s;
 		if (s == 2) intr = 1, ps("\n"); else if (s == 13) ;	/* the reader left, as in `cat x | head` */
 		else if (!interactive && s == 15) ;
@@ -505,8 +517,8 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 	}
 	ap = m; return eof && !*m ? 1 : eof;
 }
-static const char names[] = "cd\0pwd\0exit\0export\0set\0unset\0wait\0:\0.\0source\0read\0shift\0break\0continue\0return\0eval\0exec\0type\0command\0history\0local\0umask\0logout\0alias\0unalias\0true\0false\0echo\0printf\0test\0[\0";
-#define APPLET 25			/* from here on they exist as programs too */
+static const char names[] = "cd\0pwd\0exit\0export\0set\0unset\0wait\0:\0.\0source\0read\0shift\0break\0continue\0return\0eval\0exec\0type\0command\0history\0local\0umask\0logout\0alias\0unalias\0jobs\0fg\0bg\0true\0false\0echo\0printf\0test\0[\0";
+#define APPLET 28			/* from here on they exist as programs too */
 static int own(const char *n) { const char *q; int k = 0; for (q = names; *q && strcmp(q, n); q += strlen(q) + 1) k++; return *q ? k : -1; }
 static int __attribute__((noinline)) cd(const char *d)
 {
@@ -563,9 +575,16 @@ static void __attribute__((noinline)) builtin(struct cmd *c, int k)
 	case 14: ret = 1; if (a > 1) status = num(v[1], NULL) & 255; break;
 	case 15: { char *m = ap; for (i = 1; i < a; i++) { if (i > 1) put(' '); puts_(v[i], 1); } put(0); if (over) { over = 0; status = bad("eval: too long"); } else within(m); ap = m; break; }
 	case 16: if (a > 1) { memmove(v, v + 1, 4 * a); c->argc--; memset(&c->r, 0, sizeof c->r); spawn(c, 0, 1, 0, 1); } break;
-	case 18: if (a > 1 && strcmp(v[1], "-v") && strcmp(v[1], "-V")) { memmove(v, v + 1, 4 * a); c->argc--; memset(&c->r, 0, sizeof c->r); if ((r = own(v[0])) >= 0) { builtin(c, r); break; } r = spawn(c, 0, 1, 0, 0); if (r > 0) await(r); break; } /* fall through */
+	case 18: if (a > 1 && strcmp(v[1], "-v") && strcmp(v[1], "-V")) { memmove(v, v + 1, 4 * a); c->argc--; memset(&c->r, 0, sizeof c->r); if ((r = own(v[0])) >= 0) { builtin(c, r); break; } grp = 0; r = spawn(c, 0, 1, 0, 0); if (r > 0) await(r); if (halted) pf("\n[%d]  Stopped  %s\n", job(v[0], 1), v[0]), halted = 0; front(mypg); break; } /* fall through */
 	case 17: status = k == 18 ? type(v + 2, a > 2 ? a - 2 : 0, 0) : type(v + 1, a - 1, 1); break;
 	case 19: if (a > 1 && !strcmp(v[1], "-c")) { nhist = 0; histnew = 1; } else { u32 x, l = 1; for (x = 0; x < nhist; x += strlen(hist + x) + 1) pf("%5u  %s\n", l++, hist + x); } status = 0; break;
+	case 25: joblist(1); status = 0; break;
+	case 26: case 27: {
+		if ((i = which(v[1])) < 0) { status = bad("no such job"); break; }
+		pf("%s\n", jobs[i].name); flush(); r = jobs[i].pg; jobs[i].stopped = 0; if (k == 26) front(r); sys(NR_kill, -r, 18); status = 0; if (k == 27) break;
+		while (await(-r), !halted && sys(NR_kill, -r, 0) >= 0) ;
+		if (halted) halted = 0, jobs[i].stopped = 1, pf("\n[%d]  Stopped  %s\n", i + 1, jobs[i].name); else jobs[i].pg = 0;
+		front(mypg); break; }
 	case 21: if (a > 1) { u32 m = 0; for (q = v[1]; *q >= '0' && *q <= '7'; q++) m = m * 8 + *q - '0'; sys(60, m); } else { r = sys(60, 0); sys(60, r); pf("%04o\n", r); } status = 0; break;
 	}
 }
@@ -609,7 +628,7 @@ static void __attribute__((noinline)) only_vars(struct cmd *c, int k, int was, c
 static int __attribute__((noinline)) pipeline(int run)
 {
 	static char *words[NARG + 1]; static struct cmd c; int in = 0, fd[2], pids[8], n = 0, i, k, bg = 0, pid, cnt = 0, not = 0, first = 0, was; const char *q; char *mark = ap, **late = NULL; int nlate = 0;
-	c.argv = words; c.max = NARG;
+	char nm[19]; nm[0] = 0; grp = 0; c.argv = words; c.max = NARG;
 	while (eat("!")) not ^= 1;
 	q = p;
 	if (run) {	/* walk to the end first: is it in the background? */
@@ -657,7 +676,7 @@ static int __attribute__((noinline)) pipeline(int run)
 		if (g) sys(NR_munmap, g, PAGE); else if (cu) *cu = cc; }
 		if (in) sys(NR_close, in);
 		if (piped) sys(NR_close, fd[1]), in = fd[0]; else in = 0;
-		if (pid > 0) pids[n++] = pid;
+		if (pid > 0) { pids[n++] = pid; if (!nm[0]) { for (i = 0; i < 18 && c.argv[0][i]; i++) nm[i] = c.argv[0][i]; nm[i] = 0; } }
 		else if (!piped) { for (i = 0; i < n; i++) sys(NR_kill, pids[i], 15); }
 next:		done(&c.r); ap = mark;
 		if (!piped) break;
@@ -665,8 +684,8 @@ next:		done(&c.r); ap = mark;
 	if (in) sys(NR_close, in);
 	was = status;
 	if (late) { postponed(&c, late, nlate, first); status = was; ap = mark; }
-	if (bg) { if (n) lastbg = pids[n - 1]; if (n && interactive) pf("[%d]\n", pids[n - 1]), flush(); if (run) status = 0; }
-	else { for (i = 0; i < n; i++) await(pids[i]); if (n && !pids[0]) status = was; }
+	if (bg) { if (n) lastbg = pids[n - 1]; if (n && mypg) pf("[%d] %d\n", job(nm, 0), pids[n - 1]), flush(); if (run) status = 0; }
+	else { for (i = 0; i < n; i++) await(pids[i]); if (n && !pids[0]) status = was; if (n) front(mypg); if (halted) halted = 0, pf("\n[%d]  Stopped  %s\n", job(nm, 1), nm); }
 	if (run && not) status = !status;
 	return 0;
 }
@@ -977,7 +996,8 @@ static void __attribute__((noinline)) interact(void)
 	char pr[128]; int r, pid, dead; u32 n = 0;
 	if (tty && (hist = page())) history(0);
 	for (;;) {
-		while ((pid = sys(NR_wait4, -1, &dead, 1, 0)) > 0) if (tty) pf("[%d] done\n", pid);	/* background programs */
+		while ((pid = sys(NR_wait4, -1, &dead, 1, 0)) > 0) ;
+		if (mypg) joblist(0);	/* background programs that have ended */
 		if (!n && tty) prompt(pr, sizeof pr);
 		if (tty) { on_tty(1); r = edit(n ? "> " : pr, line + n, LINE - 1 - n); on_tty(0); flush(); }
 		else { for (r = 0; r + n < LINE - 2; r++) { u8 c; if (sys(NR_read, 0, &c, 1) != 1) { if (!r) r = -1; break; } if (c == '\n') break; line[n + r] = c; }
@@ -1032,7 +1052,7 @@ int sh_main(int c, char **v)
 	}
 	pos = v; npos = 1;
 	tty = term(0, &cooked);
-	if (tty) { u32 set[2] = { 6, 0 }; interactive = v[0][0] == '-' ? 2 : 1; sys(NR_sigprocmask, 0, set, 0, 8); }
+	if (tty) { u32 set[2] = { 6 | 7 << 19, 0 }; interactive = v[0][0] == '-' ? 2 : 1; if (sys(NR_ioctl, 2, 0x540f, &mypg) < 0 || mypg != sys(NR_getpgid, 0)) mypg = 0; sys(NR_sigprocmask, 0, set, 0, 8); }
 	if (interactive == 2) resize_main(0, v);
 	if (v[0][0] == '-') run_(". /etc/profile");
 	interact();

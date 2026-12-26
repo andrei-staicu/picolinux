@@ -626,8 +626,8 @@ int hexdump_main(int c, char **v)
 int cmp_main(int c, char **v)
 {
 	int a, b; long i, n, m; u32 at = 0, line = 1, f = opts(&c, &v, "s", NULL); if (c != 2) return usage() + 1;
-	if ((a = sys(NR_open, v[0], 0, 0)) < 0) return fail(v[0], a) + 1;
-	if ((b = sys(NR_open, v[1], 0, 0)) < 0) return fail(v[1], b) + 1;
+	a = b = 0; if (strcmp(v[0], "-") && (a = sys(NR_open, v[0], 0, 0)) < 0) return fail(v[0], a) + 1;
+	if (strcmp(v[1], "-") && (b = sys(NR_open, v[1], 0, 0)) < 0) return fail(v[1], b) + 1;
 	for (;;) {
 		n = sys(NR_read, a, scratch, 512); m = sys(NR_read, b, scratch + 512, 512);
 		if (n < 0 || m < 0) return fail(n < 0 ? v[0] : v[1], n < 0 ? n : m) + 1;
