@@ -252,7 +252,7 @@ static void cdraw(struct win *w, int x, int y, int cw, int ch)
 static void copen_sel(struct win *w) { struct code *t = C(w); char p[80]; if (t->sel < t->n) cload(w, join(p, ldir[t->p[t->sel].home], t->p[t->sel].name)); }
 static void ckey(struct win *w, int k)
 {
-	struct code *t = C(w); int asked = t->e.asking; if (k == K_F1 + 4) { crun(w); return; } if (k == (K_F1 + 4 | K_SHIFT)) { cstop(w); return; } if (k == K_F1 + 7) { if (t->panel) t->list = 0, t->panel = 3 - t->panel, redraw(w); return; }
+	struct code *t = C(w); int asked = t->e.asking; if (k == K_F1 + 4) { crun(w); return; } if (k == ((K_F1 + 4) | K_SHIFT)) { cstop(w); return; } if (k == K_F1 + 7) { if (t->panel) t->list = 0, t->panel = 3 - t->panel, redraw(w); return; }
 	if (t->list) { int rows = w->h - 4; if (k == 27 || k == 9) t->list = 0; else if (k == '\r') { copen_sel(w); return; } t->sel += k == K_DOWN ? 1 : k == K_UP ? -1 : k == K_PGDN ? 8 : k == K_PGUP ? -8 : 0; if (t->sel >= t->n) t->sel = t->n - 1; if (t->sel < 0) t->sel = 0; if (t->sel < t->top) t->top = t->sel; if (t->sel >= t->top + rows) t->top = t->sel - rows + 1; redraw(w); return; }
 	if (t->panel == 2) { if (term_dead(&t->out)) { if (k == '\r' || k == 27 || k == 'q') cstop(w); } else app_term.key(&t->out, k); return; }
 	if (k == 15) { t->list = 1; redraw(w); return; } if (k == 14) { cload(w, NULL); return; } if (k == 23) { cshut(w, t->cur); return; } if (k == (9 | K_ALT) || k == (K_RIGHT | K_ALT)) { if (t->ntab > 1) cgo(w, (t->cur + 1) % t->ntab); return; } if (k == 18) { crun(w); return; }

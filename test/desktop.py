@@ -112,7 +112,7 @@ def fuzz(cmd, n, seed=1, w=100, h=32):
         elif k < .55: os.write(t.fd, r.choice(names))
         elif k < .7: os.write(t.fd, r.choice([b'\x1b[A', b'\x1b[B', b'\x1b[C', b'\x1b[D', b'\r', b'\x1b', b'\x7f', b'\t', b'\x1b[5~', b'\x1b[6~', b'\x1b[H', b'\x1b[F', b'\x1b[Z', b'\x1b[1;2C', b'\x1b[1;5D', b'\x1b[3~']))
         elif k < .8: os.write(t.fd, r.choice([b'\x1bOP', b'\x1bOQ', b'\x1bOR', b'\x1bOS', b'\x1b[15~', b'\x1b[17~', b'\x1b[18~', b'\x1b[20~', b'\x1da', b'\x1dr']))
-        elif k < .97: os.write(t.fd, bytes(r.choice(b'abcxyz 01[]{};"\'#\xc3\xa9\xe2\x82\xac') for _ in range(r.randrange(1, 9))))
+        elif k < .97: os.write(t.fd, bytes(r.choice(b'abcxyz 01[]{};"\'#\xc3\xa9\xe2\x82\xac\xcc\x81\xc2\x9b\xe4') for _ in range(r.randrange(1, 9))))
         else: w, h = r.randrange(20, 210), r.randrange(5, 70); t.size(w, h)
         if i % 5 == 0: t.wait(.01, .5)
         if t.code: return print('FAIL: ended after', i, 'seed', seed, t.scr.display[-3:]) or t

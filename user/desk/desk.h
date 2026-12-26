@@ -21,6 +21,7 @@ void dot(int x, int y2, int c);			/* half a cell */
 void shadow(int x, int y, int w, int h); void rounded(int x, int y, int w, int h, int top, int bottom);
 void dirty(int x, int y, int w, int h);
 void button(int x, int y, const char *s, int on);	/* " text " */
+u32 plain(u32 c);
 char *fmt(char *b, const char *f, ...);		/* %s %d %c, with width and '-'; returns b */
 /* memory in pages from the system */
 void *get(u32 n); void giveback(void *p, u32 n);

@@ -171,7 +171,7 @@ What is different from a big distribution: everybody is root; programs that you 
 | flash 0x1007f000 | device tree |
 | flash 0x10080000, 761 KB | kernel, executed in place |
 | flash 0x10160000, 37 KB | C library for programs made on the board or with the kit, one copy for all |
-| flash 0x10170000, 520 KB | read-only root file system; programs also run straight from flash |
+| flash 0x10170000, 522 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
 | RAM, 468 KB | Linux, on core 0 |
 | RAM, 44 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |

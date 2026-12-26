@@ -28,7 +28,7 @@ static void show(struct vt *t, u32 c)
 {
 	static const u16 lines[] = { 0x25c6, 0x2592, 0x2409, 0x240c, 0x240d, 0x240a, 0xb0, 0xb1, 0x2424, 0x240b, 0x2518, 0x2510, 0x250c, 0x2514, 0x253c, 0x23ba, 0x23bb, 0x2500, 0x23bc, 0x23bd, 0x251c, 0x2524, 0x2534, 0x252c, 0x2502, 0x2264, 0x2265, 0x3c0, 0x2260, 0xa3, 0xb7 };
 	cell *q; if (t->graph && c >= '`' && c <= '~') c = lines[c - '`']; if (t->wrap) { t->cx = 0; newline(t); t->wrap = 0; } q = t->g + t->cy * t->w + t->cx; if (t->insert) memmove(q + 1, q, (t->w - t->cx - 1) * sizeof *q);
-	q->ch = (c < 0x3000 ? c : 0x25a1) | t->attr << 14; q->fg = t->inv ? t->bg : t->fg; q->bg = t->inv ? t->fg : t->bg; if (t->cx < t->w - 1) t->cx++; else t->wrap = 1;
+	q->ch = (c < 0x7f ? c : plain(c)) | t->attr << 14; q->fg = t->inv ? t->bg : t->fg; q->bg = t->inv ? t->fg : t->bg; if (t->cx < t->w - 1) t->cx++; else t->wrap = 1;
 }
 static int cube(int i) { static const u8 l[] = { 0, 1, 1, 2, 3, 3 }; if (i < 16) return i; if (i > 231) { i = (i - 232) / 6; return CUBE + i * 21; } i -= 16; return CUBE + l[i / 36] * 16 + l[i / 6 % 6] * 4 + l[i % 6]; }
 static void sgr(struct vt *t)
