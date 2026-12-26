@@ -601,6 +601,13 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		ret = data_erase(&data_mtd, &e);
 		return ret ? ret : n;
 	}
+	if (!strcmp(s->req, "button")) {	/* shares a wire with the flash chip */
+		s->reply[0] = '0' + flash_op(CMD_BUTTON, 0, 0, 0);
+		s->reply[1] = 0;
+		mutex_unlock(&cmd_lock);
+		f->f_pos = 0;
+		return n;
+	}
 	if (!strncmp(s->req, "scope ", 6)) {
 		if (!f->private_data)
 			f->private_data = kmalloc(SCOPE_SIZE, GFP_KERNEL);

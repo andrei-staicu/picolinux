@@ -9,6 +9,7 @@
 #include "pico/stdio/driver.h"
 #include "pico/bootrom.h"
 #include "hardware/flash.h"
+#include "hardware/structs/io_qspi.h"
 #include "hardware/sync.h"
 #include "hardware/watchdog.h"
 #include "hardware/timer.h"
@@ -39,6 +40,20 @@ static void __no_inline_not_in_flash_func(park)(void)
 	while (mbx->cmd != CMD_NONE) ;
 	mbx->parked = 0;
 	__dsb(); __isb();
+}
+
+/* BOOTSEL pulls down the chip select of the flash: let go of that wire for a moment and look. */
+static int __no_inline_not_in_flash_func(button)(void)
+{
+	uint32_t irq = save_and_disable_interrupts();
+	int down;
+
+	hw_write_masked(&io_qspi_hw->io[1].ctrl, GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB, IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+	for (volatile int i = 0; i < 1000; i++) ;	/* the pull-up needs time */
+	down = !(sio_hw->gpio_hi_in & SIO_GPIO_HI_IN_QSPI_CSN_BITS);
+	hw_write_masked(&io_qspi_hw->io[1].ctrl, GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB, IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+	restore_interrupts(irq);
+	return down;
 }
 
 static int flash_job(uint32_t cmd)
@@ -93,6 +108,10 @@ static void command(uint32_t cmd)
 		ret = net_request(mbx->req, mbx->reply, sizeof mbx->reply);
 	if (cmd == CMD_ERASE || cmd == CMD_PROG)
 		ret = flash_job(cmd);
+	if (cmd == CMD_BUTTON) {
+		while (!mbx->parked) tight_loop_contents();
+		ret = button();
+	}
 	mbx->cmd_ret = ret;
 	__dmb();
 	mbx->cmd = CMD_NONE;

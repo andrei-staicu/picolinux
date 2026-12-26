@@ -40,19 +40,19 @@ export class Cyw43 {
     if (v === this.on) return;
     this.on = v; this.stats.resets += v ? 1 : 0; this.log(v ? 'power on' : 'power off');
     this.f0.fill(0); this.f0.set([0xad, 0xbe, 0xed, 0xfe], 0x14); this.f1.fill(0); this.win = 0; this.ram.fill(0); this.core.clear();
-    this.queue = []; this.later = []; this.seq = this.hostSeq = 0; this.joined = null; this.led = false;
+    this.queue = []; this.later = []; this.seq = this.hostSeq = 0; this.joined = null; this.led = false; this.mcast = [];
   }
   private get wide() { return (this.f0[0] & 1) !== 0; }
-  private irq() {
+  private irq(force = false) {	// the line is shared with the data: set it again after every transfer
     if (this.sel || !this.on) return;
     const v = ((rd(this.f0, 4, 2) & rd(this.f0, 6, 2)) !== 0) === ((this.f0[0] & 0x20) !== 0);
-    if (v !== this.lastLine) { this.lastLine = v; this.mcu.gpio[24].setInputValue(v); }
+    if (force || v !== this.lastLine) { this.lastLine = v; this.mcu.gpio[24].setInputValue(v); }
   }
   private select(v: boolean) {
     if (v === this.sel || !this.on) { this.sel = v && this.on; return; }
     this.sel = v;
     if (v) { this.bits = this.cur = 0; this.bytes = []; this.cmd = null; this.out = []; this.outBit = 0; }
-    else { if (this.cmd?.w) this.write(); this.lastLine = !this.lastLine; this.poll(); }
+    else { if (this.cmd?.w) this.write(); this.poll(); this.irq(true); }
   }
   private clock() {
     if (!this.sel) return;

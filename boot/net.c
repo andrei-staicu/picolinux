@@ -76,7 +76,7 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
 	/* programs write in small pieces: give them 5 ms to fill a packet */
 	if (c->kind == SSH && n < max && mbx->sess[s->slot].st == 2 && ssh_ms() - c->left < 5) return 0;
-	if (n) c->left = ssh_ms();
+	if (n && c->kind == SSH) c->left = ssh_ms();
 	__dmb();
 	for (uint32_t i = 0; i < n; i++) d[i] = p->out[(r + i) % p->osz];
 	__dmb(); p->out_r = r + n; __dmb();
@@ -422,7 +422,7 @@ static int scope(const char *q)
 int net_request(const char *q, char *r, unsigned max)
 {
 	uint8_t seed[32]; int ret;
-	if (!strncmp(q, "led ", 4)) return (ret = radio_on()) ? ret : led(q[4] == '1');
+	if (!strncmp(q, "led ", 4)) { static bool lit; lit = q[4] == 't' ? !lit : q[4] == '1'; return (ret = radio_on()) ? ret : led(lit); }
 	if (!strncmp(q, "join\n", 5)) {		/* join \n ssid \n password */
 		const char *s = q + 5, *p = strchr(s, '\n');
 		if (!p || p == s || p - s > 32 || strlen(p + 1) > 63) return -22;

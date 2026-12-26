@@ -55,6 +55,7 @@ Whoever knows the SSH password controls the board completely, and the web page h
 ## Things to try
     img /etc/moon.pgm blur edges          # filters, drawn in the terminal
     digit photo.pgm                       # reads one handwritten digit
+    while button wait; do led toggle; done   # BOOTSEL, the only button on the board
     pwm 15 1000 50; scope 0 100000        # a wire from GP15 to GP26: draws the signal
     i2c scan; i2c read 0x50 0 16          # sensors on GP4 and GP5
     uart 9600                             # serial port on GP0 and GP1

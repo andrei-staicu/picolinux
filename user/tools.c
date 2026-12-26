@@ -351,9 +351,19 @@ int poke_main(int c, char **v)
 { if (c != 3) return fail("poke ADDR VALUE", 22); R32(num(v[1], NULL) & ~3u) = num(v[2], NULL); return 0; }
 int led_main(int c, char **v)
 {
-	int r; if (c != 2) { ps("usage: led on|off\n"); return 1; }
-	r = pico(!strcmp(v[1], "on") || v[1][0] == '1' ? "led 1" : "led 0", NULL, 0);
+	int r; if (c != 2) { ps("usage: led on|off|toggle\n"); return 1; }
+	r = pico(!strcmp(v[1], "on") || v[1][0] == '1' ? "led 1" : v[1][0] == 't' ? "led t" : "led 0", NULL, 0);
 	return r < 0 ? fail("led", r) : 0;
+}
+/* button [wait]: the BOOTSEL button, the only one on the board */
+static int pressed(void) { char r[4]; long e = pico("button", r, 2); return e < 0 ? e : r[0] == '1'; }
+int button_main(int c, char **v)
+{
+	int r = pressed(), armed = r == 0; struct ts t = { 0, 20000000 }; (void)v;
+	if (r < 0) return fail("button", r);
+	if (c < 2) { ps(r ? "pressed\n" : "released\n"); return !r; }
+	while (!(armed && r > 0)) { sys(NR_nanosleep, 1, 0, &t, 0); if (!(r = pressed())) armed = 1; }
+	return 0;
 }
 /* crash [stack|jump|write]: checks that a broken program cannot take the system down */
 static int __attribute__((noinline)) deep(int n) { volatile char b[200]; b[n % 200] = n; return n > 100000 ? b[0] : deep(n + 1) + b[n % 200]; }
@@ -413,7 +423,8 @@ A("sleep", sleep_main, "SECONDS (0.5 works)") A("clear", clear_main, "")
 A("gpio", gpio_main, "all pins | PIN | PIN 0/1 | PIN in/up/down") A("adc", adc_main, "0|1|2 (GP26-28)")
 A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off")
 A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..") A("scope", scope_main, "0|1|2 [RATE]  what GP26-28 see, drawn")
-A("uart", uart_main, "BAUD [PIN]  serial port") A("temp", temp_main, "chip temperature") A("led", led_main, "on|off")
+A("uart", uart_main, "BAUD [PIN]  serial port") A("temp", temp_main, "chip temperature") A("led", led_main, "on|off|toggle")
+A("button", button_main, "[wait]  the BOOTSEL button")
 A("peek", peek_main, "ADDR [COUNT] read registers") A("poke", poke_main, "ADDR VALUE")
 A("img", img_main, "image processing; run it for the filters") A("rx", rx_main, "FILE SIZE  receive a file over USB")
 A("edit", edit_main, "FILE  text editor") A("digit", digit_main, "FILE.pgm  recognize a handwritten digit")

@@ -1,5 +1,10 @@
 #ifndef PL_NET_H
 #define PL_NET_H
+/* The SDK's MIN reads its arguments twice. The other core may move a ring counter in between,
+ * and the result is then larger than both limits. A function reads each one once. */
+#undef MIN
+static inline uint32_t MIN(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
 void net_poll(void);
 void net_hangup(const char *why);	/* ends the SSH sessions */
 int net_request(const char *req, char *reply, unsigned max);

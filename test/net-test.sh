@@ -15,6 +15,7 @@ S="sshpass -p moonlight ssh $O pico@$IP"
 ok() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', expected '$3'"; bad=1; fi; }
 clean() { tr -d '\r' < $1 | sed 's/\x1b\[[0-9;]*[mK]//g'; }
 
+[ -z "$RADIO" ] || { python3 "$D/net-check.py" name $IP; ok "answers to pico.local" $? 0; }
 ok "boot script and time" "$($S 'cat /tmp/boot-ok' | head -1)" started
 $S 'cat /tmp/boot-ok'
 $S 'rx /data/bin 3000' < $W/bin; for i in 1 2 3; do $S 'cat /data/bin' > $W/back; cmp $W/bin $W/back; ok "3000 binary bytes, read $i" $? 0; done
@@ -45,6 +46,7 @@ $U/img?blur,edges --data-binary @$W/moon > $W/edges; ok "web filter" "$(head -c 
 $S 'img /etc/moon.pgm blur edges | cat' | tail -c 19200 | cmp - <(tail -c 19200 $W/edges); ok "same result over SSH" $? 0
 $U'/img?blur;reboot' --data-binary x -o /dev/null -w '%{http_code}' > $W/code; ok "shell characters refused" "$(cat $W/code)" 400
 $U/nothing -o /dev/null -w '%{http_code}' > $W/code; ok "unknown page" "$(cat $W/code)" 404
+python3 "$D/net-check.py" pictures $IP ${PICTURES:-20}; ok "random pictures" $? 0
 ok "scope" "$($U/scope?0,50000 | wc -c)" 2054
 for i in 1 2 3 4 5; do $U/status > $W/p$i & P="$P $!"; done; wait $P; echo "five at once: $(cat $W/p? | grep -c free) answered"
 [ -z "$SEVEN" ] || $U/digit --data-binary @$SEVEN
@@ -52,4 +54,6 @@ $S 'wifi; date; free; ps'
 ok "restart ends the session" "$(timeout 60 $S reboot 2>&1 | grep -c 'disconnect.*restarting')" 1
 for i in $(seq 20); do sleep 2; R=$(timeout 30 $K -i $W/id1 pico@$IP 'cat /data/copied' 2>/dev/null | cmp -s - $W/bin && echo same); [ "$R" ] && break; done
 ok "back by itself, key and files kept" "$R" same
+python3 "$D/net-check.py" pictures $IP 5; ok "random pictures right after a start" $? 0
+[ -z "$RADIO" ] || { python3 "$D/net-check.py" name $IP; ok "still answers to pico.local" $? 0; }
 exit $bad

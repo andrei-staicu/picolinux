@@ -29,7 +29,7 @@ if (mcu.adc) mcu.adc.onADCRead = (ch: number) => { const t = mcu.clock.nanos / 1
   mcu.uart[0].onByte = (v: number) => mcu.uart[0].feedByte(v ^ (v >= 97 && v <= 122 ? 32 : 0)); }
 // STRICT=1: report any use of the flash by a core or by DMA while it is being erased or programmed (the chip faults, the emulator does not)
 const STRICT = !!process.env.STRICT, qmi = mcu.xipQmi; const bad = new Map<string, number>(); let writes = 0, wasDirect = false;
-const away = () => qmi.directCsrEn || mcu.clock.nanos < qmi.flashBusyUntilNanos;
+const away = () => qmi.directCsrEn || (mcu.qspi[1].ctrl >>> 14 & 3) === 2 || mcu.clock.nanos < qmi.flashBusyUntilNanos;
 const inFlash = (a: number) => (a >>> 0) >= 0x10000000 && (a >>> 0) < 0x18000000;
 const blame = (what: string) => { const k = `${what} core${mcu.currentCore} pc=${mcu.core[mcu.currentCore].PC.toString(16)}`; bad.set(k, (bad.get(k) ?? 0) + 1); };
 if (STRICT) for (const f of ['readUint32', 'readUint16', 'readUint8']) { const g = mcu[f].bind(mcu); mcu[f] = (a: number) => { if (inFlash(a) && away()) blame('read ' + (a >>> 0).toString(16)); return g(a); }; }
@@ -119,7 +119,7 @@ function batch() {
   const tail = out.slice(seen);
   if (!q.length && mcu.clock.nanos >= until && /\x1b\[0m:[^\n]*# (\x1b\[K)?$|> (\x1b\[K)?$/.test(tail)) {
     seen = out.length;
-    while (li < lines.length && lines[li][0] === '!') { const c = lines[li++].slice(1); if (c.startsWith('sleep ')) { until = mcu.clock.nanos + +c.slice(6) * 1e9; seen = 0; break; } radio?.control(c); }
+    while (li < lines.length && lines[li][0] === '!') { const c = lines[li++].slice(1); if (c.startsWith('sleep ')) { until = mcu.clock.nanos + +c.slice(6) * 1e9; seen = 0; break; } if (c.startsWith('button ')) mcu.qspi[1].setInputValue(c[7] !== '1'); else radio?.control(c); }
     if (mcu.clock.nanos < until) {}
     else if (li < lines.length) { const l = lines[li++].replace(/\\x(..)/g, (_, h) => String.fromCharCode(parseInt(h, 16))); for (const c of l) q.push(c.charCodeAt(0)); if (!l.endsWith('\x03') && !l.endsWith('\xfe')) q.push(13); }
     else if (script && !process.env.STAY) return done('script finished');

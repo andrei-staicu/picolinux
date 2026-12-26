@@ -126,7 +126,7 @@ static void on_tty(int raw)
 static void sigint(int ignore)
 { u32 sa[5] = { ignore }; sys(NR_sigaction, 2, sa, 0, 8); sys(NR_sigaction, 3, sa, 0, 8); }
 
-struct cmd { char *argv[NARG + 1]; int argc; char *in, *out; int append; };
+struct cmd { char *argv[NARG + 1]; int argc; char *in, *out, *err; u8 append, eapp, dup; };	/* dup: 1 = 2>&1 after >FILE, 2 = 2>&1 before it, 3 = >&2 */
 
 static const char *find(char *n, char *b)
 {
@@ -140,10 +140,17 @@ static const char *find(char *n, char *b)
 	}
 	return NULL;
 }
+static void into(const char *f, int append, int to)
+{
+	int fd = sys(NR_open, f, 0101 | (append ? 02000 : 01000), 0644);
+	if (fd < 0) fail(f, fd), sys(NR_exit, 1);
+	sys(NR_dup2, fd, to); sys(NR_close, fd);
+}
+static int isout(void) { return *p == '>' || ((*p == '1' || *p == '2') && p[1] == '>'); }
 static int spawn(struct cmd *c, int in, int out, int other, int bg, int last)
 {
 	char b[96]; const char *path = find(c->argv[0], b); int pid; volatile long err = 0;
-	if (!path) { status = 127; return fail(c->argv[0], strchr(c->argv[0], '/') ? 2 : 127), -1; }
+	if (!path) { status = 127; return c->err || (c->dup && c->out) ? 0 : fail(c->argv[0], strchr(c->argv[0], '/') ? 2 : 127), -1; }
 	flush();
 	if (last || !(pid = vfork())) {
 		int fd;
@@ -154,8 +161,11 @@ static int spawn(struct cmd *c, int in, int out, int other, int bg, int last)
 		if (out != 1) sys(NR_dup2, out, 1), sys(NR_close, out);
 		if (c->in) { if ((fd = sys(NR_open, c->in, 0, 0)) < 0) { fail(c->in, fd); sys(NR_exit, 1); }
 			sys(NR_dup2, fd, 0); sys(NR_close, fd); }
-		if (c->out) { if ((fd = sys(NR_open, c->out, 0101 | (c->append ? 02000 : 01000), 0644)) < 0) { fail(c->out, fd); sys(NR_exit, 1); }
-			sys(NR_dup2, fd, 1); sys(NR_close, fd); }
+		if (c->dup == 2) sys(NR_dup2, 1, 2);
+		if (c->out) into(c->out, c->append, 1);
+		if (c->err) into(c->err, c->eapp, 2);
+		if (c->dup == 1) sys(NR_dup2, 1, 2);
+		if (c->dup == 3) sys(NR_dup2, 2, 1);
 		err = sys(NR_execve, path, c->argv, env);
 		if (last) fail(c->argv[0], err);
 		sys(NR_exit, 126);
@@ -231,7 +241,14 @@ static int simple(struct cmd *c)
 	for (;;) {
 		blanks();
 		if (*p == '<') { p++; if (!(c->in = word())) return -1; plain(c->in); continue; }
-		if (*p == '>') { p++; c->append = *p == '>'; if (c->append) p++; if (!(c->out = word())) return -1; plain(c->out); continue; }
+		if (isout()) {		/* >FILE >>FILE 2>FILE 2>>FILE 2>&1 >&2 */
+			int e = *p == '2', a; if (*p != '>') p++;
+			a = *++p == '>'; if (a) p++;
+			if (*p == '&') { p++; if (*p != (e ? '1' : '2')) return -1; p++; c->dup = !e ? 3 : c->out ? 1 : 2; continue; }
+			if (!(w = word())) return -1;
+			plain(w); if (e) c->err = w, c->eapp = a; else c->out = w, c->append = a;
+			continue;
+		}
 		if (!(w = word())) break;
 		if (glob && !skip && !strchr(w, '=')) {
 			char *g = NULL;
@@ -242,7 +259,7 @@ static int simple(struct cmd *c)
 		if (split && !skip && !strchr(w, '=')) { char *f, *rest = w; while ((f = field(&rest))) arg(c, f); continue; }
 		arg(c, w);
 	}
-	return (t && c->argc > 3) || !(c->argc || c->in || c->out) ? -1 : 0;
+	return (t && c->argc > 3) || !(c->argc || c->in || c->out || c->err) ? -1 : 0;
 }
 static int syntax(void) { if (!more && !dry) { fail("sh: syntax error", 22); status = 2; } intr = 1; return -1; }
 static int list(int run, const char *const *stop);
@@ -349,7 +366,7 @@ static int command(int run)
 	if (iscompound()) {
 		if (compound(0) < 0) return -1;
 		ap = mark; blanks();
-		if (!*p || !strchr("<>|&", *p) || (*p != '<' && *p != '>' && p[1] == *p)) {
+		if (!*p || !(isout() || strchr("<|&", *p)) || (*p != '<' && !isout() && p[1] == *p)) {
 			if (!run) return 0;
 			p = top; return compound(1);
 		}
