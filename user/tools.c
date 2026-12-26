@@ -203,6 +203,22 @@ static int head_main(int c, char **v)
 	while (n && (ch = gc()) >= 0) { pc(ch); if (ch == '\n') n--; }
 	return 0;
 }
+static int tail_main(int c, char **v)
+{
+	int n = 10, i = 1, fd = 0; u32 room = 4096, len = 0, k; long r; char *b = (char *)sys(NR_mmap2, 0, room, 3, 0x22, -1, 0);
+	if (c > 1 && v[1][0] == '-' && v[1][1]) { n = num(v[1] + 1 + (v[1][1] == 'n'), NULL); i++; if (!strcmp(v[1], "-n") && c > 2) n = num(v[i++], NULL); }
+	if (i < c && (fd = sys(NR_open, v[i], 0, 0)) < 0) return fail(v[i], fd);
+	while ((u32)b <= 0xfffff000u && (r = sys(NR_read, fd, b + len, room - len)) > 0)
+		if ((len += r) == room) {	/* keep more, or only the second half when RAM is short */
+			char *m = (char *)sys(NR_mmap2, 0, room * 2, 3, 0x22, -1, 0);
+			if ((u32)m > 0xfffff000u) { len /= 2; memcpy(b, b + len, len); }
+			else { memcpy(m, b, len); sys(91, b, room); b = m; room *= 2; }
+		}
+	if ((u32)b > 0xfffff000u) return fail("tail", 12);
+	for (k = len; k && n; k--) if (b[k - 1] == '\n' && k != len && !--n) break;
+	for (; k < len && (r = sys(NR_write, 1, b + k, len - k)) > 0; k += r) ;
+	return 0;
+}
 static int wc_main(int c, char **v)
 {
 	u32 l = 0, w = 0, b = 0; int in = 0, ch;
@@ -340,7 +356,7 @@ static int test_main(int c, char **v)
 static int help_main(int c, char **v)
 {
 	const struct applet *a; (void)c; (void)v;
-	ps("Shell: cd exit export set wait, | > >> < & ; && || $VAR $? \"..\" '..' #\n       if CMD; then ..; else ..; fi    while CMD; do ..; done    for X in ..; do ..; done\n\n");
+	ps("Shell: cd exit export set wait, | > >> < & ; && || $VAR $? $(..) * ? \"..\" '..' #\n       if CMD; then ..; else ..; fi    while CMD; do ..; done    for X in ..; do ..; done\n\n");
 	for (a = applets; a->name; a++) { const char *h = a->name + strlen(a->name) + 1; if (*h != 1) pf("  %-10s %s\n", a->name, h); }
 	return 0;
 }
@@ -356,7 +372,7 @@ const struct applet applets[] = {
 	A("ls", ls_main, "[-l] [PATH..]"), A("cat", cat_main, "[FILE..]"), A("echo", echo_main, "[-n] TEXT"),
 	A("cp", cp_main, "FROM TO"), A("mv", mv_main, "FROM TO"), A("rm", rm_main, "FILE.."),
 	A("mkdir", mkdir_main, "DIR.."), A("rmdir", rmdir_main, "DIR.."), A("touch", touch_main, "FILE.."),
-	A("grep", grep_main, "[-i] [-v] TEXT [FILE]"), A("head", head_main, "[-N] [FILE]"), A("wc", wc_main, "[FILE]"),
+	A("grep", grep_main, "[-i] [-v] TEXT [FILE]"), A("head", head_main, "[-N] [FILE]"), A("tail", tail_main, "[-N] [FILE]"), A("wc", wc_main, "[FILE]"),
 	A("hexdump", hexdump_main, "[FILE]"), A("seq", seq_main, "[FROM] TO"),
 	A("ps", ps_main, "processes"), A("kill", kill_main, "[-SIG] PID"), A("free", free_main, "memory"),
 	A("uptime", uptime_main, ""), A("uname", uname_main, "[-a]"), A("dmesg", dmesg_main, "kernel log"),

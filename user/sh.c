@@ -13,7 +13,7 @@ char scratch[2 * LINE + 4 * 96];
 static char envbuf[384], *env[NENV + 1];
 static int cmode, status, intr, interactive, tty, nhist, exiting, lastbg;
 static const char *p;			/* parse position */
-static int more, dry;			/* input ended inside a construct; only checking */
+static int more;			/* input ended inside a construct */
 static char **pos; static int npos;	/* $0.. $9 */
 
 static int source(const char *f);
@@ -39,7 +39,10 @@ static int isname(int c) { return (c | 32) >= 'a' && (c | 32) <= 'z' ? 1 : c == 
 
 /* ---- words ---- */
 static char *ap;			/* arena pointer */
-static void put(int c) { if (ap < arena + LINE - 1) *ap++ = c; }
+static char *aend; static int over;	/* where words are built ends here; something did not fit */
+static void put(int c) { if (ap < aend - 1) *ap++ = c; else over = 1; }
+static int split, skip, dry;		/* the word came from an unquoted $ and has blanks; only parsing */
+static void subst(void);
 static void dollar(void)
 {
 	char b[12], *s = NULL, *q = b + 11; u32 v = 0; const char *n;
@@ -51,8 +54,9 @@ static void dollar(void)
 	} else if (*p >= '0' && *p <= '9') { if (*p - '0' < npos) s = pos[*p - '0']; p++; }
 	else if (*p == '{') { for (n = ++p; isname(*p); p++) ; s = getvar(n, p - n); if (*p == '}') p++; }
 	else if (isname(*p)) { for (n = p; isname(*p); p++) ; s = getvar(n, p - n); }
+	else if (*p == '(') { subst(); return; }
 	else { put('$'); return; }
-	if (s) while (*s) put(*s++);
+	if (s) for (; *s; s++) { put(*s); if (*s == ' ' || *s == '\n' || *s == '\t') split = 1; }
 }
 static void blanks(void)
 {
@@ -63,8 +67,16 @@ static void blanks(void)
 		else return;
 	}
 }
-static int glob, skip;			/* the last word had an unquoted * or ? (kept as \1 and \2); not running */
+static int glob;			/* the last word had an unquoted * or ? (kept as \1 and \2) */
 static void plain(char *w) { for (; *w; w++) if (*w < 3) *w = "*?"[*w - 1]; }
+/* Next blank-separated field of *s, cut out in place; NULL at the end. */
+static char *field(char **s)
+{
+	char *f = *s, *e; while (*f == ' ' || *f == '\n' || *f == '\t') f++;
+	if (!*f) return NULL;
+	for (e = f; *e && *e != ' ' && *e != '\n' && *e != '\t'; e++) ;
+	*s = *e ? e + 1 : e; *e = 0; return f;
+}
 /* The match after `prev` (the word itself first, when nothing fits) as a new word, or NULL. */
 static char *expand(char *w, const char *prev)
 {
@@ -83,19 +95,19 @@ static int isend(int c) { return !c || strchr(" \t\r\n;&|<>", c) != NULL; }
 /* Reads one expanded word into the arena; NULL at an operator or the end. */
 static char *word(void)
 {
-	char *w; int q = 0;
+	char *w; int q = 0, sp = 0;
 	blanks(); glob = 0;
 	if (isend(*p)) return NULL;
 	for (w = ap; *p && (q || !isend(*p)); ) {
 		if (*p == '\'' && q != '"') { q = q ? 0 : '\''; p++; }
 		else if (*p == '"' && q != '\'') { q = q ? 0 : '"'; p++; }
-		else if (*p == '$' && q != '\'') dollar();
+		else if (*p == '$' && q != '\'') { split = 0; dollar(); if (!q) sp |= split; }
 		else if (*p == '\\' && q != '\'' && p[1]) { p++; put(*p++); }
 		else if (!q && (*p == '*' || *p == '?')) { put(*p++ == '*' ? 1 : 2); glob = 1; }
 		else put(*p++);
 	}
 	if (q) more = 1;
-	put(0);
+	put(0); split = sp;
 	return w;
 }
 static int peek(const char *k) { u32 l = strlen(k); return !strncmp(p, k, l) && isend(p[l]); }
@@ -180,15 +192,39 @@ static void await(int pid)
 		 else if ((st & 127) == 9) ps("killed (out of memory?)\n"); else if ((st & 127) == 11 || (st & 127) == 7 || (st & 127) == 4) ps("crashed (see dmesg)\n"); else pf("killed by signal %u\n", st & 127); }
 	else status = st >> 8 & 255;
 }
+static void arg(struct cmd *c, char *w) { if (c->argc < NARG) c->argv[c->argc++] = w; else over = 1; }
 static int syntax(void);
 static int compound(int run);
 static int iscompound(void) { return peek("if") || peek("while") || peek("for"); }
 static char *cut, cutc;			/* source text cut short while a sub-shell reads it */
+/* $(..): p is at the parenthesis. What `sh -c` prints becomes part of the word, without the last newlines. */
+static void subst(void)
+{
+	const char *q = ++p; int depth = 1, quote = 0, fd[2], pid, i, n; char b[64], *from = ap; struct cmd c;
+	for (; *p; p++) {
+		if (quote) { if (*p == quote) quote = 0; else if (*p == '\\' && quote == '"' && p[1]) p++; continue; }
+		if (*p == '\'' || *p == '"') quote = *p;
+		else if (*p == '\\' && p[1]) p++;
+		else if (*p == '(') depth++;
+		else if (*p == ')' && !--depth) break;
+	}
+	if (!*p) { more = 1; return; }
+	p++;
+	if (skip || dry) return;
+	memset(&c, 0, sizeof c); c.argv[0] = "sh"; c.argv[1] = "-c"; c.argv[2] = (char *)q; c.argc = 3;
+	if (sys(NR_pipe2, fd, 0) < 0) return;
+	((char *)p)[-1] = 0; pid = spawn(&c, 0, fd[1], fd[0], 0, 0); ((char *)p)[-1] = ')';
+	sys(NR_close, fd[1]);
+	while ((n = sys(NR_read, fd[0], b, sizeof b)) > 0) for (i = 0; i < n; i++) put(b[i]);
+	sys(NR_close, fd[0]); if (pid > 0) await(pid);
+	while (ap > from && ap[-1] == '\n') ap--;
+	for (; from < ap; from++) if (*from == ' ' || *from == '\n' || *from == '\t') split = 1;
+}
 /* Parses one command. A loop or an if with a redirection or a pipe becomes `sh -c 'text'`. */
 static int simple(struct cmd *c)
 {
 	char *w, *t = NULL;
-	cut = NULL; blanks();
+	cut = NULL; over = 0; blanks();
 	if (iscompound()) { w = ap; t = (char *)p; if (compound(0) < 0) return -2; ap = w; cut = (char *)p; cutc = *p; }
 	memset(c, 0, sizeof *c);
 	if (t) c->argv[0] = "sh", c->argv[1] = "-c", c->argv[2] = t, c->argc = 3;
@@ -199,11 +235,12 @@ static int simple(struct cmd *c)
 		if (!(w = word())) break;
 		if (glob && !skip && !strchr(w, '=')) {
 			char *g = NULL;
-			while ((g = expand(w, g))) if (c->argc < NARG) c->argv[c->argc++] = g;
+			while ((g = expand(w, g))) arg(c, g);
 			continue;
 		}
 		plain(w);
-		if (c->argc < NARG) c->argv[c->argc++] = w;
+		if (split && !skip && !strchr(w, '=')) { char *f, *rest = w; while ((f = field(&rest))) arg(c, f); continue; }
+		arg(c, w);
 	}
 	return (t && c->argc > 3) || !(c->argc || c->in || c->out) ? -1 : 0;
 }
@@ -225,6 +262,7 @@ static int pipeline(int run)
 		blanks();
 		piped = *p == '|' && p[1] != '|';
 		if (piped) p++, space();
+		if (over && run) { over = 0; ps("too long; one by one works: for f in ..; do ..; done\n"); flush(); status = 1; intr = 1; return -1; }
 		if (run && c.argc) {
 			char *eq = strchr(c.argv[0], '=');
 			if (!piped && !in && c.argc == 1 && eq && eq != c.argv[0] && isname(c.argv[0][0])) { setvar(c.argv[0]); status = 0; }
@@ -274,28 +312,31 @@ static int compound(int run)
 		}
 	}
 	if (eat("for")) {
-		char *v = word(), *w; const char *words; char last[NAMELEN]; u32 l; int many = 0;
+		char *v = word(), *w; const char *words; u32 l; int i;
 		if (!v || !eat("in")) { if (!*p) more = 1; return syntax(); }
-		words = p; while (word()) ap = v + strlen(v) + 1;
-		space(); if (!eat("do")) { if (!*p) more = 1; return syntax(); }
+		words = p; i = skip; skip = 1; while (word()) ap = v + strlen(v) + 1;
+		skip = i; space(); if (!eat("do")) { if (!*p) more = 1; return syntax(); }
 		top = p;
 		if (list(0, s_done) < 0) return -1;
 		end = p;
 		l = strlen(v);
-		while (run && !intr && !exiting) {	/* v holds NAME=VALUE; the raw word sits further on */
-			char *g; const u32 gap = 160;
-			if (v + l + gap + 64 > arena + LINE) return syntax();
-			ap = v + l + gap; p = words; w = word();
-			if (!w) break;
-			v[l] = '='; ap = v + l + 1;
-			if (glob) {
-				if (!(g = expand(w, many ? last : NULL))) { many = 0; words = p; continue; }
-				for (w = g; *w; w++) if (*w == '/') g = w + 1;
-				for (many = 0; g[many] && many < NAMELEN - 1; many++) last[many] = g[many];
-				last[many] = 0;
-			} else { do put(*w); while (*w++); words = p; }
-			setvar(v); v[l] = 0; p = top; ap = v + l + 1;
-			list(1, s_done);
+		if (run && !intr) {	/* the whole list is worked out first, in a page of its own */
+			char *b = (char *)sys(NR_mmap2, 0, 4096, 3, 0x22, -1, 0), *e, *s, *g, *old = aend;
+			if ((u32)b > 0xfffff000u) return fail("sh", 12), -1;
+			skip = 0; ap = b; aend = b + 4096; p = words; over = 0;
+			while ((w = word())) {
+				if (glob) { for (g = NULL; (g = expand(w, g)); ) ; *w = 3; }	/* \3: the pattern itself, not an item */
+				else if (split) { for (s = w; (g = field(&s)); ) ; for (; s-- > w; ) if (!s[0] && s[1] == 0) s[0] = 3, s[1] = 0; }
+			}
+			e = ap; aend = old;
+			if (over) ps("sh: the list is too long\n"), over = 0, status = 1;
+			else for (s = b; s < e && !intr && !exiting; s += strlen(s) + 1) {
+				if (*s == 3 || !*s) continue;
+				ap = v + l; *ap++ = '='; for (g = s; *g; g++) put(*g);
+				put(0); setvar(v); v[l] = 0; p = top; ap = v + l + 1;
+				list(1, s_done);
+			}
+			sys(91, b, 4096);
 		}
 		p = end; ap = mark;
 	}
@@ -340,8 +381,8 @@ static int list(int run, const char *const *stop)
 	}
 }
 static int complete(const char *src)	/* 1 when no more input is needed */
-{ more = intr = 0; ap = arena; p = src; dry = 1; list(0, NULL); dry = 0; int m = more; more = intr = 0; return !m; }
-static void run(const char *src) { more = intr = 0; ap = arena; p = src; list(1, NULL); if (more) more = 0, syntax(); intr = 0; flush(); }
+{ more = intr = 0; ap = arena; aend = arena + LINE; p = src; dry = 1; list(0, NULL); dry = 0; int m = more; more = intr = 0; return !m; }
+static void run(const char *src) { more = intr = 0; ap = arena; aend = arena + LINE; p = src; list(1, NULL); if (more) more = 0, syntax(); intr = 0; flush(); }
 
 /* ---- line editor ---- */
 static int key(void) { u8 c; return sys(NR_read, 0, &c, 1) == 1 ? c : -1; }
