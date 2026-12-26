@@ -7,6 +7,9 @@
 _start:	ldr r0, [sp]			@ the flat loader pushes argc, argv, envp
 	ldr r1, [sp, #4]
 	ldr r2, [sp, #8]
+	mov r3, sp			@ 64-bit numbers want a stack at a multiple of 8
+	bic r3, r3, #7
+	mov sp, r3
 	bl  cmain
 	movs r7, #1
 	svc 0

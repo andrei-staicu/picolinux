@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Makes programs for PicoLinux on a computer, from C, C++ or Rust.
+
+  picobuild hello.c                      makes `hello`
+  picobuild main.cpp util.cpp -o tool    several files, another name
+  picobuild fast.rs --send root@pico.local     copies it to /usr/local/bin on the board, with scp
+
+  -s KB   room for the stack (8)      -O2 -D.. -I.. -W..   go to the compiler      --newlib   C with the full
+  library of the compiler (larger programs) instead of the one that is in the board's flash
+
+Needs: arm-none-eabi-gcc (macOS: brew install --cask gcc-arm-embedded; Linux: gcc-arm-none-eabi)
+and for Rust: rustup target add thumbv8m.main-none-eabi"""
+import os, shutil, struct, subprocess, sys, tempfile
+K = os.path.dirname(os.path.realpath(__file__)); L = os.path.join(K, '..', 'libc')
+CPU = ['-mcpu=cortex-m33', '-mthumb', '-mfloat-abi=soft']
+
+def stop(m): sys.exit('picobuild: ' + m)
+def call(cmd):
+    if subprocess.run(cmd).returncode: sys.exit(1)
+
+def stubs(path, only=None):
+    """a few instructions for each function of the library in flash: they find it by its number"""
+    skip = {'start', 'syscall', 'bsearch'}; o = ['	.syntax unified', '	.thumb']
+    names = [l.split()[0] for l in open(os.path.join(L, 'libc.def')) if l.strip() and l[0] != '#']
+    for i, n in enumerate(names):
+        if n in skip or n.startswith('pl_') or n.startswith('__f') and n != '__file' or n in ('__i2f', '__u2f') or (only and n not in only): continue
+        base = n[:-2] if n.endswith('64') else n
+        if base in ('printf', 'fprintf', 'sprintf', 'snprintf', 'sscanf', 'scanf', 'fscanf'): continue
+        o.append(f'	.section .text.{n},"ax",%progbits\n	.global {n}\n	.thumb_func\n	.type {n}, %function\n{n}:	push {{r9, lr}}\n	ldr r9, =__state\n	ldr ip, ={0x10160008 + 4 * i}\n	ldr ip, [ip]\n	blx ip\n	pop {{r9, pc}}\n	.ltorg')
+    open(path, 'w').write('\n'.join(o) + '\n')
+
+def flat(elf, out, stack):
+    """ELF, linked at 0, to the format that Linux loads without an MMU (bFLT)"""
+    d = open(elf, 'rb').read(); sh, = struct.unpack_from('<I', d, 32); entry, = struct.unpack_from('<I', d, 24); es, n, sx = struct.unpack_from('<HHH', d, 46)
+    S = [struct.unpack_from('<10I', d, sh + i * es) for i in range(n)]; nm = lambda s: d[S[sx][4] + s[0]:].split(b'\0', 1)[0].decode(); by = {nm(s): s for s in S}
+    sec = lambda k: bytearray(d[by[k][4]:by[k][4] + by[k][5]]) if k in by and by[k][1] != 8 else bytearray()
+    text, data = sec('.text'), sec('.data'); tl = by['.data'][3]; text += bytes(tl - len(text)); end = by['.bss'][3] + by['.bss'][5]; end = (end + 3) & ~3
+    words, halves, low = [], [], {}
+    for s in S:
+        if s[1] != 9 or nm(S[s[7]]) not in ('.text', '.data'): continue
+        for o in range(s[4], s[4] + s[5], 8):
+            a, i = struct.unpack_from('<II', d, o); k, y = i & 255, i >> 8
+            if k in (2, 38): words.append(a)
+            elif k in (47, 48):
+                h1, h2 = struct.unpack_from('<HH', text, a); v = (h1 & 15) << 12 | (h1 >> 10 & 1) << 11 | (h2 >> 12 & 7) << 8 | h2 & 255; r = h2 >> 8 & 15
+                if k == 47: low[y, r] = v; hi = S and None
+                halves.append([a, k == 48, v, y, r])
+            elif k in (3, 42) and a < tl:
+                v, = struct.unpack_from('<i', text, a)
+                if a + v >= tl and k == 3: stop('code that needs -mno-pic-data-is-text-relative')
+    # a movw knows the low half of an address and its movt the high half: each needs both
+    high = {(y, r): v for a, h, v, y, r in halves if h}; tab = b''
+    for a, h, v, y, r in halves:
+        full = (v << 16 | low.get((y, r), 0)) if h else (high.get((y, r), 0) << 16 | v); tab += struct.pack('<II', a | h, full)
+    while len(text) % 4: text += b'\0'
+    at = len(text); text += tab; text += bytes(-len(text) % 32); nt = len(text); rel = []
+    struct.pack_into('<III', text, 4, at, len(tab) // 8, tl)
+    for a in words:
+        b, o = (text, a) if a < tl else (data, a - tl); v, = struct.unpack_from('<I', b, o)
+        if not v: continue
+        struct.pack_into('>I', b, o, v if v < tl else v - tl + nt); rel.append(a if a < tl else a - tl + nt)
+    H = 64; de = H + nt + len(data); hdr = b'bFLT' + struct.pack('>9I', 4, H + (entry & ~1) | 1, H + nt, de, de + end - tl - len(data), stack, de, len(rel), 1); hdr += bytes(64 - len(hdr))
+    open(out, 'wb').write(hdr + text + data + b''.join(struct.pack('>I', r) for r in rel)); os.chmod(out, 0o755)
+    print(f'{out}: {os.path.getsize(out)} bytes, {(nt + end - tl + stack + 1023) // 1024} KB of memory when it runs')
+
+def main():
+    a = sys.argv[1:]; src, opt, out, send, stack, newlib = [], [], None, None, 8, False
+    if not a or a[0] in ('-h', '--help'): sys.exit(__doc__)
+    while a:
+        x = a.pop(0)
+        if x in ('-o', '-s', '--send'):
+            if not a: stop(f'{x} needs a value')
+            v = a.pop(0)
+            if x == '-o': out = v
+            elif x == '-s': stack = int(v)
+            else: send = v
+        elif x == '--newlib': newlib = True
+        elif x[0] == '-': opt.append(x)
+        else: src.append(x)
+    if not src: stop('which file?')
+    gcc = os.environ.get('ARM_GCC') or shutil.which('arm-none-eabi-gcc') or stop('arm-none-eabi-gcc is missing (macOS: brew install --cask gcc-arm-embedded)')
+    out = out or os.path.splitext(os.path.basename(src[0]))[0]; rust = [f for f in src if f.endswith('.rs')]; cpp = any(f.endswith(('.cpp', '.cc', '.cxx', '.C')) for f in src); newlib = newlib or cpp
+    if len(rust) > 1: stop('one .rs file: it reaches the others with mod')
+    with tempfile.TemporaryDirectory() as t:
+        P = lambda f: os.path.join(t, f); C = CPU + ['-Os', '-ffunction-sections', '-fdata-sections', '-mword-relocations', '-fno-common', '-D__PICOLINUX__', '-I' + os.path.join(K, 'include')]; objs = []
+        inc = [] if newlib else ['-nostdinc', '-isystem', os.path.join(L, 'include')]
+        if not newlib: inc += ['-isystem', subprocess.run([gcc, '-print-file-name=include'], capture_output=True, text=True).stdout.strip()]
+        for i, f in enumerate(x for x in src if x not in rust):
+            if not os.path.exists(f): stop(f'there is no file {f}')
+            o = P(f'{i}.o'); objs.append(o); call([gcc] + C + (['-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics', '-fno-use-cxa-atexit'] if f.endswith(('.cpp', '.cc', '.cxx', '.C')) else []) + inc + opt + ['-c', f, '-o', o])
+        if rust:
+            rc = os.environ.get('RUSTC') or shutil.which('rustc') or stop('rustc is missing: see rustup.rs'); R = rc.split() + ['--edition', '2021', '--target', 'thumbv8m.main-none-eabi', '-C', 'opt-level=s', '-C', 'panic=abort', '-L', t]
+            call(R + ['--crate-type', 'rlib', '--crate-name', 'picolinux', '--out-dir', t, os.path.join(K, 'picolinux.rs')]); call(R + ['--crate-type', 'staticlib', '--extern', 'picolinux=' + P('libpicolinux.rlib'), '-o', P('rust.a'), rust[0]]); objs.append(P('rust.a'))
+        stubs(P('stubs.S'), {'malloc', 'free', 'calloc', 'realloc', 'pico', 'gpio_mode', 'gpio_write', 'gpio_read', 'gpio_toggle', 'adc_read', 'led', 'millis', 'micros', 'usleep'} if newlib else None)
+        call([gcc] + C + ['-ffreestanding', '-fno-builtin', '-nostdlib', '-c', os.path.join(K, 'start.c'), '-o', P('start.o')] + (['-DNEWLIB'] if newlib else [])); call([gcc] + CPU + ['-c', P('stubs.S'), '-o', P('stubs.o')])
+        libs = ['-Wl,-u,_printf_float', '-Wl,--start-group', '-lstdc++_nano', '-lsupc++_nano', '-lc_nano', '-lm', '-lgcc', '-Wl,--end-group'] if newlib else ['-lgcc']
+        call([gcc] + CPU + ['-nostdlib', '-nostartfiles', '-Wl,--gc-sections,--emit-relocs,--no-warn-rwx-segments,-z,noexecstack,-z,max-page-size=4', '-T', os.path.join(K, 'program.ld'), P('start.o')] + objs + [P('stubs.o')] + libs + ['-o', P('a.elf')]); flat(P('a.elf'), out, stack * 1024)
+    if send: call(['scp', '-O', out, f'{send}:/data/local/bin/']); print(f'now it is a command there: {os.path.basename(out)}')
+main()

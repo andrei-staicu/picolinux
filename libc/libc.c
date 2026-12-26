@@ -197,7 +197,7 @@ double strtod64(const char *s, char **end)
 float strtod32(const char *s, char **e) { return strtod64(s, e); } float atof32(const char *s) { return strtod64(s, NULL); } double atof64(const char *s) { return strtod64(s, NULL); }
 static int scan(struct file *f, const char *b, const char *m, va_list ap, int dbl)
 {
-	int got = 0, c, at = 0; char t[40];
+	int got = 0, c = 0, at = 0; char t[40];
 #define NEXT (f ? fgetc(f) : b[at] ? (u8)b[at++] : EOF)
 #define BACK(x) do { if ((x) != EOF) { if (f) ungetc(x, f); else at--; } } while (0)
 	for (; *m; m++) {
@@ -224,6 +224,7 @@ static int scan(struct file *f, const char *b, const char *m, va_list ap, int db
 	return got;
 }
 FAMILY(32, 0) FAMILY(64, 1)
+int vsscanf64(const char *b, const char *m, va_list ap) { return scan(NULL, b, m, ap, 1); } int vfscanf64(struct file *f, const char *m, va_list ap) { return scan(f, NULL, m, ap, 1); }
 /* ---- the rest ---- */
 int rand(void) { S->seed = S->seed * 1103515245u + 12345; return (S->seed >> 1 ^ S->seed >> 16) & 0x7fffffff; } void srand(u32 s) { S->seed = s; }
 void qsort(void *v, size_t n, size_t s, int (*cmp)(const void *, const void *))	/* heap sort: no recursion, no extra memory */

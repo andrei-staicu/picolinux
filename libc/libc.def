@@ -255,3 +255,5 @@ pl_temp pl_temp
 pl_pwm pl_pwm
 pl_servo pl_servo
 pl_lcopy pl_lcopy
+vsscanf64 vsscanf64
+vfscanf64 vfscanf64
