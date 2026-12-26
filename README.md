@@ -4,7 +4,7 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 424 KB Linux manages, FREEKB KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up.
 
 > **Status: 1.8, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
@@ -176,18 +176,18 @@ What is different from a big distribution: everybody is root; programs that you 
 ## How it fits
 | Where | What |
 |---|---|
-| flash 0x10000000, 339 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
+| flash 0x10000000, 340 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
 | flash 0x1007f000 | device tree |
 | flash 0x10080000, 761 KB | kernel, executed in place |
-| flash 0x10160000, 37 KB | C library for programs made on the board or with the kit, one copy for all |
-| flash 0x10180000, 428 KB | read-only root file system; programs also run straight from flash |
+| flash 0x10160000, 46 KB | C library for programs made on the board or with the kit, one copy for all |
+| flash 0x10180000, 487 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
 | RAM, 476 KB | Linux, on core 0 |
 | RAM, 36 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
 
 Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", reached through a mailbox in shared RAM and an inter-core interrupt, and it sleeps until there is something to do. It also writes the flash, because nothing can execute from flash during a write. For every connection it borrows a page of memory from Linux (keys, packets, terminal) and gives it back at the end, so an idle board pays nothing for the six people it could serve.
 
-A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to FREEKB KB. The programs are one binary that runs in place, so each running command costs 8 KB.
+A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 300 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
 
 When something breaks:
 - a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register, since there is no MMU)

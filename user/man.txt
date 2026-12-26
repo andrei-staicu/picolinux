@@ -138,7 +138,7 @@ P by processor, M by memory, T by time, k asks for a number to end, space shows 
 kill PID asks a program to end, kill -9 PID ends it at once. -l lists the signals; -1 (HUP), -2 (INT, Ctrl-C),
 -19 (STOP) and -18 (CONT). killall takes the whole name, pkill a part of it.
 = free
-free is what programs can still have; buff/cache are files in /tmp. Linux manages 416 KB of the 520: the rest
+free is what programs can still have; buff/cache are files in /tmp. Linux manages 420 KB of the 520: the rest
 belongs to core 1, the USB, Wi-Fi and SSH side. A running command takes 8 KB.
 = date
 -u  in UTC      -d TIME  another time: @1700000000, '2026-05-01 12:00', 18:30        -r FILE  when it was changed
