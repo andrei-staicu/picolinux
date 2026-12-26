@@ -732,3 +732,6 @@ int base64_main(int c, char **v)
 	if (col) pc('\n');
 	return 0;
 }
+#ifndef APPS	/* not in ../cc */
+#include "more.c"
+#endif
