@@ -1,5 +1,5 @@
-/* What the two front ends (C and Picoline) share: types, symbols, trees, and the code generator behind them. */
-#include "../user/pico.h"
+/* What the two front ends (C and PicoLyne) share: types, symbols, trees, and the code generator behind them. */
+#include "pico.h"
 typedef struct type type; typedef struct sym sym; typedef struct node node; typedef struct name name;
 enum { T_VOID, T_BOOL, T_CHAR, T_SHORT, T_INT, T_FLOAT, T_PTR, T_ARRAY, T_STRUCT, T_FUNC };
 struct type { u8 k, uns, vararg, open, uni; u32 size, align; int n; type *of; sym *m; type *ptr, *elem, *list; };	/* m: members or parameters; ptr: the pointer to this type, once made */

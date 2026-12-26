@@ -11,7 +11,7 @@ void *mem(u32 n) { char *p; n = (n + 3) & ~3u; if (n > 1024) return more_((n + 4
 /* trees live until the function is written */
 struct pool { struct pool *next; char b[4092]; }; static struct pool *pool_, *full; static u32 used = 4092;
 void *tmp_(u32 n) { void *p; n = (n + 3) & ~3u; if (n > 4092) return more_(n); if (used + n > 4092) { struct pool *q = full; if (q) full = q->next; else q = (struct pool *)more_(4096); q->next = pool_; pool_ = q; used = 0; } p = pool_->b + used; memset(p, 0, n); used += n; return p; }
-int brief_; static void *some(u32 n) { return brief_ ? tmp_(n) : mem(n); }	/* Picoline looks several times: what one look makes goes away with its trees */
+int brief_; static void *some(u32 n) { return brief_ ? tmp_(n) : mem(n); }	/* PicoLyne looks several times: what one look makes goes away with its trees */
 void drop_trees(void) { while (pool_) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = 4092; }
 void (*on_error)(void);
 void trees_since(void **m, int back) { if (!back) { m[0] = pool_; m[1] = (void *)used; return; } while (pool_ != m[0]) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = (u32)m[1]; }	/* remembers, or gives back what came after */
@@ -541,7 +541,7 @@ int cc_main(int c, char **v)
 	if (!n) return usage();
 	if (!go && pico && !out) return usage();
 	data_room(4, 4); w(0, 0);	/* address 0 is never meant */
-	for (int k = 0; k < n; k++) { l = strlen(in[k]); file_ = in[k]; line_ = 1; if (l > 5 && !strcmp(in[k] + l - 5, ".pico")) pico_file(in[k]); else if (pico) pico_file(in[k]); else c_file(in[k]); }
+	for (int k = 0; k < n; k++) { l = strlen(in[k]); file_ = in[k]; line_ = 1; if (l > 5 && !strcmp(in[k] + l - 5, ".lyne")) pico_file(in[k]); else if (pico) pico_file(in[k]); else c_file(in[k]); }
 	if (go && !out) { u32 p = sys(NR_getpid), k = 5; memcpy(tmp + k, "run", 3); k += 3; do tmp[k++] = '0' + p % 10; while (p /= 10); tmp[k] = 0; output(tmp, stack); {	/* the file is gone before the program begins, and so is the compiler */
 		char **q = v + i - 1, *n = "/proc/self/fd/\0\0\0"; long r, fd = sys(NR_open, tmp, 0, 0); char p[24]; memcpy(p, n, 17); q[0] = (char *)in[0]; k = 14; if (fd > 9) p[k++] = '0' + fd / 10; p[k++] = '0' + fd % 10; p[k] = 0;
 		sys(NR_unlink, tmp); r = sys(NR_execve, p, q, environ); return fail(in[0], r); } }

@@ -1,8 +1,8 @@
-# Picoline
+# PicoLyne
 
 A small language made for this board. It reads like Python, and the compiler that runs on the Pico itself turns it into native ARM code. There is no interpreter and no virtual machine, and nothing to install on a computer.
 
-    # blink.pico
+    # blink.lyne
     speed = 500
 
     every speed ms:
@@ -12,10 +12,10 @@ A small language made for this board. It reads like Python, and the compiler tha
         speed = speed // 2 if speed > 50 else 500
         print "now every {speed} ms"
 
-    picoline blink.pico                    # compiles and runs it, in a few hundredths of a second
-    picoline -o /usr/local/bin/blink blink.pico    # makes a command of it: this one has 340 bytes
+    picolyne blink.lyne                    # compiles and runs it, in a few hundredths of a second
+    picolyne -o /usr/local/bin/blink blink.lyne    # makes a command of it: this one has 340 bytes
 
-`#!/bin/picoline` as the first line makes a file a command, too. In `nano` and `vi`, files that end in `.pico` get help with the indentation.
+`#!/bin/picolyne` as the first line makes a file a command, too. In `nano` and `vi`, files that end in `.lyne` get help with the indentation.
 
 ## Why another one
 - **Fast.** Types are found by the compiler, not written: `x = 5` is a machine word in a register, a list of numbers is an array. A function is made once for each set of types that it is called with. Fractions are calculated by the processor's floating-point unit, which is one instruction for an addition.
@@ -24,13 +24,13 @@ A small language made for this board. It reads like Python, and the compiler tha
 - **Small.** The compiler and the C library have 125 KB of flash together, shared with `cc`; programs begin at a few hundred bytes.
 - **It is Linux around it.** Several programs run at once, a broken one dies alone, and `run("wifi")` or `fetch("https://..")` are one line.
 
-| Microseconds, in the emulator | Picoline | `cc` on the board | gcc -O2 |
+| Microseconds, in the emulator | PicoLyne | `cc` on the board | gcc -O2 |
 |---|---|---|---|
 | Mandelbrot set, 48 x 24, 50 steps, fractions | 4192 | 4192 | 3509 |
 | `fib(18)`, 8361 function calls | 1341 | 1164 | 553 |
 | primes below 8192 | 3279 | 1591 | 1213 |
 
-(`test/pico/bench.pico` and `test/c/bench.c`. Picoline checks every index and every division, the others do not.)
+(`test/bench.lyne` here and `test/c/bench.c` in PicoLinux. PicoLyne checks every index and every division, the others do not.)
 
 What it does not try to be: compatible with Python. The same text often runs in both, which is also how it is tested (thousands of random programs, compared with python3), but there are no classes, dictionaries, exceptions or imports.
 
@@ -113,4 +113,4 @@ Files and the system: `read(file) write(file, text) append(file, text) exists(fi
 More in `/usr/share/examples`.
 
 ## How it works
-`cc/pico.c` reads the text several times. Each time it learns more about the kinds of the variables, until nothing changes; then `cc/gen.c`, which `cc` uses too, writes Thumb-2 code with the busiest variables in registers. What programs have in common (`libc/pl.c` for texts, lists, pins and events) is in flash once, at a fixed place.
+`src/picolyne.c` reads the text several times. Each time it learns more about the kinds of the variables, until nothing changes; then `src/gen.c`, which `cc` uses too, writes Thumb-2 code with the busiest variables in registers. What programs have in common (`libc/pl.c` for texts, lists, pins and events) is in flash once, at a fixed place.

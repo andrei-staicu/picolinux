@@ -1,4 +1,4 @@
-/* What Picoline programs need: texts, lists, pins, time. Included by libc.c.
+/* What PicoLyne programs need: texts, lists, pins, time. Included by libc.c.
  * A variable owns its text or list. What an expression makes on the way is on a chain and goes away at the end of
  * the statement (mark, release), so there is no garbage collector and no pause. */
 struct temp { struct temp *next; int what; };		/* in front of a text: what is 0; a list begins with it: kind of its elements + 1 */

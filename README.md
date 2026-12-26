@@ -2,7 +2,7 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history and job control, about 140 of the usual commands with their usual options, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, Wi-Fi, an SSH server, `ping`, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [Picoline](docs/LANGUAGE.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. Of the 420 KB Linux manages, 304 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history and job control, about 140 of the usual commands with their usual options, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, Wi-Fi, an SSH server, `ping`, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone. Of the 420 KB Linux manages, 304 KB are free once the shell is up.
 
 > **Status: 1.6, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
@@ -72,9 +72,9 @@ What works as on any Linux:
 ## Programming on the board
     cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes
     cc -r life.c                          # compiles and runs
-    picoline primes.pico                  # our own language, see docs/LANGUAGE.md
+    picolyne primes.lyne                  # our own language, see picolyne/README.md
 
-    every 500 ms:                         # this is a complete Picoline program
+    every 500 ms:                         # this is a complete PicoLyne program
         led toggle
     when button:
         print "pressed at {time("%H:%M:%S")}, {temperature():.1f} C"
@@ -135,7 +135,8 @@ When something breaks:
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
 - `user/`: init, shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, written from scratch without a C library; `digit.c` and the web page
-- `cc/`: the compilers for C and Picoline, one code generator for both, and `awk`
+- `picolyne/`: the language: its compiler, the code generator behind it, runtime, guide, examples and tests
+- `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network

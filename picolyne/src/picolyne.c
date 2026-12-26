@@ -1,6 +1,6 @@
-/* Picoline: reads like Python, becomes a native program. Types are found, not written: the program is looked at
+/* PicoLyne: reads like Python, becomes a native program. Types are found, not written: the program is looked at
  * again until nothing new is learned about its variables ("facts"), and a function is made once for each set of
- * types that it is called with. Memory needs no collector: see libc/pl.c. */
+ * types that it is called with. Memory needs no collector: see runtime.c. */
 #include "cc.h"
 enum { L_EOF, L_NL = 128, L_IN, L_OUT, L_INT, L_REAL, L_TEXT, L_NAME, L_EQ, L_NE, L_LE, L_GE, L_SHL, L_SHR, L_POW, L_IDIV, L_ARROW, L_SET };
 struct lex { const char *p, *end; int line, ni, out, tok, v, op; short ind[20]; u8 paren, bol; float f; name *nm; const char *s; u32 n; };

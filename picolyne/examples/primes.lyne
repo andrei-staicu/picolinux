@@ -1,4 +1,4 @@
-#!/bin/picoline
+#!/bin/picolyne
 # All primes below 10000, and how long it took.
 def primes(limit):
     found = []

@@ -1,4 +1,4 @@
-#!/bin/picoline
+#!/bin/picolyne
 # The light on the board blinks; the BOOTSEL button makes it blink faster.
 speed = 500
 

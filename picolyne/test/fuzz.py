@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Random programs in the part of Picoline that is also Python: picoline against python3.  picofuzz.py ROOT RUN.sh SEED COUNT"""
+"""Random programs in the part of PicoLyne that is also Python: picolyne against python3.  fuzz.py ROOT RUN.sh SEED COUNT"""
 import random, subprocess, sys, os
 root, run, seed, count = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 W = ['ab', 'hello', '', 'x', 'a,b,c', 'Zed', 'one two', '42', 'mississippi', '  pad ']
@@ -88,14 +88,14 @@ d = root + '/root/fp'; os.makedirs(d, exist_ok=True); bad = skipped = 0; B = 40
 for a in range(seed, seed + count, B):
     good = []
     for sd in range(a, min(a + B, seed + count)):
-        src = '%s/%d.pico' % (d, sd); t = program(sd); open(src, 'w').write(t)
+        src = '%s/%d.lyne' % (d, sd); t = program(sd); open(src, 'w').write(t)
         try: r = subprocess.run(['python3', '-W', 'ignore', src], capture_output=True, text=True, timeout=5)
         except subprocess.TimeoutExpired: r = None
         if r is None or r.returncode or len(r.stdout) > 20000: skipped += 1; os.remove(src); continue
         good.append((sd, r.stdout))
-    got = subprocess.run([run, '-c', 'cd /root/fp; ' + ''.join('echo "== %d"; timeout 5 picoline %d.pico 2>&1; echo "rc $?"; ' % (sd, sd) for sd, _ in good)], capture_output=True, text=True, errors='replace', timeout=400).stdout.split('== ')[1:]
+    got = subprocess.run([run, '-c', 'cd /root/fp; ' + ''.join('echo "== %d"; timeout 5 picolyne %d.lyne 2>&1; echo "rc $?"; ' % (sd, sd) for sd, _ in good)], capture_output=True, text=True, errors='replace', timeout=400).stdout.split('== ')[1:]
     for (sd, want), g in zip(good, got):
         if g != '%d\n%src 0\n' % (sd, want):
             w = ('%d\n%src 0\n' % (sd, want)).split('\n'); h = g.split('\n'); k = next((i for i in range(min(len(w), len(h))) if w[i] != h[i]), 0); bad += 1; print('DIFFERENT', sd, 'line', k, repr(h[k:k + 2])[:150], 'python:', repr(w[k])[:100])
-        else: os.remove('%s/%d.pico' % (d, sd))
+        else: os.remove('%s/%d.lyne' % (d, sd))
     print(a, len(good), 'bad so far', bad, 'skipped', skipped, flush=True)

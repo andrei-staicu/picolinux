@@ -171,9 +171,9 @@ static int move(int k)			/* keys that only move; 1 when it was one */
 }
 static void type(int k)			/* a character, with the rest of its UTF-8 bytes */
 { char ch = k; int more = k >= 0xf0 ? 3 : k >= 0xe0 ? 2 : k >= 0xc0; insert(&ch, 1); while (more-- && (k = key()) >= 0) { ch = k; insert(&ch, 1); } }
-/* .pico and .py files are made of blocks: a new line begins under the last one, Tab and Backspace go in steps of
+/* .lyne and .py files are made of blocks: a new line begins under the last one, Tab and Backspace go in steps of
  * four. Not while more keys are waiting: pasted text has its own blanks. */
-static int stepped(void) { u32 l = strlen(path); struct { int fd; short want, got; } p = { 0, 1, 0 }; if (!((l > 5 && !strcmp(path + l - 5, ".pico")) || (l > 3 && !strcmp(path + l - 3, ".py")))) return 0; return play || sys(NR_poll, &p, 1, 0) == 0; }
+static int stepped(void) { u32 l = strlen(path); struct { int fd; short want, got; } p = { 0, 1, 0 }; if (!((l > 5 && !strcmp(path + l - 5, ".lyne")) || (l > 3 && !strcmp(path + l - 3, ".py")))) return 0; return play || sys(NR_poll, &p, 1, 0) == 0; }
 static void enter(void) { u32 a = begin(cur), k = 0; int s = stepped(), more = s && cur > a && t[cur - 1] == ':'; while (a + k < cur && t[a + k] == ' ') k++; insert("\n", 1); if (s) { if (more) k += 4; while (k--) insert(" ", 1); } full = 1; }
 static void tab(void) { u32 k; if (!stepped()) { type('\t'); return; } for (k = 4 - (cur - begin(cur)) % 4; k--; ) insert(" ", 1); }
 static void rub(int fwd);

@@ -268,7 +268,7 @@ void gpio_write(int p, int v) { if (p >= 0 && p < 29) R(v ? 0xd0000018 : 0xd0000
 int adc_read(int ch)	/* 0..4095; 0 to 2 are GP26 to GP28, 4 is the chip's temperature */
 { u32 n = 1000000; R(0x40023000) = 1; while (!(R(0x40020008) & 1) && --n) ; if (ch >= 0 && ch < 3) R(0x40038004 + (26 + ch) * 4) = 0x80; R(0x400a0000) = 3 | ch << 12; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; R(0x400a2000) = 4; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; return R(0x400a0004) & 4095; }
 void led(int on) { pico(on ? "led 1" : "led 0", NULL, 0); }
-#include "pl.c"
+#include "../picolyne/src/runtime.c"
 /* Every program begins here. args is what the system left on the stack. */
 void __attribute__((noreturn)) __start(int (*main)(int, char **, char **), int *args)
 { char **v = (char **)args[1]; S->env = (char **)args[2]; S->argc = args[0]; S->argv = v; S->f[1].fd = 1; S->f[2].fd = 2; S->f[1].wr = S->f[2].wr = 1; S->f[1].buf = S->out; S->f[1].size = 192; S->f[2].buf = S->out + 192; S->f[2].size = 64; S->f[1].line = isatty(1); S->f[2].line = 2; S->seed = 1; exit(main(args[0], v, S->env)); }

@@ -1,4 +1,4 @@
-#!/bin/picoline
+#!/bin/picolyne
 # Writes the temperature of the chip to a file once a minute and shows a small diagram.
 values = []
 
