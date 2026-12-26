@@ -1,4 +1,4 @@
-= ls
+= ls ll
 -l  one file per line, with permissions, size and date
 -a  hidden files too          -A  the same without . and ..
 -h  sizes as 1.5K, 2M         -1  one name per line

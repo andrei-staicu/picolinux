@@ -4,9 +4,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 416 KB Linux manages, 300 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 424 KB Linux manages, FREEKB KB are free once the shell is up.
 
-> **Status: 1.7, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.8, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -48,7 +48,7 @@ The radio is 2.4 GHz only.
     web on                     # starts the page at http://pico.local; off by default
     wifi country RO            # optional: allows the channels of your country (12 and 13 in Europe)
 
-From any computer on the same network (two sessions at a time, and beside them two connections for the web page or for programs on the board):
+From any computer on the same network (up to six people at a time; the web page and calls from the board take connections beside them, eight in all):
 
     ssh root@pico.local
     ssh -t root@pico.local 'img /usr/share/moon.pgm edges'      # draws in the terminal
@@ -100,6 +100,30 @@ All of this is done by `init`, so it costs no memory until something runs.
 `web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input):
 
     mkdir www; cp /usr/share/examples/page.sh www/index.cgi       # http://pico.local is yours now, /board the board's
+
+### AI models: the board as an MCP server
+`mcp` speaks the [Model Context Protocol](https://modelcontextprotocol.io), so that an AI model can use the board: run commands and PicoLyne programs, read and write files, read and switch pins, measure voltages. There is no open port for it. The client starts it through SSH, which does the login and the encryption:
+
+    ssh root@pico.local sshkey add < ~/.ssh/id_ed25519.pub      # once: programs log in with a key, not with a password
+
+In a client with a configuration file (Claude Desktop, editors and others):
+
+    { "mcpServers": { "pico": { "command": "ssh", "args": ["-T", "-o", "BatchMode=yes", "root@pico.local", "mcp"] } } }
+
+In Claude Code: `claude mcp add pico -- ssh -T -o BatchMode=yes root@pico.local mcp`
+
+**Whoever may use this can run anything on the board, as root, and switch whatever is wired to its pins.** That is what it is for, but give it to a model only when you would give it a shell, keep the confirmation for each step switched on in the client where something depends on it, and remember that a model may follow text that it reads somewhere. For looking only, there are `mcp --read-only` and a key that can do nothing else:
+
+    ssh root@pico.local "sshkey add --only 'mcp --read-only'" < ~/.ssh/watcher.pub
+
+Such a model sees the status, pins, voltages and files, without the Wi-Fi password and the SSH keys.
+
+For many boards, give each a name of its own; it is the name on the network, the prompt, and what the model sees as `picolinux-NAME`:
+
+    ssh root@pico.local hostname shelf-07             # from now on shelf-07.local
+    for n in 01 02 03; do claude mcp add shelf-$n -- ssh -T -o BatchMode=yes root@shelf-$n.local mcp; done
+
+New boards all start as `pico.local`, so name them one after another.
 
 ### Packages
     nano /etc/pkg.conf                    # the address of a repository, and its key
@@ -158,12 +182,12 @@ What is different from a big distribution: everybody is root; programs that you 
 | flash 0x10160000, 37 KB | C library for programs made on the board or with the kit, one copy for all |
 | flash 0x10180000, 428 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
-| RAM, 468 KB | Linux, on core 0 |
-| RAM, 44 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
+| RAM, 476 KB | Linux, on core 0 |
+| RAM, 36 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
 
-Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", reached through a mailbox in shared RAM and an inter-core interrupt, and it sleeps until there is something to do. It also writes the flash, because nothing can execute from flash during a write.
+Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", reached through a mailbox in shared RAM and an inter-core interrupt, and it sleeps until there is something to do. It also writes the flash, because nothing can execute from flash during a write. For every connection it borrows a page of memory from Linux (keys, packets, terminal) and gives it back at the end, so an idle board pays nothing for the six people it could serve.
 
-A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 300 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
+A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to FREEKB KB. The programs are one binary that runs in place, so each running command costs 8 KB.
 
 When something breaks:
 - a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register, since there is no MMU)
@@ -174,13 +198,13 @@ When something breaks:
 ## Source
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
-- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), packages (`pkg.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
+- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
 - `picolyne/`: the language: its compiler, the code generator behind it, runtime, guide, examples and tests
 - `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `sftp_fuzz.py`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

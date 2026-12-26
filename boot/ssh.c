@@ -302,7 +302,7 @@ void ssh_open(struct ssh *s, int slot)
 size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n)
 {
 	size_t used = 0;
-	while (used < n && !s->dead && !s->fail_due && ssh_room(s) >= (s->state == S_RUN ? 400 : 700)) {
+	while (used < n && !s->dead && !s->fail_due && ssh_room(s) >= 400) {
 		if (s->state == S_VERSION) {
 			uint8_t c = d[used++];
 			if (c != '\n') { if (s->rlen >= 255) { s->dead = true; break; } s->rx[s->rlen++] = c; continue; }

@@ -79,14 +79,18 @@ static void give(int i)
 
 /* ---- environment for ssh.c ---- */
 /* How much can be sent for sure: a packet that is encrypted has to go out, so the memory for it is checked first.
- * What a connection may have under way is its share of that memory: one that does not listen cannot stop the others. */
+ * SURE bytes under way are kept for every connection, also for those that are still to come; what is left over goes to
+ * whoever sends most. So people who do not listen can hold their share for ever, but never that of the others. */
+#define SURE 640u
+#define SPARE (MEM_SIZE - 900u - NSLOT * (SURE + 300))	/* 300: headers of small packets */
+static uint32_t under_way(struct conn *c) { return c->pcb ? TCP_SND_BUF - tcp_sndbuf(c->pcb) : 0; }
 size_t ssh_room(struct ssh *s)
 {
-	struct conn *c = &conn[s->slot]; void *t; uint32_t users = 0, share, segs, sent;
+	struct conn *c = &conn[s->slot]; void *t; uint32_t users = 0, share = SPARE, sent = 0;
 	if (!c->pcb || mbx->sess[s->slot].st == 1) return 0;	/* 1: init still has to read the command */
-	for (int i = 0; i < NSLOT; i++) users += conn[i].pcb != NULL;
-	share = MIN((MEM_SIZE - 1300) / users, TCP_SND_BUF); segs = MIN(MEMP_NUM_TCP_SEG / users, TCP_SND_QUEUELEN); sent = TCP_SND_BUF - tcp_sndbuf(c->pcb);
-	if (sent >= share || tcp_sndqueuelen(c->pcb) + 3u > segs) return 0;
+	for (int i = 0; i < NSLOT; i++) { users += conn[i].pcb != NULL; if (&conn[i] != c && (sent = under_way(&conn[i])) > SURE) share -= MIN(share, sent - SURE); }
+	sent = under_way(c); share = MIN(SURE + share, TCP_SND_BUF);
+	if (sent >= share || tcp_sndqueuelen(c->pcb) + 3u > MIN(MEMP_NUM_TCP_SEG / users, TCP_SND_QUEUELEN)) return 0;
 	share = MIN(share - sent, SSH_TX); if (!(t = mem_malloc(share + 240))) return 0;
 	mem_free(t); return share;
 }
@@ -284,7 +288,7 @@ static void ssh_service(struct conn *c, int i)
 	struct sess *e = &mbx->sess[i]; struct port *p = &mbx->port[1 + i];
 	if (!c->s) { if (e->lend == LEND_LENT) e->lend = LEND_BACK, __dmb(), net_bell(); else if (e->lend == LEND_REFUSED) e->lend = LEND_NONE; return; }	/* an answer that came too late */
 	if (c->kind == OUT) { out_service(c, p); if (c->pcb) tcp_output(c->pcb); return; }
-	if (c->pcb || c->q) {
+	if (c->pcb || c->q || c->peer_gone) {	/* peer_gone alone: the other side has reset the connection */
 		if (c->kind == WEB) web_service(c);
 		else while (c->q && !c->s->dead) {
 			size_t u = ssh_input(c->s, c->q->payload, c->q->len);
@@ -298,8 +302,8 @@ static void ssh_service(struct conn *c, int i)
 			struct tcp_pcb *pcb = c->pcb;
 			if (c->q) pbuf_free(c->q), c->q = NULL;
 			c->pcb = NULL;
-			if (pcb) { tcp_arg(pcb, NULL); tcp_err(pcb, NULL); if (tcp_close(pcb) != ERR_OK) tcp_abort(pcb); }
-			p->open = 0; __dmb(); net_bell();
+			if (pcb) { tcp_arg(pcb, NULL); tcp_err(pcb, NULL); if (c->peer_gone || tcp_close(pcb) != ERR_OK) tcp_abort(pcb); }	/* what nobody will fetch must not take up memory */
+			c->peer_gone = false; p->open = 0; __dmb(); net_bell();
 			if (e->st == 1 || e->st == 2) { e->hup = 1; __dmb(); mbx->wake = 1; net_bell(); }
 		}
 	}

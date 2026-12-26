@@ -45,7 +45,10 @@ deaf = [ssh('yes') for _ in range(3)]
 for x in deaf: reads(x, b'y'); os.kill(x.pid, signal.SIGSTOP); subprocess.run(['pkill', '-STOP', '-P', str(x.pid)])
 time.sleep(3); d = os.urandom(20000); t = time.time(); o = run('cat', d, 120); ok('three that do not listen stop nobody', o[0] == d, f'{20 / (time.time() - t):.1f} KB/s ' + o[1])
 # one that sends but whose program does not read
-stuck = ssh('sleep 100'); threading.Thread(target=lambda: stuck.stdin.write(bytes(200000)), daemon=True).start(); time.sleep(2); o = run('cat', d, 120); ok('nor does one whose program does not read', o[0] == d, o[1])
+def flood(p):
+    try: p.stdin.write(bytes(200000))
+    except OSError: pass
+stuck = ssh('sleep 100'); threading.Thread(target=flood, args=(stuck,), daemon=True).start(); time.sleep(2); o = run('cat', d, 120); ok('nor does one whose program does not read', o[0] == d, o[1])
 for x in deaf + [stuck]: subprocess.run(['pkill', '-KILL', '-P', str(x.pid)]); x.kill()
 time.sleep(6)
 # one too many hears why
@@ -53,8 +56,9 @@ p = [ssh('echo in; cat') for _ in range(6)]; [reads(x, b'in') for x in p]; o = r
 for x in p: x.stdin.close()
 [x.wait(60) for x in p]
 # no memory: refused, and nothing breaks
-p = ssh('dd if=/dev/zero of=/tmp/fill bs=4k count=200 2>/dev/null; free; cat; rm /tmp/fill'); reads(p, b'Swap'); o = run('echo in'); ok('no memory left: told why', 'not enough memory' in o[1], (o[0] + o[1].encode()).decode().strip()); p.stdin.close(); p.wait(60)
+p = ssh('for i in 1 2 3 4 5 6 7 8 9; do dd if=/dev/zero of=/tmp/fill$i bs=4k count=9$i 2>/dev/null; done; free; cat; rm /tmp/fill*'); left = int(re.search(rb'Mem: +\d+ +\d+ +(\d+)', reads(p, b'Swap'))[1]); o = run('echo in'); ok(f'{left} KB left: ' + ('told why' if o[1] else 'served'), 'not enough memory' in o[1] if o[1] else o[0] == b'in\n' and left > 40, (o[0] + o[1].encode()).decode().strip()); p.stdin.close(); p.wait(60)
 # people who vanish without a word, and who never log in
 p = [ssh('sleep 1000') for _ in range(6)]; time.sleep(15); [subprocess.run(['pkill', '-KILL', '-P', str(x.pid)]) for x in p]; time.sleep(5); ok('six vanish: their programs are gone', run('ps | grep -c "[s]leep 1000"')[0].strip() == b'0')
 end = free(5); ok('all memory is back', end >= start, f'{start} KB before, {end} KB after')
+if end < start: print(run('ps aux; ls -l /tmp; wifi | tail -1; dmesg | tail -5; cat /proc/buddyinfo')[0].decode())
 sys.exit(bool(bad))

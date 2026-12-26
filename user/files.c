@@ -112,7 +112,7 @@ static int ls_dir(char *path, u32 f, int color, u32 width, int title)
 int ls_main(int c, char **v)
 {
 	struct stat64 st; int i, ret = 0, dirs = 0, shown = 0; u32 width_ = width(1), tty = !!width_; char rb[80]; const char *rule = NULL; struct ts t; long r;
-	u32 f = opts(&c, &v, "lAa1hRdFrtSi", NULL), width = width_; char *here[] = { ".", NULL };
+	u32 f = opts(&c, &v, "lAa1hRdFrtSi", NULL) | (me[1] == 'l' ? L_L : 0), width = width_; char *here[] = { ".", NULL };
 	if (!c) v = here, c = 1;
 	sys(NR_clock_gettime, 0, &t); if (f & L_L) rule = tzrule(rb);
 	for (i = 0; i < c; i++) {		/* plain files first */

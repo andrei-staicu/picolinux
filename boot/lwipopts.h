@@ -6,7 +6,7 @@
 #define LWIP_SOCKET 0
 #define LWIP_NETCONN 0
 #define MEM_ALIGNMENT 4
-#define MEM_SIZE 8200
+#define MEM_SIZE 9500
 #define MEMP_NUM_PBUF 8
 #define MEMP_NUM_UDP_PCB 5
 #define MEMP_NUM_TCP_PCB 12

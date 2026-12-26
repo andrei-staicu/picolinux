@@ -210,7 +210,7 @@ int help_main(int c, char **v)
 __asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets:\n.popsection\n");
 int other_main(int c, char **v) { (void)c; (void)v; return 127; }	/* these are in a binary of their own, ../cc */
 GROUP("Files")
-A("ls", ls_main, "[-lAa1hRdFrtSi] [PATH..]|lists files") A("cp", cp_main, "[-rafinpv] FROM.. TO|copies files and directories") A("mv", mv_main, "[-finv] FROM.. TO|moves or renames")
+A("ls", ls_main, "[-lAa1hRdFrtSi] [PATH..]|lists files") A("ll", ls_main, "\\001[-Aah..] [PATH..]|ls -l") A("cp", cp_main, "[-rafinpv] FROM.. TO|copies files and directories") A("mv", mv_main, "[-finv] FROM.. TO|moves or renames")
 A("rm", rm_main, "[-rfivd] FILE..|removes files and directories") A("mkdir", mkdir_main, "[-pv] DIR..|makes directories") A("rmdir", rmdir_main, "DIR..|removes empty directories")
 A("touch", touch_main, "[-c] FILE..|makes an empty file or renews its time") A("ln", ln_main, "[-sfnv] TARGET.. [NAME]|links") A("chmod", chmod_main, "[-R] MODE FILE..|changes permissions: 755, u+x")
 A("stat", stat_main, "FILE..|everything about a file") A("find", find_main, "[DIR..] [-name P] [-type f|d] [-size N] [-newer F] [-empty] [-maxdepth N] [-exec CMD {} ;] [-delete]|finds files")
