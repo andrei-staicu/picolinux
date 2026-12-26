@@ -9,6 +9,7 @@
 #include "hardware/adc.h"
 #include "hardware/dma.h"
 #include "lwip/tcp.h"
+#include "lwip/mem.h"
 #include "lwip/dhcp.h"
 #include "lwip/dns.h"
 #include "lwip/timeouts.h"
@@ -40,7 +41,7 @@ struct conn {
 	struct pbuf *q;			/* received, not yet consumed */
 	bool peer_gone, ready;
 	uint8_t kind;			/* what the slot serves */
-	uint32_t left;			/* WEB: body bytes still to come; OUT: when it began */
+	uint32_t left;			/* WEB: body bytes still to come; OUT: when it began; SSH: when it last sent */
 	uint32_t held;			/* input written to the ring but not shown to Linux yet */
 	struct ssh s;
 	uint8_t out[1024], in[512];
@@ -50,8 +51,13 @@ static struct conn conn[NSSH];
 static bool idle(int i) { return !conn[i].pcb && !conn[i].q && conn[i].kind != OUT && !mbx->sess[i].st; }
 
 /* ---- environment for ssh.c ---- */
+/* How much can be sent for sure: a packet that is encrypted has to go out, so the memory for it is checked first. */
 size_t ssh_room(struct ssh *s)
-{ struct conn *c = &conn[s->slot]; return c->pcb && tcp_sndqueuelen(c->pcb) < TCP_SND_QUEUELEN - 4 ? tcp_sndbuf(c->pcb) : 0; }
+{
+	struct conn *c = &conn[s->slot]; void *t;
+	if (!c->pcb || tcp_sndqueuelen(c->pcb) >= TCP_SND_QUEUELEN - 4 || !(t = mem_malloc(SSH_TX + TCP_MSS + 400))) return 0;
+	mem_free(t); return tcp_sndbuf(c->pcb);
+}
 void ssh_out(struct ssh *s, const void *d, size_t n)
 {
 	struct conn *c = &conn[s->slot];
@@ -67,7 +73,10 @@ void ch_put(struct ssh *s, const uint8_t *d, size_t n)
 }
 size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 {
-	struct port *p = port_of(s); uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
+	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t r = p->out_r, n = MIN(p->out_w - r, max);
+	/* programs write in small pieces: give them 5 ms to fill a packet */
+	if (c->kind == SSH && n < max && mbx->sess[s->slot].st == 2 && ssh_ms() - c->left < 5) return 0;
+	if (n) c->left = ssh_ms();
 	__dmb();
 	for (uint32_t i = 0; i < n; i++) d[i] = p->out[(r + i) % p->osz];
 	__dmb(); p->out_r = r + n; __dmb();
