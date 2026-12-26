@@ -5,10 +5,11 @@ import { ConsoleLogger, LogLevel } from '@EMU@/utils/logging';
 import { Cyw43 } from './cyw43.cjs';
 import fs from 'fs';
 const [uf2, script, maxs, delay] = [process.argv[2], process.argv[3], +(process.argv[4] || 60), +(process.argv[5] || 0)];
-const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP } as any);
+const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP, flashBusyTiming: !!process.env.XIP } as any);
 mcu.logger = new ConsoleLogger(+(process.env.LOG || LogLevel.Error));
 mcu.loadFirmware(uf2, { initChip: false });
 if (process.env.GARBAGE) for (let i = 0x200000; i < 0x400000; i++) mcu.flash[i] = (i * 2654435761) >>> 24; // leftovers of another firmware
+if (process.env.NOISE) { let x = +process.env.NOISE | 1; for (const m of [mcu.sram, mcu.usbDPRAM]) for (let i = 0; i < m.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; m[i] = x >>> 11; } } // RAM as it wakes up on a real chip
 if (mcu.adc?.channelValues) mcu.adc.channelValues[4] = 876; // the temperature sensor at about 27 C
 if (process.env.FLASHIN) mcu.flash.set(fs.readFileSync(process.env.FLASHIN).subarray(0x200000, 0x400000), 0x200000);
 // CUT=ms: lose power that long after the word GO appears, with the last flash operation half done
@@ -26,7 +27,15 @@ if (mcu.adc) mcu.adc.onADCRead = (ch: number) => { const t = mcu.clock.nanos / 1
   b.onStart = () => b.completeStart(); b.onConnect = (a: number, m: number) => { first = m === 0 || true; b.completeConnect(a === 0x50); };
   b.onWriteByte = (v: number) => { if (first) reg = v; first = false; b.completeWrite(true); }; b.onReadByte = () => b.completeRead((0xa0 + reg++) & 255); b.onStop = () => b.completeStop();
   mcu.uart[0].onByte = (v: number) => mcu.uart[0].feedByte(v ^ (v >= 97 && v <= 122 ? 32 : 0)); }
+// STRICT=1: report any use of the flash by a core or by DMA while it is being erased or programmed (the chip faults, the emulator does not)
+const STRICT = !!process.env.STRICT, qmi = mcu.xipQmi; const bad = new Map<string, number>(); let writes = 0, wasDirect = false;
+const away = () => qmi.directCsrEn || mcu.clock.nanos < qmi.flashBusyUntilNanos;
+const inFlash = (a: number) => (a >>> 0) >= 0x10000000 && (a >>> 0) < 0x18000000;
+const blame = (what: string) => { const k = `${what} core${mcu.currentCore} pc=${mcu.core[mcu.currentCore].PC.toString(16)}`; bad.set(k, (bad.get(k) ?? 0) + 1); };
+if (STRICT) for (const f of ['readUint32', 'readUint16', 'readUint8']) { const g = mcu[f].bind(mcu); mcu[f] = (a: number) => { if (inFlash(a) && away()) blame('read ' + (a >>> 0).toString(16)); return g(a); }; }
+function strict() { const d = away(); if (d && !wasDirect) writes++; wasDirect = d; if (d) for (const c of [0, 1]) if (inFlash(mcu.core[c].PC)) { const k = `run core${c} pc=${mcu.core[c].PC.toString(16)}`; bad.set(k, (bad.get(k) ?? 0) + 1); } }
 mcu.reset();
+if (process.env.NOISE) process.stderr.write("[ram starts as " + Buffer.from(mcu.sram.subarray(0x40000, 0x40008)).toString("hex") + "]\n");
 let cdc = new USBCDC(mcu.usbCtrl);
 let out = '', conn = false;
 const lines = script && fs.existsSync(script) ? fs.readFileSync(script, 'latin1').split('\n').filter((l) => l) : [];
@@ -55,7 +64,7 @@ function liveStep() {
     pend.set((r[14] & ~1) >>> 0, `${r[13] >>> 0}|${n} ${sz} ${((r[14] & ~1) >>> 0).toString(16)}${st}`); }
 }
 let ub = +(process.env.UBRK || 0);
-const E_STK = !!process.env.STK, E_TRACE = !!process.env.TRACE, FAST = !E_STK && !E_TRACE && !process.env.KM && !process.env.UBRK && !process.env.LIVE;
+const E_STK = !!process.env.STK, E_TRACE = !!process.env.TRACE, FAST = !E_STK && !E_TRACE && !process.env.KM && !process.env.UBRK && !process.env.LIVE && !process.env.STRICT;
 const lowpc = new Map<number, number>(), lowst = new Map<number, string>(), ulow = new Map<number, number>();
 const lows = new Uint16Array(128).fill(4096);
 let c1low = 1e9;
@@ -97,6 +106,7 @@ function batch() {
       const now = mcu.clock.nanos, lim = now + 2e7; mcu.fastForward = !PACED || now / 1e6 < Date.now() - t0;
       for (let i = 0; i < 20000 && mcu.clock.nanos < lim; i++) mcu.step();
     }
+    else if (STRICT) for (let i = 0; i < 20000; i++) { mcu.step(); strict(); }
     else for (let i = 0; i < 20000; i++) step1();
     if (CUT) { const changed = () => { for (let i = 0; i < 0x200000; i += 4) if (mcu.flash[0x200000 + i] !== before![i] || mcu.flash[0x200001 + i] !== before![i + 1]) return true; return false; };
       if (cutAt === Infinity && out.includes('\nGO')) cutAt = mcu.clock.nanos + CUT * 1e6; if (mcu.clock.nanos >= cutAt && (CUT % 4 === 0 || changed())) cutPower(); before = Uint8Array.from(mcu.flash.subarray(0x200000, 0x400000)); }
@@ -118,6 +128,7 @@ function batch() {
 }
 function done(why: string) {
   if (E_TRACE) { const a = []; for (let k = Math.max(0, ti - 8388607); k < ti; k++) a.push(trc[k & 8388607].toString(16)); fs.writeFileSync(process.env.TRACE!, a.join('\n')); }
+  if (STRICT) process.stderr.write(`\nflash taken over ${writes} times, ${bad.size} kinds of use while it was away\n` + [...bad].slice(0, 20).map(([k, n]) => `  ${n} x ${k}\n`).join(''));
   if (radio) process.stderr.write('\nradio: ' + JSON.stringify(radio.stats));
   const c = mcu.cores ?? [mcu.core0, mcu.core1];
   process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - t0) / 1000).toFixed(0)} s]\n`);
