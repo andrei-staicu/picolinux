@@ -13,7 +13,7 @@ static const struct tone tones[2][24] = { {
 	{ 0x1a0a13, 233 }, { 0xf6e3ec, 255 }, { 0x3d1d2f, 53 }, { 0xffeaf3, 255 }, { 0x2c1723, 236 }, { 0xa88a99, 246 }, { 0x1f1119, 234 }, { 0xf0dee7, 254 }, { 0xa08393, 246 }, { 0x2e1a26, 236 }, { 0x7a1f4a, 125 }, { 0xffffff, 231 },
 	{ 0xff3d8b, 204 }, { 0xb3124f, 125 }, { 0x3ddc84, 78 }, { 0xffb12b, 214 }, { 0x7aa7ff, 111 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0x3a2130, 237 }, { 0x6a5060, 241 }, { 0xffb3d1, 218 }, { 0x26141e, 235 }, { 0x8c7a86, 245 } }, {
 	{ 0xfff4f8, 255 }, { 0x3a0d24, 235 }, { 0xf9d3e2, 224 }, { 0x4a1230, 53 }, { 0xf6eaf0, 255 }, { 0x9a8290, 245 }, { 0xffffff, 231 }, { 0x3a1a2a, 236 }, { 0x927a87, 244 }, { 0xf5edf1, 255 }, { 0xffc4dc, 218 }, { 0x4a0a2a, 53 },
-	{ 0xe0246f, 162 }, { 0xb3124f, 125 }, { 0x1e9e58, 35 }, { 0xd98a00, 172 }, { 0x2f6be6, 27 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0xfff0f6, 255 }, { 0xddcbd4, 252 }, { 0xb3124f, 125 }, { 0xfaf0f4, 255 }, { 0x9a8a93, 246 } } };
+	{ 0xe0246f, 162 }, { 0xb3124f, 125 }, { 0x1e9e58, 35 }, { 0xd98a00, 172 }, { 0x2f6be6, 27 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0xf7d6e3, 224 }, { 0xc9b3be, 250 }, { 0xb3124f, 125 }, { 0xfaf0f4, 255 }, { 0x9a8a93, 246 } } };
 static const struct tone walls[2][24] = { {	/* sky from the top down, hills from the back to the front; then the berry */
 	{ 0x200917, 234 }, { 0x2e0b20, 235 }, { 0x480f2e, 53 }, { 0x6b153f, 89 }, { 0x941d50, 125 }, { 0xc8376e, 168 }, { 0x6a1340, 89 }, { 0x430c2b, 53 }, { 0x1f0814, 233 }, { 0xf65d9b, 205 }, { 0x3ddc84, 78 }, { 0x24945a, 29 },
 	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 89 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } }, {
@@ -95,10 +95,11 @@ void begin(void) { os("\033[?1049h\033[?1002h\033[?1006h\033[?2004h\033[0m\033[2
 static int sine(int a)	/* a: 1024 is once around; -256..256 */
 { static const u16 q[] = { 0, 50, 98, 142, 181, 213, 237, 251, 256 }; int s = 1, i; a &= 1023; if (a >= 512) a -= 512, s = -1; if (a > 256) a = 512 - a; i = a >> 5; return s * (i == 8 ? 256 : q[i] + ((q[i + 1] - q[i]) * (a & 31) >> 5)); }
 static const short drops[] = { 946, 667, 548, 817, 661, 1070, 900, 1070, 972, 962, 614, 667, 1013, 817, 596, 967, 781, 1136, 781, 660, 680, 830, 881, 830, 781, 1001 };	/* our logo, 0..1300 */
+int faces;	/* there is room for them */
 int berry(int x, int y)	/* the colour of the logo at a point, or -1 */
 {
 	int i, dx, dy, d; for (i = 24; i >= 0; i -= 2) { dx = x - drops[i]; dy = y - drops[i + 1]; d = dx * dx + dy * dy; if (d > 112 * 112) continue; if (d > 90 * 90) return BERRY + 4;
-		{ int ex = dx - (drops[i] - 781) / 6, ey = dy - (drops[i + 1] - 830) / 9; if ((ey > 4 && ey < 28 && ((ex > -48 && ex < -22) || (ex > 22 && ex < 48))) || (ey > 42 && ey < 62 && ex > -20 && ex < 20)) return BERRY + 6; }
+		if (faces) { int ex = dx - (drops[i] - 781) / 6, ey = dy - (drops[i + 1] - 830) / 9; if ((ey > 4 && ey < 28 && ((ex > -48 && ex < -22) || (ex > 22 && ex < 48))) || (ey > 42 && ey < 62 && ex > -20 && ex < 20)) return BERRY + 6; }
 		dx += 40; dy += 44; if (dx * dx + dy * dy < 30 * 30) return BERRY + 5; return BERRY + (i < 18 ? i & 4 ? 2 : 1 : 0); }
 	if (y > 640 && y < 1140 && x > 600 && x < 960 && (x - 781) * (x - 781) + (y - 860) * (y - 860) < 240 * 240) return BERRY + 4;
 	/* two leaves and the stem: lenses between two circles */
@@ -109,7 +110,7 @@ int berry(int x, int y)	/* the colour of the logo at a point, or -1 */
 static int behind_all(int x, int y, int pw, int ph)	/* one half cell of the wallpaper */
 {
 	int c, u, v, k = ph, h0, h1, h2; if (wallpaper == 2) return WALL + 1;
-	{ int size = ph * 5 / 8, cx = pw * 73 / 100, cy = ph * 41 / 100; u = (x - cx) * 1000 / size + 781; v = (y - cy) * 1000 / size + 780; if (wallpaper == 0 && u > 380 && u < 1180 && v > 200 && v < 1260 && (c = berry(u, v)) >= 0) return c; }
+	{ int size = ph * 5 / 8; faces = size > 43; int cx = pw * 73 / 100, cy = ph * 41 / 100; u = (x - cx) * 1000 / size + 781; v = (y - cy) * 1000 / size + 780; if (wallpaper == 0 && u > 380 && u < 1180 && v > 200 && v < 1260 && (c = berry(u, v)) >= 0) return c; }
 	h0 = k * 62 / 100 + (sine(x * 700 / pw + 300) * k / 1900) + (sine(x * 1500 / pw) * k / 5200); h1 = k * 74 / 100 + (sine(x * 900 / pw + 800) * k / 2100); h2 = k * 87 / 100 + (sine(x * 620 / pw + 80) * k / 2600);
 	if (y >= h2) return WALL + 8; if (y >= h1) return WALL + 7; if (y >= h0) return WALL + 6;
 	v = y + (x - pw / 2) * (x - pw / 2) / (pw * 3) ; c = v * 6 / (k * 70 / 100); return WALL + (c > 5 ? 5 : c);

@@ -50,7 +50,7 @@ static void csi(struct vt *t, int c)
 	case 'A': t->cy = lim(t->cy - a, t->cy >= t->top ? t->top : 0, t->h - 1); break; case 'B': case 'e': t->cy = lim(t->cy + a, 0, t->cy <= t->bot ? t->bot : t->h - 1); break; case 'C': case 'a': t->cx = lim(t->cx + a, 0, w - 1); break; case 'D': t->cx = lim(t->cx - a, 0, w - 1); break;
 	case 'E': t->cy = lim(t->cy + a, 0, t->h - 1); t->cx = 0; break; case 'F': t->cy = lim(t->cy - a, 0, t->h - 1); t->cx = 0; break; case 'G': case '`': t->cx = lim(a - 1, 0, w - 1); break; case 'd': t->cy = lim(a - 1, 0, t->h - 1); break; case 'H': case 'f': t->cy = lim(a - 1, 0, t->h - 1); t->cx = lim(b - 1, 0, w - 1); break;
 	case 'J': if (z == 0) wipe(t, at, w * t->h); else if (z == 1) wipe(t, 0, at + 1); else wipe(t, 0, w * t->h); break; case 'K': wipe(t, z == 0 ? at : at - t->cx, z == 1 ? at + 1 : at - t->cx + w); break;
-	case 'L': if (t->cy >= t->top && t->cy <= t->bot) down(t, t->cy, a); break; case 'M': if (t->cy >= t->top && t->cy <= t->bot) up(t, t->cy, a); break; case 'S': up(t, t->top, a); break; case 'T': down(t, t->top, a); break;
+	case 'L': if (t->cy >= t->top && t->cy <= t->bot) down(t, t->cy, a), t->cx = 0; break; case 'M': if (t->cy >= t->top && t->cy <= t->bot) up(t, t->cy, a), t->cx = 0; break; case 'S': up(t, t->top, a); break; case 'T': down(t, t->top, a); break;
 	case 'P': a = lim(a, 1, w - t->cx); memmove(row + t->cx, row + t->cx + a, (w - t->cx - a) * sizeof(cell)); wipe(t, at - t->cx + w - a, at - t->cx + w); break; case '@': a = lim(a, 1, w - t->cx); memmove(row + t->cx + a, row + t->cx, (w - t->cx - a) * sizeof(cell)); wipe(t, at, at + a); break; case 'X': wipe(t, at, at + lim(a, 1, w - t->cx)); break;
 	case 'r': t->top = lim(a - 1, 0, t->h - 1); t->bot = t->np > 1 && t->p[1] > 0 ? lim(t->p[1] - 1, 0, t->h - 1) : t->h - 1; if (t->top >= t->bot) t->top = 0, t->bot = t->h - 1; t->cx = t->cy = 0; break; case 's': t->sx = t->cx; t->sy = t->cy; break; case 'u': t->cx = t->sx; t->cy = t->sy; break;
 	case 'm': sgr(t); break; case 'h': case 'l': if (z == 4) t->insert = c == 'h'; break; case 'c': answer(t, "\033[?6c"); break; case 'n': if (z == 6) { char s[24]; answer(t, fmt(s, "\033[%d;%dR", t->cy + 1, t->cx + 1)); } else if (z == 5) answer(t, "\033[0n"); break; }
@@ -109,7 +109,7 @@ static int topen(struct win *w, const char *arg)
 int term_fd(struct win *w) { return w->data && !V(w)->dead ? V(w)->fd : -1; }
 void term_feed(struct win *w)
 {
-	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; unform(t); if (!t->cmd[0]) { shut(w); return; } { const char *s = "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); return; }
+	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (!t->cmd[0] || i) { shut(w); return; } { const char *s = "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); return; }
 	for (i = 0; i < r; i++) eat(w, b[i]); redraw(w);
 }
 static void tresize(struct win *w)

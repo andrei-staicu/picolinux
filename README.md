@@ -107,6 +107,21 @@ All of this is done by `init`, so it costs no memory until something runs.
 
 There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (`packages/` has two recipes): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
 
+## A desktop in the terminal
+Experimental, on the branch `desktop`. Type `desktop` on the USB console or over SSH (`ssh -t` when it is given as a command): windows, a dock and a mouse, made of characters in 256 colours, or in all colours when `COLORTERM` says so. No other cable and no program on the computer is needed.
+
+| | |
+|---|---|
+| mouse | the title moves a window, its shadow at the right and below changes the size, a double click on the title fills the screen |
+| `F1`, or a click on PicoLinux | all programs; or type a command there |
+| `F2` `F3` `F4` `F5` | next window, minimise, close, fill the screen |
+| `F6` `F7` `F9` `F10` | move and resize with the arrows, side by side, light or dark, quit |
+| `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what |
+
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), PicoLyne programs and settings. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied.
+
+A PicoLyne program can open a window of its own with `import window`; `lamp.lyne` in the examples shows how.
+
 ## Programming on the board
     cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes
     cc -r life.c                          # compiles and runs
@@ -156,7 +171,7 @@ What is different from a big distribution: everybody is root; programs that you 
 | flash 0x1007f000 | device tree |
 | flash 0x10080000, 761 KB | kernel, executed in place |
 | flash 0x10160000, 37 KB | C library for programs made on the board or with the kit, one copy for all |
-| flash 0x10180000, 428 KB | read-only root file system; programs also run straight from flash |
+| flash 0x10170000, 520 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
 | RAM, 468 KB | Linux, on core 0 |
 | RAM, 44 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |

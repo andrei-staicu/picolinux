@@ -171,7 +171,7 @@ static void pkey(struct win *w, int k)
 static void pmouse(struct win *w, int what, int x, int y) { int h; if ((what == DOWN || what == TWICE) && (h = probe(w, x, y))) pdo(w, h); }
 const struct app app_pins = { "Pins", 66, 18, popen_, pdraw, pkey, pmouse, ptick, one_page };
 /* ---- Pictures ---- */
-int berry(int x, int y);
+int berry(int x, int y); extern int faces;
 struct pic { char path[184]; int w, h, tw, th, fd, k, n, failed; u8 b[512]; u8 *d; u32 room; };
 #define I(w) ((struct pic *)(w)->data)
 static int ib(struct pic *p) { if (p->k == p->n) { p->n = sys(NR_read, p->fd, p->b, sizeof p->b); p->k = 0; if (p->n <= 0) { p->n = 0; return -1; } } return p->b[p->k++]; }
@@ -195,7 +195,7 @@ static void idraw(struct win *w, int x, int y, int cw, int ch)
 	struct pic *p = I(w); int i, j; char b[60]; back(x, y, cw, ch); fill(x, y, cw, ch - 1, INK);
 	if (p->d) { int X = x + (cw - p->tw) / 2, Y = 2 * y + (2 * (ch - 1) - p->th) / 2; for (j = 0; j < p->th; j++) { if ((Y + j) >> 1 < clip.y || (Y + j) >> 1 >= clip.y + clip.h) continue; for (i = 0; i < p->tw; i++) if (X + i < x + cw) dot(X + i, Y + j, p->d[j * p->tw + i]); } fmt(b, "%d x %d", p->w, p->h); }
 	else if (p->failed) { text(x + 3, y + 2, "This picture cannot be read.", WHITE, -1, cw - 4); text(x + 3, y + 3, "PGM and PPM with 8 bits are understood.", BLUSH, -1, cw - 4); b[0] = 0; }
-	else { int s = 2 * (ch - 1); for (j = clip.y * 2; j < (clip.y + clip.h) * 2; j++) for (i = clip.x; i < clip.x + clip.w; i++) { int c = berry((i - x - cw / 2) * 1040 / s + 781, (j - 2 * y - s / 2) * 1040 / s + 790); if (c >= 0 && j >= 2 * y && j < 2 * y + s) dot(i, j, c); } fmt(b, "PicoLinux"); }
+	else { int s = 2 * (ch - 1); faces = s > 40; for (j = clip.y * 2; j < (clip.y + clip.h) * 2; j++) for (i = clip.x; i < clip.x + clip.w; i++) { int c = berry((i - x - cw / 2) * 1040 / s + 781, (j - 2 * y - s / 2) * 1040 / s + 790); if (c >= 0 && j >= 2 * y && j < 2 * y + s) dot(i, j, c); } fmt(b, "PicoLinux"); }
 	i = x + 1; i += btn(1, i, y + ch - 1, "\xe2\x86\x90", 0); i += btn(2, i, y + ch - 1, "\xe2\x86\x92", 0); text(i + 1, y + ch - 1, b, DIM, -1, cw - 14);
 }
 static void ikey(struct win *w, int k) { if (k == K_LEFT || k == K_UP) istep(w, 1); else if (k == K_RIGHT || k == ' ' || k == K_DOWN) istep(w, 0); else if (k == 'r') iload(w), redraw(w); else nokey(w, k); }

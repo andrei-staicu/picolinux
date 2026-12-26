@@ -7,6 +7,7 @@ import pyte
 from PIL import Image, ImageDraw, ImageFont
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono%s.ttf'
 BASE = dict(zip('black red green brown blue magenta cyan white'.split(), '2e3436 cc0000 4e9a06 c4a000 3465a4 75507b 06989a d3d7cf'.split()))
+SLOW = float(os.environ.get('SLOW', 1))	# the simulated board needs more time than a computer
 def rgb(c, d):
     c = BASE.get(c, c); return d if c == 'default' or len(c) != 6 else tuple(int(c[i:i+2], 16) for i in (0, 2, 4))
 def render(scr, out, w=10, cursor=True):
@@ -39,7 +40,7 @@ class T:
     def size(s, w, h): s.w, s.h = w, h; fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack('HHHH', h, w, 0, 0)); s.scr.resize(h, w)
     def wait(s, quiet=.25, most=6):
         """reads until nothing comes for a while; the bytes since the last call"""
-        n, end = 0, time.time() + most
+        n, end = 0, time.time() + most*SLOW; quiet *= SLOW
         while time.time() < end and select.select([s.fd], [], [], quiet)[0]:
             try: d = os.read(s.fd, 65536)
             except OSError: s.code = 1; break
