@@ -73,7 +73,7 @@ static const char errs[] =
 	"\034" "no space left\0" "\036" "read-only file system\0" "\040" "broken pipe\0"
 	"\044" "name too long\0" "\046" "not supported\0" "\047" "directory not empty\0"
 	"\107" "not an HTTP answer\0" "\145" "the network is off, see wifi\0" "\150" "connection lost\0"
-	"\156" "no answer\0" "\157" "connection refused\0";
+	"\156" "no answer\0" "\177" "unknown command, see help\0" "\157" "connection refused\0";
 int fail(const char *what, long e)
 {
 	char b[8]; const char *m = NULL;

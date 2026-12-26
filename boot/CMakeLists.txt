@@ -10,7 +10,7 @@ if(NETSIM)
 endif()
 target_compile_options(picoboot PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-unused-parameter>)
 target_include_directories(picoboot PRIVATE ${CMAKE_CURRENT_LIST_DIR} ../kernel)
-target_link_libraries(picoboot pico_stdlib pico_multicore pico_stdio_usb pico_rand hardware_flash
+target_link_libraries(picoboot pico_stdlib pico_multicore pico_stdio_usb pico_rand hardware_flash hardware_adc hardware_dma
 	pico_cyw43_arch_lwip_poll pico_lwip_sntp pico_lwip_mdns)
 pico_enable_stdio_usb(picoboot 0)
 pico_enable_stdio_uart(picoboot 0)

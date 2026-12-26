@@ -6,6 +6,8 @@
 #include "pico/cyw43_arch.h"
 #include "hardware/sync.h"
 #include "hardware/watchdog.h"
+#include "hardware/adc.h"
+#include "hardware/dma.h"
 #include "lwip/tcp.h"
 #include "lwip/dhcp.h"
 #include "lwip/dns.h"
@@ -367,6 +369,23 @@ static void hex(char *o, const uint8_t *d, int n) { while (n--) o += sprintf(o, 
 static bool unhex(uint8_t *o, const char *s, int n)
 { for (; n--; s += 2) { unsigned v = 0; for (int i = 0; i < 2; i++) { int c = s[i] | 32; if (c >= '0' && c <= '9') v = v * 16 + c - '0'; else if (c >= 'a' && c <= 'f') v = v * 16 + c - 'a' + 10; else return false; } *o++ = v; } return true; }
 
+/* scope CHANNEL RATE ADDRESS: the ADC fills 2048 half-words at an even pace */
+#define SCOPE_N 2048
+#define SCOPE_DMA 15
+static int scope(const char *q)
+{
+	char *e; uint32_t a[3];
+	for (int i = 0; i < 3; i++, q = e) a[i] = strtoul(q, &e, 10);
+	if (a[0] > 2 || a[1] < 733 || a[1] > 500000 || a[2] & 1 || a[2] < SRAM_BASE || a[2] + 2 * SCOPE_N > SRAM_BASE + 0x76000) return -22;
+	dma_channel_abort(SCOPE_DMA);
+	adc_run(false); adc_fifo_drain();
+	hw_set_bits(&adc_hw->cs, ADC_CS_EN_BITS | ADC_CS_TS_EN_BITS); adc_select_input(a[0]);
+	adc_fifo_setup(true, true, 1, false, false); adc_hw->div = (uint32_t)((48000000ull * 256 / a[1]) - 256);
+	dma_channel_config c = dma_channel_get_default_config(SCOPE_DMA);
+	channel_config_set_transfer_data_size(&c, DMA_SIZE_16); channel_config_set_read_increment(&c, false); channel_config_set_write_increment(&c, true); channel_config_set_dreq(&c, DREQ_ADC);
+	dma_channel_configure(SCOPE_DMA, &c, (void *)a[2], &adc_hw->fifo, SCOPE_N, true);
+	adc_run(true); return 0;
+}
 int net_request(const char *q, char *r, unsigned max)
 {
 	uint8_t seed[32]; int ret;
@@ -406,6 +425,8 @@ int net_request(const char *q, char *r, unsigned max)
 		strcpy(r, !c->peer_gone ? c->s.started ? "open" : "calling" : !c->s.started ? "failed" : c->q || p->in_w != p->in_r ? "open" : "closed"); return 0;
 	}
 	if (!strncmp(q, "web ", 4)) return (ret = radio_on()) ? ret : web_listen(q[4] == '1');
+	if (!strncmp(q, "scope ", 6)) return scope(q + 6);
+	if (!strcmp(q, "scoped")) { if (dma_channel_is_busy(SCOPE_DMA)) strcpy(r, "busy"); else adc_run(false), strcpy(r, "done"); return 0; }
 	if (!strcmp(q, "newkey")) { ssh_rand(seed, 32); hex(r, seed, 32); crypto_wipe(seed, 32); return 0; }
 	if (!strncmp(q, "key ", 4)) {
 		if (strlen(q) < 68 || !unhex(seed, q + 4, 32)) return -22;

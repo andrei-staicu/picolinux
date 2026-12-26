@@ -344,6 +344,8 @@ static int help_main(int c, char **v)
 	for (a = applets; a->name; a++) { const char *h = a->name + strlen(a->name) + 1; if (*h != 1) pf("  %-10s %s\n", a->name, h); }
 	return 0;
 }
+#include "io.c"
+#include "scope.c"
 #include "web.c"
 #include "selftest.c"
 int rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **), nc_main(int, char **), get_main(int, char **), edit_main(int, char **);
@@ -361,6 +363,8 @@ const struct applet applets[] = {
 	A("mount", mount_main, "[-t TYPE DEV DIR]"), A("umount", umount_main, "DIR"),
 	A("sleep", sleep_main, "SECONDS (0.5 works)"), A("clear", clear_main, ""),
 	A("gpio", gpio_main, "all pins | PIN | PIN 0/1 | PIN in/up/down"), A("adc", adc_main, "0|1|2 (GP26-28)"),
+	A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off"), A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE.."),
+	A("scope", scope_main, "0|1|2 [RATE]  what GP26-28 see, drawn"), A("uart", uart_main, "BAUD [PIN]  serial port"),
 	A("temp", temp_main, "chip temperature"), A("led", led_main, "on|off"),
 	A("peek", peek_main, "ADDR [COUNT] read registers"), A("poke", poke_main, "ADDR VALUE"),
 	A("img", img_main, "image processing; run it for the filters"), A("rx", rx_main, "FILE SIZE  receive a file over USB"),

@@ -31,6 +31,12 @@ static int web_main(int c, char **v)
 		pf("{\"temp\":%d,\"free\":%u,\"total\":%u,\"up\":%u,\"procs\":%u}\n", m / 10, field("MemFree"), field("MemTotal"), (u32)t.s, x); return 0;
 	}
 	if (!strcmp(p, "/led")) { r = pico(*q == '1' ? "led 1" : "led 0", NULL, 0); head(r < 0 ? "500 Error" : "200 OK", "text/plain"); return r < 0 ? fail("led", r) : 0; }
+	if (!strcmp(p, "/scope")) {	/* /scope?CHANNEL,RATE: "RATE\n", then 1024 samples of 16 bits */
+		u32 ch = num(q, (const char **)&q) % 3, rate = *q == ',' ? num(q + 1, NULL) : 50000, k; u16 *b = capture(ch, &rate, &k);
+		head(b ? "200 OK" : "500 Error", "application/octet-stream"); if (!b) return 1;
+		pf("%u\n", rate); flush(); sys(NR_write, 1, b, 2048); return 0;
+	}
+	if (!strcmp(p, "/tone")) { a[0] = "pwm"; a[1] = "15"; a[2] = *q > '0' ? q : "off"; a[3] = "50"; head("200 OK", "text/plain"); return pwm_main(*q > '0' ? 4 : 3, a); }
 	if (!strcmp(p, "/img")) {	/* /img?blur,edges */
 		a[n++] = "img"; a[n++] = "-";
 		while (*q && n < 15) { a[n++] = q; if ((q = strchr(q, ','))) *q++ = 0; else break; }

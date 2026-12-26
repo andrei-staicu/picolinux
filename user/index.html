@@ -10,12 +10,13 @@ h1{font-size:22px;margin:0}h2{font-size:16px;margin:32px 0 8px;border-top:1px so
 p{margin:0 0 12px;color:var(--dim);font-size:14px}
 #stat{display:flex;flex-wrap:wrap;gap:4px 24px;margin:12px 0 0;font-size:14px}#stat b{font-weight:600}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
-button,label.b{font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border:1px solid var(--line);background:none;color:inherit;border-radius:4px;cursor:pointer}
+button,select,label.b{font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border:1px solid var(--line);background:none;color:inherit;border-radius:4px;cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 :focus-visible,input:focus-visible+span{outline:2px solid var(--hot);outline-offset:2px}
 input[type=file]{position:absolute;opacity:0;width:1px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 canvas{display:block;width:100%;background:var(--pad);image-rendering:pixelated;border-radius:4px}
+#scope{image-rendering:auto;aspect-ratio:1024/360}
 #pad{touch-action:none;cursor:crosshair;max-width:320px;aspect-ratio:1}
 #ans{font-size:88px;line-height:1;color:var(--hot);min-height:88px}
 .bar{display:grid;grid-template-columns:2ch 1fr 5ch;gap:8px;align-items:center;font-size:13px}
@@ -37,6 +38,14 @@ canvas{display:block;width:100%;background:var(--pad);image-rendering:pixelated;
 <p>Draw a digit from 0 to 9. A neural network stored in the board's flash reads it.</p>
 <div class="two"><div><canvas id="pad" width="112" height="112"></canvas><div class="row" style="margin-top:12px"><button id="clear">Clear</button></div></div>
 <div><div id="ans"></div><div id="bars"></div><div class="msg" id="dmsg"></div></div></div>
+
+<h2>Oscilloscope</h2>
+<p>Pins GP26, GP27 and GP28, from 0 to 3.3 V only. No signal at hand? Start the test tone and join GP15 to GP26 with a wire.</p>
+<div class="row"><button id="live" aria-pressed="false">Live</button><button id="tone" aria-pressed="false">Test tone on GP15</button>
+<select id="ch" aria-label="Pin"><option value="0">GP26</option><option value="1">GP27</option><option value="2">GP28</option></select>
+<select id="rate" aria-label="Time scale"></select></div>
+<canvas id="scope" width="1024" height="360"></canvas>
+<div class="msg" id="smsg">press Live</div>
 
 <script>
 const $=i=>document.getElementById(i);
@@ -90,6 +99,24 @@ async function read(){
     $('ans').textContent=t[0];bars(t.slice(2).map(s=>parseInt(s.split(' ')[1])));$('dmsg').textContent=`${(parseInt(t[1])/1000).toFixed(1)} ms on the board`}
   catch(e){$('dmsg').textContent=e.message}
 }
-$('clear').onclick=wipe;wipe();status();$('moon').click();
+const sc=$('scope').getContext('2d');let live=false;
+for(const r of[500000,200000,100000,50000,20000,10000,5000,2000]){const o=document.createElement('option');o.value=r;const ms=102400/r;o.textContent=(ms<1?ms*1000+' µs':ms+' ms')+' per square';if(r==50000)o.selected=true;$('rate').append(o)}
+function grid(){sc.fillStyle='#050807';sc.fillRect(0,0,1024,360);sc.strokeStyle='#26332e';sc.fillStyle='#93a099';sc.font='13px monospace';sc.lineWidth=1;sc.beginPath();
+  for(let i=1;i<10;i++){sc.moveTo(i*102.4,0);sc.lineTo(i*102.4,360)}for(let v=1;v<=3;v++){const y=360-v/3.3*360;sc.moveTo(0,y);sc.lineTo(1024,y);sc.fillText(v+' V',6,y-5)}sc.stroke()}
+async function sweep(){
+  if(!live)return;
+  try{const b=await ask(`/scope?${$('ch').value},${$('rate').value}`),k=b.indexOf(10),rate=+text(b.subarray(0,k)),d=[];
+    for(let i=k+1;i+1<b.length;i+=2)d.push((b[i]|b[i+1]<<8)*3.3/4096);
+    grid();sc.strokeStyle='#fb923c';sc.lineWidth=2;sc.beginPath();d.forEach((v,i)=>sc.lineTo(i,360-v/3.3*360));sc.stroke();
+    const lo=Math.min(...d),hi=Math.max(...d),mid=(lo+hi)/2;let e=[];
+    if(hi-lo>.05)for(let i=4;i<d.length;i++)if(d[i]>=mid&&d[i-1]<mid&&d[i-4]<mid)e.push(i-(d[i]-mid)/(d[i]-d[i-1]));
+    const f=e.length>1?rate*(e.length-1)/(e.at(-1)-e[0]):0;
+    $('smsg').textContent=`${lo.toFixed(2)} to ${hi.toFixed(2)} V`+(f?`, ${f<1000?f.toFixed(1)+' Hz':(f/1000).toFixed(2)+' kHz'}`:', no repeating signal');
+  }catch(e){$('smsg').textContent='failed: '+e.message}
+  setTimeout(sweep,60);
+}
+$('live').onclick=()=>{live=!live;$('live').setAttribute('aria-pressed',live);sweep()};
+$('tone').onclick=async()=>{const on=$('tone').getAttribute('aria-pressed')!='true';try{await ask('/tone?'+(on?1000:0));$('tone').setAttribute('aria-pressed',on)}catch(e){$('smsg').textContent=e.message}};
+grid();$('clear').onclick=wipe;wipe();status();$('moon').click();
 </script>
 </html>

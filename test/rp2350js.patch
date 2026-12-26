@@ -333,10 +333,82 @@ index cde4169..fb5aefe 100644
      st.shpr3 = s.i32(st.shpr3);
      st.fpccr = s.i32(st.fpccr);
 diff --git a/src/rp2350.ts b/src/rp2350.ts
-index d6f550e..ccc6b6c 100644
+index d6f550e..0ff269c 100644
 --- a/src/rp2350.ts
 +++ b/src/rp2350.ts
-@@ -1261,7 +1261,24 @@ export class RP2350 implements IRPChip {
+@@ -146,6 +146,11 @@ export interface RP2350Options {
+   flashBusyTiming?: boolean;
+ }
+ 
++const PRIVILEGED_BLOCKS = [
++  0x40008000, 0x40010000, 0x40018000, 0x40048000, 0x40050000, 0x40058000, 0x400c8000, 0x400d0000,
++  0x400d8000, 0x400e8000, 0x400f0000, 0x400f8000, 0x40100000, 0x40108000, 0x40140000, 0x50500000, 0x50700000,
++];
++
+ export class RP2350 implements IRPChip {
+   readonly bootrom = new Uint32Array((32 >>> 2) * KB);
+   readonly bootromBytes: Uint32 = this.bootrom.length * 4;
+@@ -601,6 +606,20 @@ export class RP2350 implements IRPChip {
+     if (blocks & RESETS_USBCTRL) this.usbCtrl.reset();
+   }
+ 
++  /**
++   * Unprivileged code cannot reach the private peripheral bus, the DMA channels (SECCFG_CHn.P
++   * is set at reset), or the peripherals whose ACCESSCTRL reset value lacks the SU bit.
++   */
++  private checkPrivilege(address: Uint32) {
++    if (!this.isArmCore || address < 0x40000000) return;
++    const { regs } = this.currentCore ? this.armCore1 : this.armCore0;
++    if (!(regs.control & 1) || regs.ipsr !== 0) return;
++    const block = address & 0xffffc000;
++    if (address >= 0xe0000000 || (address >= 0x50000000 && address < 0x50001000) || PRIVILEGED_BLOCKS.includes(block >>> 0)) {
++      throw Error(`${LOG_NAME} invalid memory address for unprivileged code: ${address.toString(16)}`);
++    }
++  }
++
+   readUint32(address: Uint32): Uint32 {
+     address = address >>> 0; // round to 32-bits, unsigned
+     if (address & 0x3) {
+@@ -633,7 +652,9 @@ export class RP2350 implements IRPChip {
+       // XIP mirrors flash four times. Also, reads from invalid adresses
+       // don't seem to trigger exceptions (see Micropython)
+       return this.flash32[(address & (FLASH_SIZE - 1)) >>> 2];
+-    } else if (address >= SIO_START_ADDRESS && address < SIO_START_ADDRESS + 0x10000000) {
++    }
++    this.checkPrivilege(address);
++    if (address >= SIO_START_ADDRESS && address < SIO_START_ADDRESS + 0x10000000) {
+       return this.sio.readUint32(address - SIO_START_ADDRESS, this.currentCore);
+     } else if (this.isArmCore && address >= 0xe0020000 && address < 0xe0030000) {
+       // NS PPB alias (TrustZone). Strip bit 17 to map to secure PPB offset.
+@@ -891,7 +912,10 @@ export class RP2350 implements IRPChip {
+     if (address >= RAM_START_ADDRESS && address < RAM_START_ADDRESS + this.sram.length) {
+       this.sram32[(address - RAM_START_ADDRESS) >>> 2] = value;
+       this.invalidateSramDecode(address, 4);
+-    } else if (address >= SIO_START_ADDRESS && address < SIO_START_ADDRESS + 0x10000000) {
++      return;
++    }
++    this.checkPrivilege(address);
++    if (address >= SIO_START_ADDRESS && address < SIO_START_ADDRESS + 0x10000000) {
+       this.sio.writeUint32(address - SIO_START_ADDRESS, value, this.currentCore);
+     } else if (this.isArmCore && address >= 0xe0020000 && address < 0xe0030000) {
+       // NS PPB alias (TrustZone). Strip bit 17.
+@@ -949,6 +973,7 @@ export class RP2350 implements IRPChip {
+       return;
+     }
+ 
++    this.checkPrivilege(address);
+     const alignedAddress = (address & 0xfffffffc) >>> 0;
+     const peripheral = this.findPeripheral(address);
+     if (peripheral) {
+@@ -994,6 +1019,7 @@ export class RP2350 implements IRPChip {
+       return;
+     }
+ 
++    this.checkPrivilege(address);
+     const alignedAddress = (address & 0xfffffffc) >>> 0;
+     const peripheral = this.findPeripheral(address);
+     if (peripheral) {
+@@ -1261,7 +1287,24 @@ export class RP2350 implements IRPChip {
      this.watchdog.resetAfterTrigger();
    }
  

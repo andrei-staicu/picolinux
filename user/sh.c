@@ -131,7 +131,7 @@ static const char *find(char *n, char *b)
 static int spawn(struct cmd *c, int in, int out, int other, int bg, int last)
 {
 	char b[96]; const char *path = find(c->argv[0], b); int pid; volatile long err = 0;
-	if (!path) { status = 127; return fail(c->argv[0], 2), -1; }
+	if (!path) { status = 127; return fail(c->argv[0], strchr(c->argv[0], '/') ? 2 : 127), -1; }
 	flush();
 	if (last || !(pid = vfork())) {
 		int fd;

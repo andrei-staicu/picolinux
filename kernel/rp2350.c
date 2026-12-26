@@ -509,11 +509,50 @@ static DEFINE_MUTEX(req_lock);
 
 static int ctl_open(struct inode *i, struct file *f)
 {
+	f->private_data = NULL;		/* the misc layer leaves its own pointer here */
 	return mutex_lock_interruptible(&req_lock);
+}
+
+/* cmd_lock held. Hands s->req to core 1 and waits for the answer. */
+static int request(struct shm *s)
+{
+	int ms = 12000;
+
+	mb();
+	s->cmd = CMD_REQ;
+	ring();
+	while (s->cmd != CMD_NONE && ms--)
+		usleep_range(500, 1000);
+	return s->cmd == CMD_NONE ? s->cmd_ret : -ETIMEDOUT;
+}
+
+/*
+ * "scope CHANNEL RATE": core 1 fills a buffer from the ADC by DMA. The buffer belongs to the
+ * open file, so it stays valid until the capture is over even if the program is killed.
+ */
+#define SCOPE_SIZE	4096
+
+static int scope_wait(void)
+{
+	int ret, tries = 400;
+
+	do {
+		mutex_lock(&cmd_lock);
+		strscpy(SHM->req, "scoped", sizeof(SHM->req));
+		ret = request(SHM);
+		if (!ret)
+			ret = SHM->reply[0] == 'b';
+		mutex_unlock(&cmd_lock);
+		if (ret == 1)
+			msleep(10);
+	} while (ret == 1 && tries--);
+	return ret;
 }
 
 static int ctl_release(struct inode *i, struct file *f)
 {
+	if (f->private_data && !scope_wait())
+		kfree(f->private_data);
 	mutex_unlock(&req_lock);
 	return 0;
 }
@@ -521,9 +560,9 @@ static int ctl_release(struct inode *i, struct file *f)
 static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t *p)
 {
 	struct shm *s = SHM;
-	int ret, ms = 12000;
+	int ret;
 
-	if (n >= sizeof(s->req))
+	if (n >= sizeof(s->req) - 12)
 		return -EINVAL;
 	mutex_lock(&cmd_lock);
 	memset(s->req, 0, sizeof(s->req));
@@ -540,12 +579,16 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		ret = data_erase(&data_mtd, &e);
 		return ret ? ret : n;
 	}
-	mb();
-	s->cmd = CMD_REQ;
-	ring();
-	while (s->cmd != CMD_NONE && ms--)
-		usleep_range(500, 1000);
-	ret = s->cmd == CMD_NONE ? s->cmd_ret : -ETIMEDOUT;
+	if (!strncmp(s->req, "scope ", 6)) {
+		if (!f->private_data)
+			f->private_data = kmalloc(SCOPE_SIZE, GFP_KERNEL);
+		if (!f->private_data) {
+			mutex_unlock(&cmd_lock);
+			return -ENOMEM;
+		}
+		snprintf(s->req + n, 12, " %lu", (unsigned long)f->private_data);
+	}
+	ret = request(s);
 	mutex_unlock(&cmd_lock);
 	f->f_pos = 0;
 	return ret ? ret : n;
@@ -553,6 +596,8 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 
 static ssize_t ctl_read(struct file *f, char __user *b, size_t n, loff_t *p)
 {
+	if (f->private_data)
+		return scope_wait() ? -EIO : simple_read_from_buffer(b, n, p, f->private_data, SCOPE_SIZE);
 	return simple_read_from_buffer(b, n, p, SHM->reply, strnlen(SHM->reply, sizeof(SHM->reply)));
 }
 

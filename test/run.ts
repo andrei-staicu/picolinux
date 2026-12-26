@@ -19,6 +19,13 @@ function cutPower() {
   if (process.env.FLASHOUT) fs.writeFileSync(process.env.FLASHOUT, f.subarray(0, 0x400000));
   process.stderr.write(`\n[power cut at ${simt()}, ${n} bytes were being written]\n`); process.exit(0);
 }
+// what the ADC sees: a 1 kHz sine with a third harmonic on GP26, a square wave on GP27
+if (mcu.adc) mcu.adc.onADCRead = (ch: number) => { const t = mcu.clock.nanos / 1e6, a = mcu.adc; a.channelValues[0] = 2048 + 1200 * Math.sin(6.2832 * t) + 400 * Math.sin(18.85 * t) + Math.random() * 12 | 0; a.channelValues[1] = t % 0.5 < 0.15 ? 3700 : 60; a.currentChannel = ch; a.sampleAlarm.schedule(a.sampleTime * 1000); };
+// parts on the pins: an I2C memory at 0x50 that counts, and UART0 wired back to itself
+{ let reg = 0, first = true; const b = mcu.i2c[0];
+  b.onStart = () => b.completeStart(); b.onConnect = (a: number, m: number) => { first = m === 0 || true; b.completeConnect(a === 0x50); };
+  b.onWriteByte = (v: number) => { if (first) reg = v; first = false; b.completeWrite(true); }; b.onReadByte = () => b.completeRead((0xa0 + reg++) & 255); b.onStop = () => b.completeStop();
+  mcu.uart[0].onByte = (v: number) => mcu.uart[0].feedByte(v ^ (v >= 97 && v <= 122 ? 32 : 0)); }
 mcu.reset();
 let cdc = new USBCDC(mcu.usbCtrl);
 let out = '', conn = false;
@@ -114,6 +121,7 @@ function done(why: string) {
   process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - t0) / 1000).toFixed(0)} s]\n`);
   if (process.env.KMSG) { const d = Buffer.from(mcu.sram); process.stderr.write('\n--- ring ---\n' + d.subarray(0x8001c, 0x8001c + Math.min(2048, d.readUInt32LE(0x80004))).toString('latin1') + '\n'); }
   if (process.env.STACK1) { const r = mcu.core[1].registers ?? mcu.core[1].regs; const sp = r.r[13]; const a = []; for (let i = 0; i < 80; i++) { const w = mcu.readUint32((sp & ~3) + i * 4); if (w >= 0x10000000 && w < 0x10050000 && w & 1) a.push((w - 1).toString(16)); } process.stderr.write(`core1 pc=${mcu.core[1].PC.toString(16)} lr=${r.r[14].toString(16)} stack: ${a.join(' ')}\n`); }
+  { const w = mcu.pwm.channels?.[7] ?? {}; if (process.env.PWMDUMP) process.stderr.write('pwm7: ' + [0, 4, 8, 12, 16].map((o) => mcu.readUint32(0x400a8000 + 7 * 20 + o).toString(16)).join(' ') + '\n'); }
   process.stderr.write('gpio5=' + mcu.gpio[5].value + ' gpio6=' + mcu.gpio[6].value + '\n');
   if (process.env.STK) process.stderr.write('kernel stack free (bytes): ' + [...lows].filter((x) => x < 4096).sort((a, b) => a - b).slice(0, 12).join(' ') + '\n');
   if (E_STK) process.stderr.write('core1 stack free: ' + (c1low - 0x20081000) + ' of 4096\n');
