@@ -58,7 +58,7 @@ int init_main(int c, char **v)
 		while ((pid = sys(NR_wait4, -1, &st, 1, 0)) > 0) {
 			if (pid == con) { con = 0; t.s = 0; t.ns = 200000000; sys(NR_nanosleep, 1, 0, &t, 0); }
 			for (i = 0; i < NSSH; i++) if (pid == spid[i]) {
-				spid[i] = 0; mbx->sess[i].status = st & 127 ? 128 + (st & 127) : st >> 8 & 255; mbx->sess[i].st = 3;
+				spid[i] = 0; mbx->sess[i].status = st & 127 ? 128 + (st & 127) : st >> 8 & 255; mbx->sess[i].st = 3; RING_CORE1();
 			}
 		}
 		if (mbx->attached && !con) con = spawn("/dev/hvc0", 0, shell);
@@ -69,9 +69,10 @@ int init_main(int c, char **v)
 				char tty[] = "/dev/hvc1", *cmd[] = { "sh", "-c", s->cmd, NULL }; tty[8] += i;
 				spid[i] = spawn(tty, !s->tty, s->cmd[0] ? cmd : shell);
 				if (spid[i] > 0) s->pid = spid[i], s->st = 2; else spid[i] = 0, s->status = 126, s->st = 3;
+				RING_CORE1();
 			} else if (s->hup) {
 				s->hup = 0;
-				if (spid[i]) sys(NR_kill, -spid[i], 1), sys(NR_kill, -spid[i], 9); else if (s->st) s->st = 3;
+				if (spid[i]) sys(NR_kill, -spid[i], 1), sys(NR_kill, -spid[i], 9); else if (s->st) s->st = 3, RING_CORE1();
 			}
 		}
 		if (mbx->epoch) { t.s = mbx->epoch; t.ns = 0; mbx->epoch = 0; sys(NR_clock_settime, 0, &t); }

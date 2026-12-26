@@ -190,7 +190,7 @@ index 7052f3b..df4d551 100644
        // MOV PC must handle EXC_RETURN (same as BX/POP) per ARMv8-M §B1.5.2.
        bxWritePC(core, value >>> 0);
 diff --git a/src/cortex-m33/execute-thumb32.ts b/src/cortex-m33/execute-thumb32.ts
-index f38a3d9..c037168 100644
+index f38a3d9..bbbe7ac 100644
 --- a/src/cortex-m33/execute-thumb32.ts
 +++ b/src/cortex-m33/execute-thumb32.ts
 @@ -1086,6 +1086,16 @@ function dispatchLoadStoreSingle(
@@ -210,7 +210,16 @@ index f38a3d9..c037168 100644
    // Perform the access.
    if (isLoad) {
      switch (size) {
-@@ -1518,13 +1528,13 @@ function readSpecialRegister(core: CortexM33Core, sysm: number): number {
+@@ -1140,6 +1150,8 @@ function storeSized(core: CortexM33Core, addr: number, size: number, value: numb
+ // value (0 success, 1 failure).
+ function storeExclusive(core: CortexM33Core, addr: number, size: number, value: number): number {
+   const succeeded = core.exclusiveOpen;
++  // On the RP2350 the end of a reservation sets the core's event register (pico-sdk, lock_core.c)
++  if (succeeded) core.eventRegistered = true;
+   core.exclusiveOpen = false;
+   if (!succeeded) return 1;
+   storeSized(core, addr, size, value);
+@@ -1518,13 +1530,13 @@ function readSpecialRegister(core: CortexM33Core, sysm: number): number {
      case 1: // IAPSR
        return regs.xpsr & 0x07000000;
      case 3: // XPSR
@@ -227,7 +236,7 @@ index f38a3d9..c037168 100644
      // SP limit registers: SYSm 0x0A / 0x0B (not 0x84/0x85).
      case 0x0a: // MSPLIM
        return regs.msplim;
-@@ -1588,7 +1598,7 @@ function writeSpecialRegister(core: CortexM33Core, sysm: number, value: number,
+@@ -1588,7 +1600,7 @@ function writeSpecialRegister(core: CortexM33Core, sysm: number, value: number,
        break;
      case 9:
        regs.psp = value & ~3;
@@ -236,6 +245,19 @@ index f38a3d9..c037168 100644
        break;
      case 16:
        regs.primask = value & 1;
+diff --git a/src/peripherals/dma_rp2350.ts b/src/peripherals/dma_rp2350.ts
+index d77d4ac..f68ff26 100644
+--- a/src/peripherals/dma_rp2350.ts
++++ b/src/peripherals/dma_rp2350.ts
+@@ -170,7 +170,7 @@ const DMA_TIME_EPSILON = 0.0001;
+ /** Extra cycles, within SRAM, for a read or write that hits the same 32-bit word as the
+  * channel's previous one (narrow transfers, a constant read address). */
+ const DMA_SAME_WORD_CYCLES = 0.65;
+-const CHn_CTRL_TRIG_WRITE_MASK = 0xffffff;
++const CHn_CTRL_TRIG_WRITE_MASK = 0x3ffffff; // up to SNIFF_EN, bit 25
+ const CHn_CTRL_TRIG_WC_MASK = READ_ERROR | WRITE_ERROR;
+ 
+ // Which transfer function fire() uses — resolved once when CTRL is written
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
 index cde4169..fb5aefe 100644
 --- a/src/peripherals/ppb_rp2350.ts
@@ -310,3 +332,32 @@ index cde4169..fb5aefe 100644
      st.shpr2 = s.i32(st.shpr2);
      st.shpr3 = s.i32(st.shpr3);
      st.fpccr = s.i32(st.fpccr);
+diff --git a/src/rp2350.ts b/src/rp2350.ts
+index d6f550e..ccc6b6c 100644
+--- a/src/rp2350.ts
++++ b/src/rp2350.ts
+@@ -1261,7 +1261,24 @@ export class RP2350 implements IRPChip {
+     this.watchdog.resetAfterTrigger();
+   }
+ 
++  /** Set by the host: jump to the next alarm while both cores sleep and no state machine runs. */
++  fastForward = false;
++
+   step() {
++    if (this.fastForward && this.isArmCore && this.armCore0.waiting && this.armCore1.waiting) {
++      let idle = true;
++      for (let i = 0; i < this.pioActiveSmCount; i++) {
++        const m = this.pioActiveSms[i];
++        if (!m.waiting || m.waitType === WaitType.Pin) idle = false;
++      }
++      const cycleNanos = 1e9 / this.clkSys;
++      const n = Math.floor(this.clock.nanosToNextAlarm / cycleNanos) - 2;
++      if (idle && n > 4) {
++        this.armCore0.cycles += n;
++        this.armCore1.cycles += n;
++        this.clock.tick(n * cycleNanos);
++      }
++    }
+     this.stepThings(this.stepCores());
+   }
+ 

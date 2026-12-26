@@ -104,8 +104,11 @@ TIMER_OF_DECLARE(rp2350, "raspberrypi,rp2350-timer", rp2350_timer_init);
 
 /* ---- terminals over the mailbox: hvc0 is USB, hvc1.. are SSH sessions ---- */
 #define SHM		((struct shm *)SHM_ADDR)
-#define SIO_BASE	0xd0000000
-#define DOORBELL_IN_CLR	(SIO_BASE + 0x18c)
+static void ring(void)
+{
+	mb();
+	RING_CORE1();
+}
 
 static struct tty_driver *term_drv;
 static struct tty_port term_port[NPORT];
@@ -121,6 +124,8 @@ static unsigned int ring_put(struct port *p, const u8 *b, unsigned int n)
 		p->out[(w + i) & (p->osz - 1)] = b[i];
 	mb();
 	p->out_w = w + n;
+	if (n)
+		ring();
 	return n;
 }
 
@@ -231,8 +236,10 @@ static void term_pull(int i)
 		n -= k;
 		got += k;
 	}
-	if (got)
+	if (got) {
+		ring();		/* room for more input */
 		tty_flip_buffer_push(&term_port[i]);
+	}
 }
 
 /* Core 1 rings the inter-core doorbell for new input, drained output and init. */
@@ -418,7 +425,7 @@ static int flash_op(u32 cmd, u32 a0, u32 a1, u32 a2)
 	s->a2 = a2;
 	mb();
 	s->cmd = cmd;
-	mb();
+	ring();
 	s->park();	/* returns when the flash can be executed again */
 	local_irq_restore(flags);
 	return s->cmd_ret;
@@ -524,6 +531,7 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 	}
 	mb();
 	s->cmd = CMD_REQ;
+	ring();
 	while (s->cmd != CMD_NONE && ms--)
 		usleep_range(500, 1000);
 	ret = s->cmd == CMD_NONE ? s->cmd_ret : -ETIMEDOUT;
@@ -546,6 +554,7 @@ static int rp2350_restart(struct sys_off_data *d)
 {
 	mdelay(50);	/* let the last console output reach USB */
 	SHM->cmd = d->cmd && !strcmp(d->cmd, "bootsel") ? CMD_BOOTSEL : CMD_REBOOT;
+	ring();
 	mdelay(3000);
 	return NOTIFY_DONE;
 }

@@ -26,7 +26,7 @@ uint8_t ssh_host_key[64], ssh_host_pub[32];
 static uint8_t pw_salt[16], pw_want[32];
 static bool have_key, have_pw, listening, lwip_up, radio, want_wifi, services;
 static char wifi_ssid[33], wifi_pass[64];
-static uint32_t next_try;
+static uint32_t next_try;		/* when to join again unless the link is up by then */
 static struct netif *nif;
 
 struct conn {
@@ -313,8 +313,10 @@ void net_poll(void)
 		mdns_resp_add_service(nif, HOST, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
 		sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init();
 	}
-	/* down, failed, wrong password or not found: try again every 15 s, for ever */
-	if ((st <= CYW43_LINK_DOWN) && (int32_t)(now - next_try) >= 0) { next_try = now + 15000; join(); }
+	/* Out of range, wrong password, router restarting: try again every 15 s, for ever. A link
+	 * that is lost still reads as "joining", so an attempt that leads nowhere counts as well. */
+	if (st == CYW43_LINK_UP) next_try = now + 15000;
+	else if ((int32_t)(now - next_try) >= (st > CYW43_LINK_DOWN ? 15000 : 0)) { next_try = now + 15000; if (st > CYW43_LINK_DOWN) leave(); join(); }
 }
 
 /* ---- requests from Linux programs ---- */

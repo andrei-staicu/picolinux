@@ -18,6 +18,10 @@
 #define CMD_REQ		3u		/* text request in req[], answer in reply[] */
 #define CMD_ERASE	4u		/* a0 = flash offset (one 4 KiB sector) */
 #define CMD_PROG	5u		/* a0 = flash offset, a1 = RAM source, a2 = length, within a page */
+/* Each core wakes the other with its SIO doorbell (interrupt 26 on both). */
+#define DOORBELL_OUT_SET 0xd0000180u
+#define DOORBELL_IN_CLR	0xd000018cu
+#define RING_CORE1()	(*(volatile unsigned int *)DOORBELL_OUT_SET = 1)
 struct port {				/* ring sizes are powers of two; counters run free */
 	volatile unsigned int out_w, out_r, in_w, in_r, open, stall;	/* stall: Linux waits for room */
 	unsigned int osz, isz;

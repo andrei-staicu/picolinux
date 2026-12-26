@@ -24,14 +24,16 @@ export class Cyw43 {
 
   constructor(private mcu: any, aps: AP[], private send: (f: Buffer) => void, log?: (s: string) => void) {
     this.aps = aps; this.log = log ?? (() => {});
-    const g = mcu.gpio;
+    const g = mcu.gpio; this.alarm = mcu.clock.createAlarm({ fire: () => { this.poll(); this.arm(); } });
     g[23].addListener(() => this.power(!!g[23].outputEnable && !!g[23].outputValue));
     g[25].addListener(() => this.select(!!g[25].outputEnable && !g[25].outputValue));
     g[29].addListener((s: number) => { if (s === 1) this.clock(); });
   }
   private now() { return this.mcu.clock.nanos / 1000; }
-  private after(us: number, f: () => void) { this.later.push({ t: this.now() + us, f }); }
-  /** Runs what is due; called from the emulator's main loop and at every transfer. */
+  private alarm: any;
+  private arm() { const t = Math.min(...this.later.map((x) => x.t)); if (t < Infinity) this.alarm.schedule(Math.max(0, t - this.now()) * 1000 + 10); }
+  private after(us: number, f: () => void) { this.later.push({ t: this.now() + us, f }); this.arm(); }
+  /** Runs what is due. */
   poll() { const t = this.now(); while (true) { let k = -1; this.later.forEach((x, i) => { if (x.t <= t && (k < 0 || x.t < this.later[k].t)) k = i; }); if (k < 0) break; this.later.splice(k, 1)[0].f(); } this.irq(); }
 
   private power(v: boolean) {

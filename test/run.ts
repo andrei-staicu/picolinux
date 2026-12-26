@@ -69,12 +69,17 @@ const net = process.env.NET ? (() => {
 const radio: Cyw43 | null = process.env.RADIO ? new Cyw43(mcu, [
   { ssid: 'Test Network', pass: 'secret123', rssi: -51, ch: 6, on: true }, { ssid: 'Cafe', pass: '', rssi: -70, ch: 1, on: true }, { ssid: 'Neighbour', pass: 'x', rssi: -84, ch: 11, on: true } ],
   process.env.RADIO === 'tap' ? tap((f) => radio!.receive(f)) : () => {}, (s) => process.stderr.write(`[radio ${simt()}: ${s}]\n`)) : null;
+const PACED = !!process.env.NET || process.env.RADIO === 'tap';
 function batch() {
   for (let k = 0; k < 40; k++) {
     if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 8388607]) trc[ti++ & 8388607] = p; step1(); } }
-    else if (FAST) for (let i = 0; i < 20000; i++) mcu.step();
+    else if (FAST) {
+      // skip idle time, but let nobody outside (network, terminal) see time run faster than real
+      const now = mcu.clock.nanos, lim = now + 2e7; mcu.fastForward = !PACED || now / 1e6 < Date.now() - t0;
+      for (let i = 0; i < 20000 && mcu.clock.nanos < lim; i++) mcu.step();
+    }
     else for (let i = 0; i < 20000; i++) step1();
-    if (net) net(); if (radio) radio.poll();
+    if (net) net();
     if (hold > 0) hold--; else if (q.length) { const b = q.shift()!; if (b === 0xfe) hold = 200; else { cdc.sendSerialByte(b); for (let z = 0; z < 60 && q.length > 200 && q[0] !== 0xfe; z++) cdc.sendSerialByte(q.shift()!); } }
   }
   { const m = Buffer.from(mcu.sram.buffer, 0x80000, 8).readUInt32LE(4); if (m < lastw) { process.stderr.write('[chip reset seen]\n'); cdc = plug(); } lastw = m; }

@@ -11,6 +11,8 @@
 #include "hardware/flash.h"
 #include "hardware/sync.h"
 #include "hardware/watchdog.h"
+#include "hardware/timer.h"
+#include "hardware/irq.h"
 #include "hardware/structs/nvic.h"
 #include "hardware/structs/mpu.h"
 #include "hardware/structs/systick.h"
@@ -167,20 +169,63 @@ static void guard(void)
 	net_bell();
 }
 
+/*
+ * Core 1 sleeps until something happens. Linux rings the doorbell; USB and the radio
+ * interrupt by themselves; the tick covers the network timers. Any of them that comes
+ * while the loop is working sets `awake`, so nothing is missed.
+ */
+#ifdef NETSIM
+#define TICK_US	500		/* the simulated network does not interrupt */
+#else
+#define TICK_US	5000
+#endif
+static volatile bool awake;
+static void bell_irq(void) { *(volatile uint32_t *)DOORBELL_IN_CLR = 0xff; awake = true; }
+static void tick_irq(void) { timer_hw->intr = 2; timer_hw->alarm[1] = timer_hw->timerawl + TICK_US; awake = true; }
+
+static uint32_t moved(void)
+{
+	uint32_t n = 0;
+
+	for (int i = 0; i < NPORT; i++)
+		n += mbx->port[i].out_r + mbx->port[i].in_w;
+	return n;
+}
+
+static void rest(void)
+{
+	uint32_t irq = save_and_disable_interrupts();
+
+	if (!awake)
+		__wfi();	/* also returns for interrupts that are waiting to be let in */
+	restore_interrupts(irq);
+}
+
 static void core1_main(void)
 {
 	/* Timer interrupts must live here: core 0 belongs to Linux. */
 	alarm_pool_init_default();
 	stdio_usb_init();
+	hardware_alarm_claim(1);
+	irq_set_exclusive_handler(TIMER0_IRQ_1, tick_irq);
+	irq_set_exclusive_handler(SIO_IRQ_BELL, bell_irq);
+	irq_set_enabled(TIMER0_IRQ_1, true);
+	irq_set_enabled(SIO_IRQ_BELL, true);
+	hw_set_bits(&timer_hw->inte, 2);
+	timer_hw->alarm[1] = timer_hw->timerawl + TICK_US;
 	while (true) {
+		uint32_t before = moved();
+
+		awake = false;
+		__dmb();
 		output();
 		input();
 		net_poll();
 		guard();
 		if (mbx->cmd != CMD_NONE)
 			command(mbx->cmd);
-		if (usb->out_w == usb->out_r)
-			sleep_us(200);
+		if (before == moved())	/* else there may be more to do right away */
+			rest();
 	}
 }
 
