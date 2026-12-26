@@ -6,6 +6,18 @@ It has a shell, Wi-Fi, an SSH server, permanent storage, a text editor, image pr
 
 > **Status: 1.3, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
+| The oscilloscope in a terminal | The self-test after flashing |
+|---|---|
+| ![scope](docs/scope.png) | ![selftest](docs/selftest.png) |
+
+<details><summary>The web page</summary>
+
+![web page](docs/web.png)
+
+</details>
+
+(Screenshots from the emulator, with simulated signals.)
+
 ## Install (macOS shown)
 1. Hold BOOTSEL, plug the board in, let go. A drive called `RP2350` appears.
 2. Copy `picolinux.uf2` to it. The board restarts by itself.

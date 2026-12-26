@@ -17,7 +17,11 @@ def col(c, d):
 for y in range(last):
     for x in range(cols):
         c = scr.buffer[y][x]; X, Y = P + x*w, P + y*h; fg, bg = col(c.fg, (214, 222, 230)), col(c.bg, (13, 17, 23))
-        if c.data == '▀':
+        if c.reverse: fg, bg = bg, fg; g.rectangle((X, Y, X+w-1, Y+h-1), fill=bg)
+        elif bg != (13, 17, 23): g.rectangle((X, Y, X+w-1, Y+h-1), fill=bg)
+        if c.data in '█▄' : g.rectangle((X, Y if c.data == '█' else Y+w, X+w-1, Y+h-1), fill=fg)
+        elif c.data == '▀' and c.bg == 'default': g.rectangle((X, Y, X+w-1, Y+w-1), fill=fg)
+        elif c.data == '▀':
             g.rectangle((X, Y, X+w-1, Y+w-1), fill=fg); g.rectangle((X, Y+w, X+w-1, Y+h-1), fill=bg)
         elif c.data != ' ': g.text((X, Y), c.data, font=font, fill=fg)
 im.save(out); print(out, im.size)
