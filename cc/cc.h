@@ -4,7 +4,8 @@ typedef struct type type; typedef struct sym sym; typedef struct node node; type
 enum { T_VOID, T_BOOL, T_CHAR, T_SHORT, T_INT, T_FLOAT, T_PTR, T_ARRAY, T_STRUCT, T_FUNC };
 struct type { u8 k, uns, vararg, open, uni; u32 size, align; int n; type *of; sym *m; type *ptr; };	/* m: members or parameters; ptr: the pointer to this type, once made */
 enum { K_VAR, K_FUNC, K_TYPE, K_ENUM, K_TAG };
-struct sym { name *nm; type *t; sym *next, *up, *hide, *par_next; int off, v; u32 weight; u8 kind, glob, bss, taken, reg, def, lev, par; int calls; };
+struct sym { name *nm; type *t; sym *next; int off, v; sym *up, *hide, *par_next; u32 weight; u8 kind, glob, bss, taken, reg, def, lev, par; };
+#define MEMBER 20	/* members and the parameters of types end after v */
 struct name { name *next; sym *s, *tag; struct macro *mac; u32 h; short kw; u8 busy; char s_[]; };
 enum { N_NUM, N_VAR, N_FUNC, N_ADDR, N_DEREF, N_CALL, N_ASSIGN, N_COND, N_LAND, N_LOR, N_NOT, N_NEG, N_COM, N_CAST, N_COMMA,
 	N_ADD, N_SUB, N_MUL, N_DIV, N_MOD, N_AND, N_OR, N_XOR, N_SHL, N_SHR, N_LT, N_LE, N_GT, N_GE, N_EQ, N_NE,
@@ -14,7 +15,7 @@ extern type t_void, t_bool, t_char, t_uchar, t_short, t_ushort, t_int, t_uint, t
 extern const char *file_; extern int line_; extern int depth_;		/* where errors are; how many loops around */
 extern u8 *data_; extern u32 ndata; extern int nuser;	/* labels of the front end: 0.. */
 void die(const char *msg, const char *name) __attribute__((noreturn));
-void *mem(u32 n), *tmp_(u32 n); void drop_trees(void); name *intern(const char *s, u32 n); char *whole(const char *path, u32 *n);
+void *mem(u32 n), *tmp_(u32 n); void drop_trees(void); name *intern(const char *s, u32 n); char *whole(const char *path, u32 *n, u32 *room);
 type *ptr_to(type *t), *array_of(type *t, int n), *func_of(type *ret); int isint(type *t), scalar(type *t), num_(type *t);
 node *mk(int op, type *t, node *a, node *b), *number(int v, type *t), *real(float f), *var(sym *s), *decay(node *n), *addr_of(node *n), *deref(node *n), *cast(node *n, type *t), *binary(int op, node *a, node *b),
 	*assign(node *l, node *r), *update(int op, node *l, node *r, int post), *call(node *f, node *args, int nargs), *text(const char *s, u32 n), *truth(node *n), *cond(node *c, node *a, node *b), *member(node *n, name *m);

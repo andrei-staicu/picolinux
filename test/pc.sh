@@ -53,7 +53,7 @@ long qexec(long nr, const char *path, char *const *argv, char *const *envp)
 	fd = r; r = rawsys(NR_read, fd, b, 100); rawsys(NR_close, fd); b[r > 0 ? r : 0] = 0;
 	{ struct stat64 st; rawsys(NR_stat64, path, &st); if (!(st.mode & 0111)) return -13; }
 	a[k++] = "qemu-arm";
-	if (b[0] == '#' && b[1] == '!') { char *p = b + 2, *q; while (*p == ' ') p++; for (q = p; *q && *q != '\n' && *q != ' '; q++) ; *q = 0; a[k++] = "-0"; a[k++] = p; a[k++] = p; a[k++] = (char *)path; for (i = 1; argv[i]; i++) a[k++] = argv[i]; }
+	if (b[0] == '#' && b[1] == '!') { char *p = b + 2, *q; while (*p == ' ') p++; for (q = p; *q && *q != '\n' && *q != ' '; q++) ; { char *o = *q == ' ' ? q + 1 : NULL; *q = 0; if (o) for (q = o; *q && *q != '\n'; q++) ; *q = 0; a[k++] = "-0"; a[k++] = p; a[k++] = p; if (o) a[k++] = o; } a[k++] = (char *)path; for (i = 1; argv[i]; i++) a[k++] = argv[i]; }
 	else if (b[0] == 'b' && b[1] == 'F') { a[k++] = "-0"; a[k++] = argv[0]; a[k++] = "/lib/flat"; a[k++] = (char *)path; for (i = 1; argv[i] && k < 78; i++) a[k++] = argv[i]; }
 	else if (b[0] != 0x7f) return -8;
 	else { a[k++] = "-0"; a[k++] = argv[0]; a[k++] = (char *)path; for (i = 1; argv[i] && k < 78; i++) a[k++] = argv[i]; }
@@ -65,7 +65,7 @@ cd "$D/../user"
 arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DVERSION='"pc"' \
 	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -I. -o "$R/bin/sh" "$O/start.S" "$O/exec.c" \
 	lib.c ctl.c tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c -lgcc
-for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
+for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | grep -v other_main | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 cp -r etc share/* "$R/usr/share/"; cp etc/* "$R/etc/"; ln -s bin "$R/sbin"; ln -s ../bin "$R/usr/bin"; ln -s /data/local "$R/usr/local"
 Q=$(which qemu-arm); cp "$Q" "$R/"; for l in $(ldd "$Q" | grep -o '/[^ ]*'); do case $l in */ld-*) mkdir -p "$R$(dirname $l)"; cp -L $l "$R$l";; *) cp -L $l "$R/lib/";; esac; done
 mount -t proc proc "$R/proc" || true; for n in null,1,3 zero,1,5 tty,5,0 urandom,1,9; do IFS=, read a b c <<< $n; mknod -m 666 "$R/dev/$a" c $b $c; done

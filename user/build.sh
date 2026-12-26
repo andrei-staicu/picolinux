@@ -6,13 +6,15 @@ CF="-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -n
  -fpic -msingle-pic-base -mpic-register=r10 -mno-pic-data-is-text-relative -ffunction-sections -fno-merge-constants -fsection-anchors -fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls"
 link() { # NAME STACK SOURCES..
 	n=$1; st=$2; shift 2
-	arm-none-eabi-gcc $CF -Wl,--gc-sections,--emit-relocs,-z,max-page-size=4,--no-warn-rwx-segments -T user.ld -o $O/$n.elf start.S lib.c ctl.c "$@" -lgcc
+	arm-none-eabi-gcc $CF -I. -Wl,--gc-sections,--emit-relocs,-z,max-page-size=4,--no-warn-rwx-segments -T user.ld -o $O/$n.elf start.S lib.c ctl.c "$@" -lgcc
 	python3 ../tools/mkflat.py $O/$n.elf $R/bin/$n $st; chmod 755 $R/bin/$n
 }
 # data + bss + stack + arguments must stay under 8 KB, or every process takes 12
 link sh 3584 tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c
 link init 2400 initapp.c init.c
-for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
+link cc 12288 ../cc/apps.c ../cc/gen.c ../cc/c.c ../cc/pico.c; ln $R/bin/cc $R/bin/picoline
+mkdir -p $R/usr/include $R/usr/lib; cp -r ../libc/include/* $R/usr/include/; cp $O/libc.names $R/usr/lib/
+for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | grep -v other_main | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 cp -r etc share/* $S/; sed -i "s/@VERSION@/$VERSION/" $S/os-release; chmod 755 $S/examples/*.sh $S/etc/rc.local
 gzip -9nc index.html > $S/index.html.gz
 for f in $S/etc/* $S/os-release; do ln $f $R/etc/; done	# used only when /data cannot be mounted

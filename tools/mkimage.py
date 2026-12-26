@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Lays boot stage, device tree, kernel and root filesystem out in flash; writes .bin and .uf2."""
+"""Lays boot stage, device tree, kernel, root filesystem and C library out in flash; writes .bin and .uf2."""
 import struct, sys, zlib
-boot, dtb, kern, root, out = sys.argv[1:]
-parts = [(0, boot, 0x7f000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0x100000), (0x180000, root, 0x80000)]
+boot, dtb, kern, root, libc, out = sys.argv[1:]
+parts = [(0, boot, 0x7f000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0xe0000), (0x160000, libc, 0x20000), (0x180000, root, 0x80000)]
 img = bytearray()
 for off, path, room in parts:
     d = open(path, 'rb').read()

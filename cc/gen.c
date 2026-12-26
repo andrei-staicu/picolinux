@@ -7,18 +7,20 @@ const char *file_; int line_, depth_, nlabel;
 /* ---- memory: never given back, the program ends soon ---- */
 static char *at_, *end_;
 static char *more_(u32 n) { long r = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); if (BADPTR(r)) die("out of memory", NULL); return (char *)r; }
-void *mem(u32 n) { char *p; n = (n + 3) & ~3u; if (n > 2048) return more_(n); if (at_ + n > end_) at_ = more_(8192), end_ = at_ + 8192; p = at_; at_ += n; return p; }
+void *mem(u32 n) { char *p; n = (n + 3) & ~3u; if (n > 1024) return more_((n + 4095) & ~4095); if (at_ + n > end_) at_ = more_(4096), end_ = at_ + 4096; p = at_; at_ += n; return p; }
 /* trees live until the function is written */
-struct pool { struct pool *next; char b[8184]; }; static struct pool *pool_, *full; static u32 used = 8184;
-void *tmp_(u32 n) { void *p; n = (n + 3) & ~3u; if (n > 8184) return more_(n); if (used + n > 8184) { struct pool *q = full; if (q) full = q->next; else q = (struct pool *)more_(8192); q->next = pool_; pool_ = q; used = 0; } p = pool_->b + used; memset(p, 0, n); used += n; return p; }
-void drop_trees(void) { while (pool_) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = 8184; }
+struct pool { struct pool *next; char b[4092]; }; static struct pool *pool_, *full; static u32 used = 4092;
+void *tmp_(u32 n) { void *p; n = (n + 3) & ~3u; if (n > 4092) return more_(n); if (used + n > 4092) { struct pool *q = full; if (q) full = q->next; else q = (struct pool *)more_(4096); q->next = pool_; pool_ = q; used = 0; } p = pool_->b + used; memset(p, 0, n); used += n; return p; }
+void drop_trees(void) { while (pool_) { struct pool *q = pool_; pool_ = q->next; q->next = full; full = q; } used = 4092; }
 void die(const char *m, const char *nm)
-{ flush(); ofd = 2; if (file_) pf("%s:%d: ", file_, line_); ps("error: "); if (nm) { for (; *m; m++) if (*m == '@') ps(nm); else pc(*m); } else ps(m); pc('\n'); flush(); sys(NR_exit, 1); for (;;) ; }
+{ flush(); ofd = 2; if (file_) pf("%s:%d: ", file_, line_); ps("error: "); if (nm) { for (; *m; m++) if (*m == '@') ps(nm); else pc(*m); } else ps(m); pc('\n');
+  if (file_) { u32 n; int l = line_; const char *f = file_; char *t; file_ = NULL; if ((t = whole(f, &n, NULL))) { while (--l > 0 && (t = strchr(t, '\n'))) t++; if (t) { while (*t == ' ' || *t == '\t') t++; if (*t) { ps("    "); for (l = 0; *t && *t != '\n' && l < 100; l++) pc(*t++); pc('\n'); } } } }
+  flush(); sys(NR_exit, 1); for (;;) ; }
 static name *names_[128];
 name *intern(const char *s, u32 n) { u32 h = n, i; name *p; for (i = 0; i < n; i++) h = h * 31 + s[i]; for (p = names_[h & 127]; p; p = p->next) if (p->h == h && !strncmp(p->s_, s, n) && !p->s_[n]) return p; p = mem(sizeof *p + n + 1); p->h = h; memcpy(p->s_, s, n); p->next = names_[h & 127]; return names_[h & 127] = p; }
-char *whole(const char *path, u32 *n) { int fd = sys(NR_open, path, 0, 0); char *b; if (fd < 0) return NULL; b = readall(fd, n, NULL); sys(NR_close, fd); if (!b) die("out of memory", NULL); return b; }
+char *whole(const char *path, u32 *n, u32 *room) { int fd = sys(NR_open, path, 0, 0); char *b; if (fd < 0) return NULL; b = readall(fd, n, room); sys(NR_close, fd); if (!b) die("out of memory", NULL); return b; }
 struct grow { u8 *p; u32 n, room; };
-static void grow(struct grow *g, u32 n) { if (g->n + n > g->room) { u32 r = g->room ? g->room * 2 : 8192; u8 *q; while (r < g->n + n) r *= 2; q = (u8 *)more_(r); memcpy(q, g->p, g->n); if (g->p) sys(NR_munmap, g->p, g->room); g->p = q; g->room = r; } }
+static void grow(struct grow *g, u32 n) { if (g->n + n > g->room) { u32 r = g->room ? g->room * 2 : 4096; u8 *q; while (r < g->n + n) r *= 2; q = (u8 *)more_(r); memcpy(q, g->p, g->n); if (g->p) sys(NR_munmap, g->p, g->room); g->p = q; g->room = r; } }
 static struct grow T, D, R, F, L;		/* text, data, relocations, places to fill in, labels of a function */
 u32 nbss = 640; u8 *data_; u32 ndata;
 /* ---- types ---- */
@@ -27,7 +29,7 @@ type *array_of(type *t, int n) { type *p = mem(sizeof *p); p->k = T_ARRAY; p->of
 type *func_of(type *r) { type *p = mem(sizeof *p); p->k = T_FUNC; p->of = r; p->size = p->align = 1; return p; }
 int isint(type *t) { return t->k >= T_BOOL && t->k <= T_INT; } int num_(type *t) { return isint(t) || t->k == T_FLOAT; } int scalar(type *t) { return num_(t) || t->k == T_PTR; }
 /* ---- symbols ---- */
-static sym *scope_, *locals; static int level; static sym *globals;
+static sym *scope_, *locals; static int level;
 void enter(void) { level++; } void leave_(void) { for (; scope_ && scope_->lev == level; scope_ = scope_->up) if (scope_->kind == K_TAG) scope_->nm->tag = scope_->hide; else scope_->nm->s = scope_->hide; level--; }
 sym *declare(name *nm, type *t, int kind) { sym *s = mem(sizeof *s); s->nm = nm; s->t = t; s->kind = kind; s->lev = level; if (nm) { if (kind == K_TAG) s->hide = nm->tag, nm->tag = s; else s->hide = nm->s, nm->s = s; s->up = scope_; scope_ = s; } return s; }
 sym *local(name *nm, type *t) { sym *s = declare(nm, t, K_VAR); s->next = locals; locals = s; return s; }
@@ -171,11 +173,10 @@ node *call(node *f, node *args, int nargs)	/* args in order, linked by next; the
 	for (q = &list, a = args, p = t->m; a; a = n) {
 		n = a->next; if (p) a = cast(a, p->t), p = p->next; else if (!t->vararg && !t->open) die("too many arguments for '@'", f->op == N_FUNC ? f->s->nm->s_ : "the function"); else a = promote(a);
 		if (a->t->k == T_STRUCT) die("structures are passed by address here: use &", NULL);
-		if (a->next || a->op == N_NUM) { node *c = tmp_(sizeof *c); *c = *a; a = c; }
-		a->next = NULL; { node *w = mk(N_COMMA, a->t, a, NULL); *q = w; q = &w->next; } i++;
+		a->next = NULL; *q = a; q = &a->next; i++;
 	}
 	if (p && !t->open) die("too few arguments for '@'", f->op == N_FUNC ? f->s->nm->s_ : "the function");
-	n = mk(N_CALL, t->of, f, list); n->v = i; if (f->op == N_FUNC) f->s->calls++; (void)nargs; return n;
+	n = mk(N_CALL, t->of, f, list); n->v = i; (void)nargs; return n;
 }
 node *text(const char *s, u32 n)
 {
@@ -186,7 +187,7 @@ node *text(const char *s, u32 n)
 }
 /* ---- library ---- */
 static char *libnames;
-int libindex(const char *s) { u32 n; char *p, *e; int i = 0; if (!libnames) { const char *f = env("CC_LIB"); libnames = whole(f ? f : "/usr/lib/libc.names", &n); if (!libnames) die("/usr/lib/libc.names is missing", NULL); } for (p = libnames; *p; p = e + 1, i++) { if (!(e = strchr(p, '\n'))) break; if ((u32)(e - p) == strlen(s) && !strncmp(p, s, e - p)) return i; } return -1; }
+int libindex(const char *s) { u32 n; char *p, *e; int i = 0; if (!libnames) { const char *f = env("CC_LIB"); libnames = whole(f ? f : "/usr/lib/libc.names", &n, NULL); if (!libnames) die("/usr/lib/libc.names is missing", NULL); } for (p = libnames; *p; p = e + 1, i++) { if (!(e = strchr(p, '\n'))) break; if ((u32)(e - p) == strlen(s) && !strncmp(p, s, e - p)) return i; } return -1; }
 sym *library(const char *s, type *t) { name *n = intern(s, strlen(s)); sym *f = mem(sizeof *f); f->nm = n; f->t = t; f->kind = K_FUNC; f->off = -1; if ((f->v = libindex(s)) < 0) die("the library has no '@'", s); return f; }
 /* ---- instructions ---- */
 static void h(u32 x) { grow(&T, 4); T.p[T.n++] = x; T.p[T.n++] = x >> 8; } static void w(u32 a, u32 b) { h(a); h(b); }
@@ -319,10 +320,10 @@ static void gen(node *n, int d, int out)	/* the value of n in register out; r0..
 	case N_CALL: {
 		node *p; int i, na = n->v, simple = 1, onstack = na > 4 ? na - 4 : 0, rest, odd = onstack & 1; node *v[4];
 		if (na > 30) die("at most 30 arguments", NULL);
-		for (i = 0, p = n->b; p; p = p->next, i++) if (i < 4) { v[i] = p->a; if (need(p->a) > 4 - i) simple = 0; } else simple = 0;
+		for (i = 0, p = n->b; p; p = p->next, i++) if (i < 4) { v[i] = p; if (need(p) > 4 - i) simple = 0; } else simple = 0;
 		if (simple) for (i = 0; i < na; i++) gen(v[i], i, i);
 		else {	/* the last first onto the stack; then r0..r3 are taken off it */
-			node *all[32]; for (i = 0, p = n->b; p; p = p->next) all[i++] = p->a;
+			node *all[32]; for (i = 0, p = n->b; p; p = p->next) all[i++] = p;
 			if (odd) h(0xb081);
 			for (i = na; i-- > 0; ) gen(all[i], 0, 0), push(0);
 			rest = na < 4 ? na : 4; h(0xbc00 | ((1 << rest) - 1));
@@ -441,7 +442,7 @@ static u32 place(sym *s, int v, u32 nt, u32 nd) { if (s->kind == K_FUNC) { if (!
 static void putmov(u8 *q, u32 v) { u32 save = T.n; T.n = q - T.p; { int d = q[3] & 15; movw(d, v & 0xffff); movt(d, v >> 16); } T.n = save; }
 static u32 start(sym *m)
 {
-	u32 s = T.n; fill(5, T.n, 0, NULL); movw(9, 0); movt(9, 0); rrr(8, 0, 9, 9, 10, 0, 0); movw(11, 0x0008); movt(11, 0x101f); h(0x4669);
+	u32 s = T.n; fill(5, T.n, 0, NULL); movw(9, 0); movt(9, 0); rrr(8, 0, 9, 9, 10, 0, 0); movw(11, 0x0008); movt(11, 0x1016); h(0x4669);
 	fill(3, T.n, 0, m); movw(0, 0); movt(0, 0); h(0x4478); w(0xf8db, 0xc000); h(0x4760); return s;
 }
 static int write_all(int fd, const void *b, u32 n) { const char *p = b; while (n) { long r = sys(NR_write, fd, p, n); if (r <= 0) return -1; p += r; n -= r; } return 0; }

@@ -226,4 +226,7 @@ A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and dis
 A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_main, "[wait]|the BOOTSEL button") A("temp", temp_main, "|chip temperature") A("peek", peek_main, "ADDR [COUNT]|reads registers") A("poke", poke_main, "ADDR VALUE|writes a register")
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
 A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write]|breaks on purpose")
+GROUP("Programs")	/* in a binary of their own, ../cc */
+int other_main(int c, char **v) { (void)c; (void)v; return 127; }
+A("cc", other_main, "[-r] [-o NAME] FILE.c.. [ARGS]|C compiler; -r also runs the program") A("picoline", other_main, "[-o NAME] FILE.pico [ARGS]|runs a Picoline program, or makes a command of it")
 __asm__(".pushsection .rodata.applets,\"a\"\n.word 0, 0\n.popsection\n");

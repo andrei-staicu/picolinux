@@ -6,7 +6,7 @@ static u32 file(const char *p, char *to, u32 room) { int fd = sys(NR_open, p, 0,
 int cmain(int argc, char **argv, char **envp)
 {
 	static char buf[300000]; u8 *h = (u8 *)buf, *m; u32 ds, de, be_, rs, rn, i, text; static u32 args[3]; const char *l = "/lib/libc.bin";
-	m = (u8 *)sys(NR_mmap2, 0x101f0000, 0x10000, 7, 0x32, -1, 0); if (!file(l, (char *)m, 0x10000)) return 126;
+	m = (u8 *)sys(NR_mmap2, 0x10160000, 0x10000, 7, 0x32, -1, 0); if (!file(l, (char *)m, 0x10000)) return 126;
 	if (!file(argv[1], buf, sizeof buf)) return 127;
 	ds = be(h + 12); de = be(h + 16); be_ = be(h + 20); rs = be(h + 28); rn = be(h + 32); text = ds - 64;
 	m = (u8 *)sys(NR_mmap2, 0, be_ + 65536, 7, 0x22, -1, 0); memcpy(m, h + 64, text); { u8 *d = m + ((text + 32 + 31) & ~31u); d += 1024; memcpy(d, h + ds, de - ds);

@@ -5,8 +5,8 @@ enum { T_EOF, T_NUM = 128, T_REAL, T_STR, T_NAME, T_INC, T_DEC, T_ARROW, T_SHL, 
 enum { W_NONE, W_VOID, W_CHAR, W_SHORT, W_INT, W_LONG, W_FLOAT, W_DOUBLE, W_SIGNED, W_UNSIGNED, W_BOOL, W_STRUCT, W_UNION, W_ENUM, W_TYPEDEF, W_STATIC, W_EXTERN, W_CONST, W_VOLATILE, W_INLINE, W_REGISTER, W_RESTRICT, W_AUTO, W_ATTR, W_LAST,
 	W_IF, W_ELSE, W_WHILE, W_FOR, W_DO, W_RETURN, W_BREAK, W_CONTINUE, W_SWITCH, W_CASE, W_DEFAULT, W_GOTO, W_SIZEOF };
 static const char words[] = "void\0char\0short\0int\0long\0float\0double\0signed\0unsigned\0_Bool\0struct\0union\0enum\0typedef\0static\0extern\0const\0volatile\0inline\0register\0restrict\0auto\0__attribute__\0\001\0if\0else\0while\0for\0do\0return\0break\0continue\0switch\0case\0default\0goto\0sizeof\0";
-struct macro { const char *body; u32 len; int nargs; name *arg[12]; };		/* nargs -1: without brackets */
-struct input { struct input *up; const char *p, *end, *file; int line, plain; u8 bol; name *busy; };
+struct macro { const char *body; u32 len; int nargs; name *arg[]; };		/* nargs -1: without brackets */
+struct input { struct input *up; const char *p, *end, *file; char *base; u32 room; int line, plain; u8 bol; name *busy; };
 static struct input *in; static int tok, tint, wantmac = 1; static name *tnm; static float treal; static char *tstr; static u32 tlen; static type *numt;
 static int ifs[24], nif;	/* 1: this part counts, 0: not yet, 2: had its turn */
 static int idc(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9'); }
@@ -79,21 +79,22 @@ static void expand(const char *p, const char *e, struct buf *o)
 static int constant(void); static void next(void); static node *expr(void);
 static void define(const char *p, const char *e)
 {
-	struct macro *m = mem(sizeof *m); u32 n = 0; name *nm; p = blank(p, e, 0); while (p + n < e && idc(p[n])) n++; if (!n) die("#define needs a name", NULL);
-	nm = intern(p, n); p += n; m->nargs = -1;
-	if (p < e && *p == '(') { m->nargs = 0; for (p = blank(p + 1, e, 0); p < e && *p != ')'; p = blank(p, e, 0)) { for (n = 0; p + n < e && idc(p[n]); n++) ; if (!n && *p == '.') { m->arg[m->nargs++] = intern("__VA_ARGS__", 11); p += 3; continue; } if (!n || m->nargs == 12) die("this is not a good #define", NULL); m->arg[m->nargs++] = intern(p, n); p = blank(p + n, e, 0); if (*p == ',') p++; } p++; }
-	p = blank(p, e, 0); m->body = p; m->len = p < e ? e - p : 0; while (m->len && (u8)p[m->len - 1] <= ' ') m->len--;
+	struct macro *m; name *args[12]; int na = -1; u32 n = 0; name *nm; p = blank(p, e, 0); while (p + n < e && idc(p[n])) n++; if (!n) die("#define needs a name", NULL);
+	nm = intern(p, n); p += n;
+	if (p < e && *p == '(') { na = 0; for (p = blank(p + 1, e, 0); p < e && *p != ')'; p = blank(p, e, 0)) { for (n = 0; p + n < e && idc(p[n]); n++) ; if (!n && *p == '.') { args[na++] = intern("__VA_ARGS__", 11); p += 3; continue; } if (!n || na == 12) die("this is not a good #define", NULL); args[na++] = intern(p, n); p = blank(p + n, e, 0); if (*p == ',') p++; } p++; }
+	p = blank(p, e, 0); n = p < e ? e - p : 0; while (n && (u8)p[n - 1] <= ' ') n--;
+	m = mem(sizeof *m + (na > 0 ? na : 0) * sizeof(name *)); m->nargs = na; memcpy(m->arg, args, (na > 0 ? na : 0) * sizeof(name *)); { char *b = mem(n + 1); memcpy(b, p, n); m->body = b; m->len = n; }	/* the file is given back at its end */
 	nm->mac = m;
 }
 void c_define(const char *s) { u32 n = strlen(s); char *b = mem(n + 4); memcpy(b, s, n + 1); { char *q = strchr(b, '='); if (q) *q = ' '; else memcpy(b + n, " 1", 3), n += 2; } define(b, b + n); }
 static void include(const char *p, const char *e)
 {
-	char path[128], q = *p == '<' ? '>' : '"'; const char *f; char *b; u32 n = 0, k = 0, len; if (*p != '<' && *p != '"') die("#include needs <name> or \"name\"", NULL);
+	char path[128], q = *p == '<' ? '>' : '"'; const char *f; char *b; u32 n = 0, k = 0, len, room; if (*p != '<' && *p != '"') die("#include needs <name> or \"name\"", NULL);
 	for (p++; p + n < e && p[n] != q; n++) ; if (n > 80) die("this name is too long", NULL);
-	if (q == '"') { f = in->file; for (len = strlen(f); len && f[len - 1] != '/'; len--) ; if (len < 40) { memcpy(path, f, len); k = len; } memcpy(path + k, p, n); path[k + n] = 0; if ((b = whole(path, &len))) goto got; }
+	if (q == '"') { f = in->file; for (len = strlen(f); len && f[len - 1] != '/'; len--) ; if (len < 40) { memcpy(path, f, len); k = len; } memcpy(path + k, p, n); path[k + n] = 0; if ((b = whole(path, &len, &room))) goto got; }
 	{ const char *inc = env("CC_INCLUDE"); if (!inc) inc = "/usr/include/"; k = strlen(inc); memcpy(path, inc, k); memcpy(path + k, p, n); path[k + n] = 0; }
-	if (!(b = whole(path, &len))) { path[k + n] = 0; die("there is no file '@'", path + k); }
-got:	{ char *c = mem(strlen(path) + 1); struct input *i; int depth = 0; for (i = in; i; i = i->up) depth++; if (depth > 12) die("these files include each other", NULL); memcpy(c, path, strlen(path) + 1); { static name *seen[40]; static int ns; name *t = intern(c, strlen(c)); int j; for (j = 0; j < ns; j++) if (seen[j] == t && strstr(b, "#pragma once")) return; if (ns < 40) seen[ns++] = t; } push_text(b, len, c, 1); }
+	if (!(b = whole(path, &len, &room))) { path[k + n] = 0; die("there is no file '@'", path + k); }
+got:	{ char *c = mem(strlen(path) + 1); struct input *i; int depth = 0; for (i = in; i; i = i->up) depth++; if (depth > 12) die("these files include each other", NULL); memcpy(c, path, strlen(path) + 1); { static name *seen[40]; static int ns; name *t = intern(c, strlen(c)); int j; for (j = 0; j < ns; j++) if (seen[j] == t && strstr(b, "#pragma once")) return; if (ns < 40) seen[ns++] = t; } push_text(b, len, c, 1); in->base = b; in->room = room; }
 }
 static void directive(void)
 {
@@ -127,7 +128,7 @@ static void next(void)
 	const char *p, *e; int c;
 again:	if (!in) { tok = T_EOF; return; }
 	for (p = in->p, e = in->end; ; p++) {
-		if (p >= e) { in->p = p; if (in->plain && !in->up) { tok = T_EOF; return; } in = in->up; if (in) goto again; if (nif) die("an #if has no #endif", NULL); tok = T_EOF; return; }
+		if (p >= e) { in->p = p; if (in->plain && !in->up) { tok = T_EOF; return; } if (in->base) sys(NR_munmap, in->base, in->room); in = in->up; if (in) goto again; if (nif) die("an #if has no #endif", NULL); tok = T_EOF; return; }
 		c = *p; if (c == '\n') { if (!in->plain) in->line++; in->bol = 1; continue; } if ((u8)c <= ' ') continue;
 		if (c == '\\' && p + 1 < e && p[1] == '\n') { p++; if (!in->plain) in->line++; continue; }
 		if (c == '/' && p + 1 < e && p[1] == '/') { while (p < e && *p != '\n') p++; p--; continue; }
@@ -181,8 +182,8 @@ static type *structure(int uni)
 	next(); q = &t->m;
 	while (!skip('}')) {
 		int st; type *b = base(&st);
-		if (skip(';')) { if (b->k == T_STRUCT) { sym *m; u32 o; size = uni ? 0 : (size + b->align - 1) & ~(b->align - 1); o = size; for (m = b->m; m; m = m->next) { sym *c = mem(sizeof *c); *c = *m; c->off += o; c->next = NULL; *q = c; q = &c->next; } if (b->align > al) al = b->align; if (uni) { if (b->size > t->size) t->size = b->size; } else size = o + b->size; } continue; }
-		do { name *n = NULL; type *u = declarator(b, &n, NULL); sym *m = mem(sizeof *m); if (tok == ':') die("bit fields are not supported", NULL); if (!n) die("a member needs a name", NULL); if (u->k == T_FUNC || (!u->size && u->k != T_ARRAY) || u->k == T_VOID) die("'@' has a type without a size", n->s_); m->nm = n; m->t = u; m->off = uni ? 0 : (size + u->align - 1) & ~(u->align - 1); if (uni) { if (u->size > t->size) t->size = u->size; } else size = m->off + u->size; if (u->align > al) al = u->align; *q = m; q = &m->next; } while (skip(','));
+		if (skip(';')) { if (b->k == T_STRUCT) { sym *m, *whole_ = mem(MEMBER); u32 o; size = uni ? 0 : (size + b->align - 1) & ~(b->align - 1); o = size; whole_->t = b; whole_->off = o; *q = whole_; q = &whole_->next; for (m = b->m; m; m = m->next) { sym *c = mem(MEMBER); memcpy(c, m, MEMBER); c->off += o; c->next = NULL; c->v = 1;	/* its members are reached by name, but filled as one */ *q = c; q = &c->next; } if (b->align > al) al = b->align; if (uni) { if (b->size > t->size) t->size = b->size; } else size = o + b->size; } continue; }
+		do { name *n = NULL; type *u = declarator(b, &n, NULL); sym *m = mem(MEMBER); if (tok == ':') die("bit fields are not supported", NULL); if (!n) die("a member needs a name", NULL); if (u->k == T_FUNC || (!u->size && u->k != T_ARRAY) || u->k == T_VOID) die("'@' has a type without a size", n->s_); m->nm = n; m->t = u; m->off = uni ? 0 : (size + u->align - 1) & ~(u->align - 1); if (uni) { if (u->size > t->size) t->size = u->size; } else size = m->off + u->size; if (u->align > al) al = u->align; *q = m; q = &m->next; } while (skip(','));
 		need_(';');
 	}
 	if (!t->m) die("this structure is empty", NULL);
@@ -218,7 +219,7 @@ static type *suffix(type *t, sym **par)
 			name *n = NULL; int st; type *p; sym *s; if (skip(T_DOTS)) { f->vararg = 1; break; }
 			p = declarator(base(&st), &n, NULL); if (p->k == T_VOID) { if (tok != ')') die("a parameter cannot be void", NULL); break; }
 			if (p->k == T_ARRAY) p = ptr_to(p->of); if (p->k == T_FUNC) p = ptr_to(p); if (p->k == T_STRUCT) die("structures are passed by address here: use a pointer", NULL);
-			s = mem(sizeof *s); s->nm = n; s->t = p; *q = s; q = &s->next; if (!skip(',')) break;
+			s = mem(MEMBER); s->nm = n; s->t = p; *q = s; q = &s->next; if (!skip(',')) break;
 		}
 		need_(')'); f->of = suffix(t, NULL); if (f->of->k == T_STRUCT) die("a structure cannot be a result here: use a pointer", NULL); if (par) *par = f->m; return f;
 	}
@@ -253,13 +254,14 @@ static node *postfix(node *n)
 {
 	for (;;) {
 		if (skip('[')) { node *i = expr(); need_(']'); n = deref(binary(N_ADD, n, i)); }
-		else if (skip('(')) { node *first = NULL, **q = &first; int k = 0; while (tok != ')') { node *a = decay(assignment()), *c = tmp_(sizeof *c); *c = *a; c->next = NULL; *q = c; q = &c->next; k++; if (!skip(',')) break; } need_(')'); n = call(n, first, k); }
+		else if (skip('(')) { node *first = NULL, **q = &first; int k = 0; while (tok != ')') { node *a = decay(assignment()); a->next = NULL; *q = a; q = &a->next; k++; if (!skip(',')) break; } need_(')'); n = call(n, first, k); }
 		else if (skip('.')) { if (tok != T_NAME) die("a name is missing here", NULL); n = member(n, tnm); next(); } else if (skip(T_ARROW)) { if (tok != T_NAME) die("a name is missing here", NULL); n = member(deref(n), tnm); next(); }
 		else if (tok == T_INC || tok == T_DEC) { n = update(tok == T_INC ? N_ADD : N_SUB, n, number(1, &t_int), 1); next(); } else return n;
 	}
 }
 static node *arith(node *n) { n = decay(n); return isint(n->t) && n->t->size < 4 ? cast(n, &t_int) : n; }
 static void initialise(sym *s, type *t, u32 off, node ***q);
+static type *sized(type *t);
 static node *unary(void)
 {
 	node *n; int t = tok;
@@ -271,7 +273,7 @@ static node *unary(void)
 	case T_INC: case T_DEC: next(); return update(t == T_INC ? N_ADD : N_SUB, unary(), number(1, &t_int), 0);
 	case '(': { next(); if (istype()) {
 		type *y = type_name(); need_(')');
-		if (tok == '{') { sym *s; node *list = NULL, **q = &list, *r; if (!curf) die("this is only possible inside functions", NULL); s = local(NULL, y); if (y->open) die("give the array a size here", NULL); s->taken = 1; initialise(s, y, 0, &q); r = var(s); for (n = list; n; n = n->next) { node *c = tmp_(sizeof *c); *c = *n->a; r = mk(N_COMMA, r->t, c, r); } /* the order does not matter */ if (y->k == T_ARRAY || y->k == T_STRUCT) { node *a = addr_of(var(s)); node *z = r; while (z->op == N_COMMA && z->b->op == N_COMMA) z = z->b; if (z->op == N_COMMA) z->b = a; else r = a; for (z = r; z->op == N_COMMA; z = z->b) z->t = a->t; r = deref(r); r->t = y; } return postfix(r); }
+		if (tok == '{') { sym *s; node *list = NULL, **q = &list, *r; if (!curf) die("this is only possible inside functions", NULL); y = sized(y); s = local(NULL, y); s->taken = 1; initialise(s, y, 0, &q); r = var(s); for (n = list; n; n = n->next) { node *c = tmp_(sizeof *c); *c = *n->a; r = mk(N_COMMA, r->t, c, r); } /* the order does not matter */ if (y->k == T_ARRAY || y->k == T_STRUCT) { node *a = addr_of(var(s)); node *z = r; while (z->op == N_COMMA && z->b->op == N_COMMA) z = z->b; if (z->op == N_COMMA) z->b = a; else r = a; for (z = r; z->op == N_COMMA; z = z->b) z->t = a->t; r = deref(r); r->t = y; } return postfix(r); }
 		return cast(unary(), y); }
 		n = expr(); need_(')'); return postfix(n); }
 	}
@@ -289,7 +291,7 @@ static node *assignment(void)
 	node *n = climb(1), *a; if (skip('?')) { a = expr(); need_(':'); return cond(n, a, assignment()); }
 	if (tok == '=') { next(); return assign(n, assignment()); } if (tok >= T_SET + N_ADD && tok <= T_SET + N_SHR) { int op = tok - T_SET; next(); return update(op, n, assignment(), 0); } return n;
 }
-static node *expr(void) { node *n = assignment(), *b; while (skip(',')) { b = assignment(); n = mk(N_COMMA, b->t, n, b); } return n; }
+static node *expr(void) { node *n = assignment(), *b; while (skip(44)) { b = decay(assignment()); n = mk(N_COMMA, b->t, n, b); } return n; }
 /* ---- initial values ---- */
 static void put_static(sym *s, type *t, u32 off, node *n)
 {
@@ -309,20 +311,31 @@ static int length(void)	/* elements of an initialiser for an array without a siz
 	for (; p < e; p++) { p = blank(p, e, 1); if (p >= e) break; if (*p == '"' || *p == '\'') { p = quoted(p, e) - 1; any = 1; continue; } if (*p == '{' || *p == '(' || *p == '[') { if (*p == '[' && !d && !any) die("give the array a size when elements have numbers", NULL); d++; any = 1; } else if (*p == '}' && !d) return n + any; else if (*p == '}' || *p == ')' || *p == ']') d--; else if (*p == ',' && !d) n++, any = 0; else any = 1; }
 	die("'}' is missing here", NULL);
 }
+static sym *after(sym *m) { do m = m->next; while (m && m->v); return m; }
+static type *deeper(type *t, u32 *off)	/* .a[1].b = after the first step */
+{
+	sym *m; int i;
+	for (;;) {
+		if (skip('[')) { i = constant(); need_(']'); if (t->k != T_ARRAY || i < 0 || i >= t->n) die("the array has no such element", NULL); t = t->of; *off += i * t->size; }
+		else if (tok == '.') { next(); if (t->k != T_STRUCT) die("this is not a structure", NULL); for (m = t->m; m && m->nm != tnm; m = m->next) ; if (!m) die("there is no member '@'", tnm->s_); next(); *off += m->off; t = m->t; } else break;
+	}
+	need_('='); return t;
+}
 static void initialise(sym *s, type *t, u32 off, node ***q)
 {
 	int br;
 	if (t->k == T_ARRAY && t->of->size == 1 && (tok == T_STR || (tok == '{' && *blank(in->p, in->end, 1) == '"'))) { u32 i; br = skip('{'); if (tlen > (u32)t->n) die("this text is too long for the array", NULL); for (i = 0; i < (u32)t->n && i < tlen + 1; i++) one(s, t->of, off + i, number(i < tlen ? tstr[i] : 0, &t_int), q); next(); if (br) { skip(','); need_('}'); } return; }
-	if (t->k == T_ARRAY) { int i = 0; br = skip('{'); while (tok != '}' && (br || i < t->n)) { if (br && skip('[')) { i = constant(); need_(']'); need_('='); } if (i >= t->n) die("too many values for this array", NULL); initialise(s, t->of, off + i++ * t->of->size, q); if (!br && i == t->n) break; if (!skip(',')) break; } if (br) need_('}'); return; }
+	if (t->k == T_ARRAY) { int i = 0; br = skip('{'); while (tok != '}' && (br || i < t->n)) { type *u = t->of; u32 o = 0; if (br && skip('[')) { i = constant(); need_(']'); u = deeper(u, &o); } if (i < 0 || i >= t->n) die("too many values for this array", NULL); initialise(s, u, off + o + i++ * t->of->size, q); if (!br && i == t->n) break; if (!skip(',')) break; } if (br) need_('}'); return; }
 	if (t->k == T_STRUCT) {
 		sym *m = t->m; br = tok == '{';
-		if (!br && q) { node *n = assignment(); if (n->t->k == T_STRUCT) { one(s, t, off, n, q); return; } while (m->t->k == T_STRUCT) m = m->t->m; one(s, m->t, off + m->off, n, q); m = t->m->next; if (t->uni) return; while (m && skip(',')) initialise(s, m->t, off + m->off, q), m = m->next; return; }
-		skip('{'); while (tok != '}' && (br || m)) { if (br && tok == '.') { next(); for (m = t->m; m && m->nm != tnm; m = m->next) ; if (!m) die("there is no member '@'", tnm->s_); next(); need_('='); } if (!m) die("too many values for this structure", NULL); initialise(s, m->t, off + m->off, q); m = t->uni ? NULL : m->next; if (!br && !m) break; if (!skip(',')) break; }
+		if (!br && q) { node *n = assignment(); if (n->t->k == T_STRUCT) { one(s, t, off, n, q); return; } while (m->t->k == T_STRUCT) m = m->t->m; one(s, m->t, off + m->off, n, q); m = after(t->m); if (t->uni) return; while (m && skip(',')) initialise(s, m->t, off + m->off, q), m = after(m); return; }
+		skip('{'); while (tok != '}' && (br || m)) { type *u = NULL; u32 o = 0; if (br && tok == '.') { next(); for (m = t->m; m && m->nm != tnm; m = m->next) ; if (!m) die("there is no member '@'", tnm->s_); next(); u = deeper(m->t, &o); } if (!m) die("too many values for this structure", NULL); initialise(s, u ? u : m->t, off + o + m->off, q); m = t->uni ? NULL : after(m); if (!br && !m) break; if (!skip(',')) break; }
 		if (br) need_('}'); return;
 	}
 	br = skip('{'); one(s, t, off, assignment(), q); if (br) { skip(','); need_('}'); }
 }
-static type *sized(type *t) { if (t->k == T_ARRAY && t->open) { if (tok == T_STR) return array_of(t->of, tlen + 1); if (tok == '{') { const char *p = blank(in->p, in->end, 1); if (*p == '"' && t->of->size == 1) { const char *f = p + 1, *e = quoted(p, in->end) - 1; int n = 1; while (f < e) esc(&f), n++; return array_of(t->of, n); } return array_of(t->of, length()); } } return t; }
+static int scalars(type *t) { sym *m; int n = 0; if (t->k == T_ARRAY) return t->n * scalars(t->of); if (t->k != T_STRUCT) return 1; for (m = t->m; m; m = after(m)) { n += scalars(m->t); if (t->uni) break; } return n; }
+static type *sized(type *t) { if (t->k == T_ARRAY && t->open) { if (tok == T_STR) return array_of(t->of, tlen + 1); if (tok == '{') { const char *p = blank(in->p, in->end, 1); if (*p == '"' && t->of->size == 1) { const char *f = p + 1, *e = quoted(p, in->end) - 1; int n = 1; while (f < e) esc(&f), n++; return array_of(t->of, n); } { int n = length(); if ((t->of->k == T_ARRAY && t->of->of->size > 1) || t->of->k == T_STRUCT) if (*p != '{' && *p != '[') { int k = scalars(t->of); n = (n + k - 1) / k; } return array_of(t->of, n); } } } return t; }
 /* ---- statements ---- */
 struct sw { struct sw *up; node *n; type *t; }; static struct sw *sw_; struct lab { struct lab *next; name *nm; int l, def; }; static struct lab *labs;
 static struct lab *labelled(name *n) { struct lab *l; for (l = labs; l; l = l->next) if (l->nm == n) return l; l = tmp_(sizeof *l); l->nm = n; l->l = nuser++; l->next = labs; return labs = l; }
@@ -403,8 +416,8 @@ static void outer(void)
 }
 void c_file(const char *path)
 {
-	u32 n; char *b = whole(path, &n); static u8 ready; if (!b) die("cannot open this file", NULL);
+	u32 n; u32 room; char *b = whole(path, &n, &room); static u8 ready; if (!b) { file_ = NULL; die("cannot open @", path); }
 	if (!ready) { const char *w; int i = 1; ready = 1; for (w = words; *w; w += strlen(w) + 1, i++) intern(w, strlen(w))->kw = i; c_define("__PICOLINUX__"); c_define("__arm__"); c_define("__STDC__"); c_define("__inline=inline"); c_define("__volatile__=volatile"); }
 	if (b[0] == '#' && b[1] == '!') b[0] = b[1] = '/';
-	in = NULL; push_text(b, n, path, 1); next(); while (tok != T_EOF) { if (skip(';')) continue; outer(); }
+	in = NULL; push_text(b, n, path, 1); in->base = b; in->room = room; next(); while (tok != T_EOF) { if (skip(';')) continue; outer(); }
 }
