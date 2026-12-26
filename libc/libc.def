@@ -314,3 +314,6 @@ pl_i2cw pl_i2cw
 pl_pixels pl_pixels
 pl_json pl_json
 pl_new pl_new
+pl_begin pl_begin
+pl_break pl_break
+pl_after pl_after

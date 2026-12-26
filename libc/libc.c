@@ -22,13 +22,14 @@ long syscall(long nr, long a, long b, long c, long d, long e, long f)
 #define SYS(n, a, b, c) syscall(n, (long)(a), (long)(b), (long)(c), 0, 0, 0)
 int *__errno(void) { return &E; }
 /* ---- memory and strings ---- */
-void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; if (!(((u32)a | (u32)b) & 3)) for (; n >= 4; n -= 4, a += 4, b += 4) *(u32 *)a = *(const u32 *)b; while (n--) *a++ = *b++; return d; }
+#define FAST __attribute__((optimize("O2")))	/* what programs spend their time in; the rest is small */
+FAST void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; if (!(((u32)a | (u32)b) & 3)) for (; n >= 4; n -= 4, a += 4, b += 4) *(u32 *)a = *(const u32 *)b; while (n--) *a++ = *b++; return d; }
 void *memmove(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; if (a <= b || a >= b + n) return memcpy(d, s, n); while (n--) a[n] = b[n]; return d; }
-void *memset(void *d, int c, size_t n) { u8 *a = d; for (; n && (u32)a & 3; n--) *a++ = c; { u32 w = (u8)c * 0x01010101u; for (; n >= 4; n -= 4, a += 4) *(u32 *)a = w; } while (n--) *a++ = c; return d; }
+FAST void *memset(void *d, int c, size_t n) { u8 *a = d; for (; n && (u32)a & 3; n--) *a++ = c; { u32 w = (u8)c * 0x01010101u; for (; n >= 4; n -= 4, a += 4) *(u32 *)a = w; } while (n--) *a++ = c; return d; }
 int memcmp(const void *a, const void *b, size_t n) { const u8 *x = a, *y = b; for (; n--; x++, y++) if (*x != *y) return *x - *y; return 0; }
 void *memchr(const void *s, int c, size_t n) { const u8 *p = s; for (; n--; p++) if (*p == (u8)c) return (void *)p; return NULL; }
-size_t strlen(const char *s) { const char *p = s; while (*p) p++; return p - s; }
-int strcmp(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *(u8 *)a - *(u8 *)b; }
+FAST size_t strlen(const char *s) { const char *p = s; for (; (u32)p & 3; p++) if (!*p) return p - s; for (;; p += 4) { u32 w = *(const u32 *)p; if ((w - 0x01010101u) & ~w & 0x80808080u) break; } while (*p) p++; return p - s; }	/* a word at a time: it never crosses a page */
+FAST int strcmp(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *(u8 *)a - *(u8 *)b; }
 int strncmp(const char *a, const char *b, size_t n) { while (n && *a && *a == *b) a++, b++, n--; return n ? *(u8 *)a - *(u8 *)b : 0; }
 int isupper(int c) { return c >= 'A' && c <= 'Z'; } int islower(int c) { return c >= 'a' && c <= 'z'; } int isalpha(int c) { return isupper(c) || islower(c); } int isdigit(int c) { return c >= '0' && c <= '9'; }
 int isalnum(int c) { return isalpha(c) || isdigit(c); } int isspace(int c) { return c == ' ' || (c >= 9 && c <= 13); } int isxdigit(int c) { return isdigit(c) || ((c | 32) >= 'a' && (c | 32) <= 'f'); } int isprint(int c) { return c >= 32 && c < 127; } int ispunct(int c) { return c > 32 && c < 127 && !isalnum(c); }
@@ -46,7 +47,7 @@ size_t strcspn(const char *s, const char *a) { const char *p = s; while (*p && !
 char *strtok(char *s, const char *sep) { char *e; if (!s) s = S->tok; if (!s) return NULL; s += strspn(s, sep); if (!*s) { S->tok = NULL; return NULL; } e = s + strcspn(s, sep); S->tok = *e ? e + 1 : NULL; *e = 0; return s; }
 /* ---- the heap: first fit in pages from the system; big pieces get their own ---- */
 static struct block *pages(u32 n) { long r = syscall(192, 0, n, 3, 0x22, -1, 0); return r == -1 ? NULL : (struct block *)r; }
-void *malloc(size_t n)
+FAST void *malloc(size_t n)
 {
 	struct block **p, *b, *r; if (n > 0x7ffff000) return NULL;
 	n = (n + 8 + 7) & ~7u; if (n < 16) n = 16;
@@ -60,7 +61,7 @@ void *malloc(size_t n)
 		b->size = 4096 | 1; void free(void *); free((char *)b + 8);
 	}
 }
-void free(void *v)
+FAST void free(void *v)
 {
 	struct block *b = (struct block *)((char *)v - 8), **p, *q = NULL; if (!v) return;
 	if (b->size & 2) { SYS(91, b, b->size & ~3u, 0); return; }
@@ -272,4 +273,4 @@ void led(int on) { pico(on ? "led 1" : "led 0", NULL, 0); }
 #include "../picolyne/src/runtime.c"
 /* Every program begins here. args is what the system left on the stack. */
 void __attribute__((noreturn)) __start(int (*main)(int, char **, char **), int *args)
-{ char **v = (char **)args[1]; S->env = (char **)args[2]; S->argc = args[0]; S->argv = v; S->f[1].fd = 1; S->f[2].fd = 2; S->f[1].wr = S->f[2].wr = 1; S->f[1].buf = S->out; S->f[1].size = 192; S->f[2].buf = S->out + 192; S->f[2].size = 64; S->f[1].line = isatty(1); S->f[2].line = 2; S->seed = 1; exit(main(args[0], v, S->env)); }
+{ char **v = (char **)args[1]; S->env = (char **)args[2]; S->argc = args[0]; S->argv = v; began(); exit(main(args[0], v, S->env)); }
