@@ -2,7 +2,9 @@
  * Filters run in place, keeping only two source rows aside. */
 #include "pico.h"
 #define MAXW 320
+#define FAST __attribute__((optimize("O2")))
 static u32 W, H; static u8 *px;
+int img_raw;				/* always write the PGM, even to a terminal */
 static u8 *const r0 = (u8 *)scratch, *const r1 = (u8 *)scratch + MAXW;	/* unmodified rows y-1, y */
 
 static int clamp(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
@@ -11,7 +13,7 @@ static void *grab(u32 n)
 static int isq(int v) { int r = 0, b = 1 << 20; while (b > v) b >>= 2; while (b) { if (v >= r + b) v -= r + b, r = (r >> 1) + b; else r >>= 1; b >>= 2; } return r; }
 
 enum { BLUR, SHARPEN, EDGES, MEDIAN, EMBOSS };
-static void conv(int op)
+FAST static void conv(int op)
 {
 	u32 x, y;
 	memcpy(r0, px, W); memcpy(r1, px, W);
@@ -99,36 +101,46 @@ static u32 pnum(void)
 	while (ch_ >= '0' && ch_ <= '9') v = v * 10 + ch_ - '0', byte();
 	return v;
 }
+/* Reads a PGM file, or standard input for "-". Returns the pixels, NULL after an error message. */
+static u8 *readpgm(const char *f)
+{
+	u32 n = 0, max; int k; long r;
+	fd_ = f[0] == '-' && !f[1] ? 0 : sys(NR_open, f, 0, 0);
+	if (fd_ < 0) return fail(f, fd_), NULL;
+	if (byte() != 'P' || (byte() != '5' && ch_ != '2')) return fail("only PGM (P5/P2)", 22), NULL;
+	k = ch_; byte(); W = pnum(); H = pnum(); max = pnum();
+	if (!W || !H || W > MAXW || H > 1024 || !max || max > 255) return fail("size (max width 320)", 22), NULL;
+	if (!(px = grab(W * H))) return fail("image", 12), NULL;
+	if (k == '5') while (n < W * H && (r = sys(NR_read, fd_, px + n, W * H - n)) > 0) n += r;
+	else for (; n < W * H && ch_ >= 0; n++) px[n] = pnum();
+	return px;
+}
+static u32 since(struct ts *t0)
+{ struct ts t1; sys(NR_clock_gettime, 1, &t1); return (u32)(t1.s - t0->s) * 1000000 + ((int)t1.ns - (int)t0->ns) / 1000; }
 int img_main(int c, char **v)
 {
-	int i, k; u32 n = 0, max, a[5]; long r = 0; struct ts t0, t1;
+	int i, k; u32 n = 0, a[2]; long r = 0; struct ts t0;
 	if (c < 2) {
 		ps("usage: img FILE.pgm [FILTER..] [> OUT.pgm]\n"
 		   "filters: blur sharpen edges median emboss equalize threshold [N] invert flip half\n"
 		   "try:     img /etc/moon.pgm\n         img /etc/moon.pgm blur edges\n");
 		return 1;
 	}
-	if ((fd_ = sys(NR_open, v[1], 0, 0)) < 0) return fail(v[1], fd_);
-	if (byte() != 'P' || (byte() != '5' && ch_ != '2')) return fail("img: only PGM (P5/P2)", 22);
-	k = ch_; byte(); W = pnum(); H = pnum(); max = pnum();
-	if (!W || !H || W > MAXW || H > 1024 || !max || max > 255) return fail("img: size (max width 320)", 22);
-	if (!(px = grab(W * H))) return fail("img", 12);
-	if (k == '5') while (n < W * H && (r = sys(NR_read, fd_, px + n, W * H - n)) > 0) n += r;
-	else for (; n < W * H && ch_ >= 0; n++) px[n] = pnum();
+	if (!readpgm(v[1])) return 1;
 	sys(NR_clock_gettime, 1, &t0);
 	for (i = 2; i < c; i += k + 1) if ((k = apply(v + i)) < 0) return fail(v[i], 22);
-	sys(NR_clock_gettime, 1, &t1);
-	n = (u32)(t1.s - t0.s) * 1000000 + ((int)t1.ns - (int)t0.ns) / 1000;
-	if (sys(NR_ioctl, 1, 0x5401, scratch) >= 0) {
+	n = since(&t0);
+	if (!img_raw && sys(NR_ioctl, 1, 0x5401, scratch) >= 0) {
 		a[0] = W; a[1] = H;
 		show(); pf("%ux%u", a[0], a[1]);
 		if (c > 2) pf(", filters: %u.%03u ms", n / 1000, n % 1000);
 		pc('\n'); return 0;
 	}
-	pf("P5\n%u %u\n255\n", W, H); flush();
+	pf("P5\n# %u us\n%u %u\n255\n", n, W, H); flush();
 	for (n = 0; n < W * H && (r = sys(NR_write, 1, px + n, W * H - n)) > 0; ) n += r;
 	return r < 0 ? fail("img", r) : 0;
 }
+#include "digit.c"
 /* rx FILE SIZE: raw binary from the terminal (see mac/send.py) */
 int rx_main(int c, char **v)
 {

@@ -5,6 +5,7 @@
 #include "pico/rand.h"
 #include "pico/cyw43_arch.h"
 #include "hardware/sync.h"
+#include "hardware/watchdog.h"
 #include "lwip/tcp.h"
 #include "lwip/dhcp.h"
 #include "lwip/timeouts.h"
@@ -31,7 +32,8 @@ static struct netif *nif;
 struct conn {
 	struct tcp_pcb *pcb;
 	struct pbuf *q;			/* received, not yet consumed */
-	bool peer_gone, run_hold;
+	bool peer_gone, web;
+	uint32_t left;			/* web: body bytes still to come */
 	uint32_t held;			/* input written to the ring but not shown to Linux yet */
 	struct ssh s;
 	uint8_t out[1024], in[512];
@@ -94,7 +96,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 	for (int i = 0; i < NSSH; i++) {
 		struct conn *c = &conn[i];
 		if (c->pcb || c->q || mbx->sess[i].st) continue;
-		c->pcb = pcb; c->peer_gone = false; c->held = 0;
+		c->pcb = pcb; c->peer_gone = c->web = false; c->held = 0;
 		tcp_arg(pcb, c); tcp_recv(pcb, on_recv); tcp_err(pcb, on_err); tcp_nagle_disable(pcb);
 		ip_set_option(pcb, SOF_KEEPALIVE); pcb->keep_idle = 60000; pcb->keep_intvl = 10000; pcb->keep_cnt = 4;
 		ssh_open(&c->s, i);
@@ -103,17 +105,96 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 	tcp_abort(pcb);		/* all sessions taken */
 	return ERR_ABRT;
 }
+/* ---- web page: a request waits here until a Linux session is free to answer it ---- */
+#define NWEB 3
+static struct web { struct tcp_pcb *pcb; struct pbuf *q; bool gone; uint32_t t0; } web[NWEB];
+static struct tcp_pcb *web_pcb;
+static err_t web_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
+{ struct web *w = arg; if (!p) w->gone = true; else if (w->q) pbuf_cat(w->q, p); else w->q = p; return ERR_OK; }
+static void web_err(void *arg, err_t err) { struct web *w = arg; w->pcb = NULL; w->gone = true; }
+static err_t web_accept(void *arg, struct tcp_pcb *pcb, err_t err)
+{
+	if (err != ERR_OK || !pcb) return ERR_VAL;
+	for (struct web *w = web; w < web + NWEB; w++) if (!w->pcb && !w->q) {
+		w->pcb = pcb; w->gone = false; w->t0 = ssh_ms();
+		tcp_arg(pcb, w); tcp_recv(pcb, web_recv); tcp_err(pcb, web_err); return ERR_OK;
+	}
+	tcp_abort(pcb); return ERR_ABRT;
+}
+static void web_drop(struct web *w, const char *why)
+{
+	struct tcp_pcb *pcb = w->pcb;
+	if (pcb) {
+		if (w->q) tcp_recved(pcb, w->q->tot_len);
+		if (why) tcp_write(pcb, why, strlen(why), 0);
+		tcp_arg(pcb, NULL); tcp_recv(pcb, on_recv); tcp_err(pcb, NULL);
+		if (tcp_close(pcb) != ERR_OK) tcp_abort(pcb);
+	}
+	if (w->q) pbuf_free(w->q);
+	memset(w, 0, sizeof *w);
+}
+static void web_poll(struct web *w)
+{
+	static const char bad[] = "HTTP/1.0 400 Bad Request\r\n\r\n", busy[] = "HTTP/1.0 503 Busy\r\n\r\nboth sessions are in use\n";
+	uint32_t age = ssh_ms() - w->t0; uint16_t end, k; char b[96], *p; size_t n; int i;
+	if (!w->pcb && !w->q) return;
+	if (w->gone) { web_drop(w, NULL); return; }
+	if (!w->q || (end = pbuf_memfind(w->q, "\r\n\r\n", 4, 0)) == 0xffff) {
+		if (age > 8000 || (w->q && w->q->tot_len > 1800)) web_drop(w, w->q ? bad : NULL);
+		return;
+	}
+	for (i = 0; i < NSSH && (conn[i].pcb || conn[i].q || mbx->sess[i].st); i++) ;
+	if (i == NSSH) { if (age > 8000) web_drop(w, busy); return; }
+	/* "GET /path HTTP/1.1" becomes "web GET /path LENGTH"; nothing the shell could interpret gets through */
+	memcpy(b, "web ", 4); n = 4 + pbuf_copy_partial(w->q, b + 4, 72, 0); b[n] = 0;
+	p = strstr(b, " HTTP/");
+	if (!p || (strncmp(b + 4, "GET /", 5) && strncmp(b + 4, "POST /", 6))) { web_drop(w, bad); return; }
+	*p = 0;
+	for (p = strchr(b, '/'); *p; p++) if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("/?,=._-", *p))) { web_drop(w, bad); return; }
+	struct conn *c = &conn[i]; char len[8] = "";
+	if ((k = pbuf_memfind(w->q, "ength: ", 7, 0)) < end) pbuf_copy_partial(w->q, len, sizeof len - 1, k + 7);
+	c->left = strtoul(len, NULL, 10); p += sprintf(p, " %lu", (unsigned long)c->left);
+	c->pcb = w->pcb; c->web = true; c->peer_gone = false; c->held = 0; c->s.slot = i; c->s.pty = c->s.dead = false;
+	tcp_recved(c->pcb, end + 4); c->q = pbuf_free_header(w->q, end + 4);
+	tcp_arg(c->pcb, c); tcp_recv(c->pcb, on_recv); tcp_err(c->pcb, on_err);
+	memset(w, 0, sizeof *w);
+	ch_start(&c->s, b, p - b);
+}
+static void web_service(struct conn *c)
+{
+	uint8_t b[256]; size_t n;
+	while (c->q) {
+		n = MIN(MIN(c->q->len, c->left), ch_room(&c->s));
+		if (n) ch_put(&c->s, c->q->payload, n), c->left -= n;
+		else if (!c->left) n = c->q->len;	/* nothing is expected after the body */
+		else break;
+		if (c->pcb) tcp_recved(c->pcb, n);
+		c->q = pbuf_free_header(c->q, n);
+	}
+	while ((n = MIN(ssh_room(&c->s), sizeof b)) && (n = ch_get(&c->s, b, n))) ssh_out(&c->s, b, n);
+	if (ch_exit(&c->s) >= 0) c->s.dead = true;	/* answered: close */
+}
+static int web_listen(bool on)
+{
+	struct tcp_pcb *l;
+	if (!on) { if (web_pcb) tcp_close(web_pcb), web_pcb = NULL; return 0; }
+	if (web_pcb) return 0;
+	l = tcp_new_ip_type(IPADDR_TYPE_ANY);
+	if (!l || tcp_bind(l, IP_ANY_TYPE, 80) != ERR_OK || !(web_pcb = tcp_listen_with_backlog(l, 3))) return -12;
+	tcp_accept(web_pcb, web_accept); return 0;
+}
 static void ssh_service(struct conn *c, int i)
 {
 	struct sess *e = &mbx->sess[i]; struct port *p = &mbx->port[1 + i];
 	if (c->pcb || c->q) {
-		while (c->q && !c->s.dead) {
+		if (c->web) web_service(c);
+		else while (c->q && !c->s.dead) {
 			size_t u = ssh_input(&c->s, c->q->payload, c->q->len);
 			if (!u) break;
 			if (c->pcb) tcp_recved(c->pcb, u);
 			c->q = pbuf_free_header(c->q, u);
 		}
-		ssh_poll(&c->s);
+		if (!c->web) ssh_poll(&c->s);
 		if (c->pcb) tcp_output(c->pcb);
 		if (c->s.dead || c->peer_gone) {
 			struct tcp_pcb *pcb = c->pcb;
@@ -173,12 +254,13 @@ static int join(void) { netif_set_link_up(nif); return dhcp_start(nif); }
 static void leave(void) { dhcp_release_and_stop(nif); netif_set_link_down(nif); }
 static int rssi(void) { return -50; }
 static int led(bool on) { return 0; }
-static int scan(char *r, unsigned max, bool start) { return snprintf(r, max, "done\n-50 1 Retea Test\n"), 0; }
+static int scan(char *r, unsigned max, bool start) { return snprintf(r, max, "done\n-50 1 Test Network\n"), 0; }
 #else
 static int radio_on(void)
 {
 	int ret;
 	if (radio) return 0;
+	watchdog_update();		/* loading the radio firmware takes a while */
 	if ((ret = cyw43_arch_init())) return ret;
 	radio = lwip_up = true;
 	cyw43_arch_enable_sta_mode();
@@ -222,6 +304,7 @@ void net_poll(void)
 	if (!radio) return;
 	radio_poll();
 	for (int i = 0; i < NSSH; i++) ssh_service(&conn[i], i);
+	for (int i = 0; i < NWEB; i++) web_poll(&web[i]);
 	if (!want_wifi) return;
 	st = link_state();
 	if (st == CYW43_LINK_UP && !services) {
@@ -267,9 +350,11 @@ int net_request(const char *q, char *r, unsigned max)
 			r += sprintf(r, "gateway: %s\n", ip4addr_ntoa(netif_ip4_gw(nif)));
 		}
 		for (int i = 0; i < NSSH; i++) n += mbx->sess[i].st != 0;
-		sprintf(r, "ssh: %s, %d of %d sessions\n", listening ? "ssh " HOST ".local" : have_pw ? "waiting" : "off, set a password with passwd", n, NSSH);
+		sprintf(r, "ssh: %s\nweb: %s\nsessions: %d of %d\n", listening ? "ssh pico@" HOST ".local" : have_pw ? "waiting" : "off, set a password with passwd",
+			web_pcb ? "http://" HOST ".local" : "off, web on starts it", n, NSSH);
 		return 0;
 	}
+	if (!strncmp(q, "web ", 4)) return (ret = radio_on()) ? ret : web_listen(q[4] == '1');
 	if (!strcmp(q, "newkey")) { ssh_rand(seed, 32); hex(r, seed, 32); crypto_wipe(seed, 32); return 0; }
 	if (!strncmp(q, "key ", 4)) {
 		if (strlen(q) < 68 || !unhex(seed, q + 4, 32)) return -22;

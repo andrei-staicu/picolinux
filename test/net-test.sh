@@ -1,14 +1,42 @@
 #!/bin/bash
-# end-to-end test over the simulated network: sh net-test.sh NET.uf2
-rm -f /tmp/kh; pkill -f run_t.cjs; pkill tapd
-(NET=$(cat /tmp/netaddr) STAY=1 "$(dirname $0)/run.sh" $1 "$(dirname $0)/net-session.txt" ${2:-250} > /tmp/n1 2>&1 &)
-for i in $(seq 60); do sleep 1; [ "$(tr -d '\r' < /tmp/n1 | grep -ac 'VM KB')" -ge 1 ] && break; done
-S="timeout 60 sshpass -p luna1234 ssh $(cat /tmp/sshopt) pico@10.7.0.60"
-echo "== boot.sh"; $S 'cat /tmp/boot-ok; free'
-echo "== binary"; $S 'rx /data/b3 3000' < /tmp/b3; for i in 1 2 3; do $S 'cat /data/b3' | cmp - /tmp/b3 && echo same; done
-echo "== exit code"; $S 'sh -c "exit 7"'; echo rc=$?; $S 'cat /nu'; echo rc=$?
-echo "== wrong password"; timeout 60 sshpass -p gresit ssh $(cat /tmp/sshopt) -o NumberOfPasswordPrompts=1 pico@10.7.0.60 true; echo rc=$?
-echo "== two sessions and a third"
-(printf 'echo S1 $$; sleep 12; free; exit\n' | $S -tt > /tmp/i1 2>&1 &); (printf 'echo S2 $$; ps; sleep 12; exit\n' | $S -tt > /tmp/i2 2>&1 &); sleep 9; $S 'echo a treia'; echo rc=$?; sleep 20
-for i in 1 2; do echo "-- $i"; tr -d '\r' < /tmp/i$i | sed 's/\x1b\[[0-9;]*[mK]//g' | tail -n +8; done
-echo "== dropped connection"; (timeout 8 sshpass -p luna1234 ssh $(cat /tmp/sshopt) pico@10.7.0.60 'sleep 100' ); sleep 3; $S 'ps | grep -v "\["; wifi; date; free'
+# End-to-end test with a real OpenSSH client over the simulated network. Needs root, sshpass, dnsmasq:
+#   NETSIM=1 ./build.sh && test/net-up.sh && test/net-test.sh build/picolinux.uf2
+D=$(cd "$(dirname "$0")" && pwd); W=/tmp/pico-net; IP=${IP:-10.7.0.60}; bad=0
+mkdir -p $W; rm -f $W/*; pkill -f run_t.cjs; pkill tapd; ssh-keygen -R $IP >/dev/null 2>&1
+sym() { arm-none-eabi-nm "$D/../build/boot/picoboot.elf" | awk -v n=$1 '$3==n{print $1}'; }
+head -c 3000 /dev/urandom > $W/bin
+NET=$(sym sim_tx),$(sym sim_rx) STAY=1 "$D/run.sh" "$1" "$D/net-session.txt" ${2:-400} > $W/console 2>&1 &
+for i in $(seq 90); do sleep 1; [ "$(tr -d '\r' < $W/console | grep -ac 'VM KB')" -ge 1 ] && break; done
+O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=$W/known -o LogLevel=ERROR -o ConnectTimeout=60"
+S="sshpass -p moonlight ssh $O pico@$IP"
+ok() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', expected '$3'"; bad=1; fi; }
+clean() { tr -d '\r' < $1 | sed 's/\x1b\[[0-9;]*[mK]//g'; }
+
+ok "boot script and time" "$($S 'cat /tmp/boot-ok' | head -1)" started
+$S 'cat /tmp/boot-ok'
+$S 'rx /data/bin 3000' < $W/bin; for i in 1 2 3; do $S 'cat /data/bin' > $W/back; cmp $W/bin $W/back; ok "3000 binary bytes, read $i" $? 0; done
+$S 'sh -c "exit 7"'; ok "exit code" $? 7
+$S 'cat /nothing' 2>/dev/null; ok "exit code of a failing command" $? 1
+ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompts=1 pico@$IP true 2>&1 | grep -c 'Permission denied')" 1
+$S 'crash' >/dev/null 2>&1; ok "crash over SSH stays in its session" $? 139
+# the emulator runs slower than real time, so wait for the clients, not for a fixed time
+printf 'echo S1 $$; sleep 12; free; exit\n' | timeout 120 $S -tt > $W/s1 2>&1 & A=$!
+printf 'echo S2 $$; ps; sleep 12; exit\n' | timeout 120 $S -tt > $W/s2 2>&1 & B=$!
+until grep -aq 'S1 [0-9]' $W/s1 && grep -aq 'S2 [0-9]' $W/s2; do sleep 0.5; done
+$S 'echo third' >/dev/null 2>&1; ok "third session refused" $? 255; wait $A $B
+ok "session 1" "$(clean $W/s1 | grep -c '^S1 [0-9]')" 1; ok "session 2" "$(clean $W/s2 | grep -c '^S2 [0-9]')" 1
+clean $W/s1 | grep -a Mem: | tail -1
+$S 'sleep 100' & sleep 8; ok "a program running" "$($S ps | grep -c sleep)" 1; pkill -9 -f 'ssh .*sleep 100'; sleep 4
+ok "dropped connection cleans up" "$($S 'ps' | grep -c sleep)" 0
+U="curl -s -m 60 http://$IP"
+$U/ --compressed > $W/page; ok "web page" "$(cmp $W/page "$D/../user/index.html" && echo same)" same
+$U/status | tee $W/status; ok "web status" "$(grep -c '"free":[1-9]' $W/status)" 1
+$U/moon > $W/moon; cmp $W/moon "$D/../user/moon.pgm"; ok "web moon" $? 0
+$U/img?blur,edges --data-binary @$W/moon > $W/edges; ok "web filter" "$(head -c 2 $W/edges) $(tail -c 19200 $W/edges | wc -c)" "P5 19200"; head -2 $W/edges | tail -1
+$S 'img /etc/moon.pgm blur edges | cat' | tail -c 19200 | cmp - <(tail -c 19200 $W/edges); ok "same result over SSH" $? 0
+$U'/img?blur;reboot' --data-binary x -o /dev/null -w '%{http_code}' > $W/code; ok "shell characters refused" "$(cat $W/code)" 400
+$U/nothing -o /dev/null -w '%{http_code}' > $W/code; ok "unknown page" "$(cat $W/code)" 404
+for i in 1 2 3 4 5; do $U/status > $W/p$i & P="$P $!"; done; wait $P; echo "five at once: $(cat $W/p? | grep -c free) answered"
+[ -z "$SEVEN" ] || $U/digit --data-binary @$SEVEN
+$S 'wifi; date; free; ps'
+exit $bad

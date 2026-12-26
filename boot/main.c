@@ -22,7 +22,7 @@
 #define DTB	0x1007f000u
 #define mbx	((struct shm *)SHM_ADDR)
 #define usb	(&mbx->port[0])
-#define BACKLOG	3072u
+#define BACKLOG	2048u
 _Static_assert(sizeof(struct shm) <= 4096, "mailbox must fit SCRATCH_X");
 void net_init_ports(void);
 

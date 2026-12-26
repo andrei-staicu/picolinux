@@ -39,6 +39,7 @@ static void network(void)
 	memcpy(b, "key ", 5); if ((n = load("/data/etc/ssh_host_key", b + 4, 65)) == 64) pico(b, NULL, 0);
 	memcpy(b, "pwhash ", 8); if ((n = load("/data/etc/ssh_password", b + 7, 97)) == 96) pico(b, NULL, 0);
 	memcpy(b, "join\n", 6); if ((n = load("/data/etc/wifi", b + 5, 100)) > 0) pico(b, NULL, 0);
+	if (spare("/data/etc/web")) pico("web 1", NULL, 0);
 	memset(b, 0, sizeof b);
 }
 int init_main(int c, char **v)

@@ -12,7 +12,7 @@ link() { # NAME STACK SOURCES..
 link sh 3072 tools.c sh.c img.c net.c
 link init 1600 initapp.c init.c
 for a in $(grep -o '{ "[^"]*", [a-z]*_main' tools.c | sed 's/{ "\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
-cp moon.pgm $R/etc/moon.pgm; cp profile $R/etc/profile; cp blink.sh $R/etc/blink.sh; chmod 755 $R/etc/blink.sh
+gzip -9nc index.html > $R/etc/index.html.gz; cp moon.pgm $R/etc/moon.pgm; cp profile $R/etc/profile; cp blink.sh $R/etc/blink.sh; chmod 755 $R/etc/blink.sh
 for n in console,c,5,1 hvc0,c,229,0 null,c,1,3 zero,c,1,5 urandom,c,1,9 kmsg,c,1,11 pico,c,10,240 hvc1,c,229,1 hvc2,c,229,2; do : > "$R/dev/@$n"; done
 genromfs -a 32 -d $R -f $O/root.romfs -V picolinux
 ls -l $O/root.romfs

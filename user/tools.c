@@ -276,12 +276,15 @@ static u32 adc(u32 ch)
 	}
 	return s / 16;
 }
-static int temp_main(int c, char **v)
+static int centi(void)	/* chip temperature in 1/100 C */
 {
 	/* T = 27 - (V - 0.706) / 0.001721, V = raw * 3.3 / 4096 */
-	int uv, t; (void)c; (void)v; adc(4);	/* first burst settles the sensor */
-	uv = adc(4) * 805664 / 1000;
-	t = 2700 - (uv - 706000) * 100 / 1721;
+	adc(4);			/* first burst settles the sensor */
+	return 2700 - ((int)(adc(4) * 805664 / 1000) - 706000) * 100 / 1721;
+}
+static int temp_main(int c, char **v)
+{
+	int t = centi(); (void)c; (void)v;
 	pf("%s%d.%d C\n", t < 0 ? "-" : "", (t < 0 ? -t : t) / 100, (t < 0 ? -t : t) / 10 % 10);
 	return 0;
 }
@@ -346,7 +349,8 @@ static int help_main(int c, char **v)
 	for (a = applets; a->name; a++) if (a->help) pf("  %-10s %s\n", a->name, a->help);
 	return 0;
 }
-int img_main(int, char **), rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **);
+#include "web.c"
+int rx_main(int, char **), wifi_main(int, char **), passwd_main(int, char **), date_main(int, char **), df_main(int, char **);
 const struct applet applets[] = {
 	{ "sh", sh_main, "shell; sh FILE runs a script" }, 
 	{ "help", help_main, "this list" },
@@ -363,7 +367,9 @@ const struct applet applets[] = {
 	{ "temp", temp_main, "chip temperature" }, { "led", led_main, "on|off" },
 	{ "peek", peek_main, "ADDR [COUNT] read registers" }, { "poke", poke_main, "ADDR VALUE" },
 	{ "img", img_main, "image processing; run it for the filters" }, { "rx", rx_main, "FILE SIZE  receive a file over USB" },
+	{ "digit", digit_main, "FILE.pgm  recognize a handwritten digit" },
 	{ "wifi", wifi_main, "[scan | join NAME | on | off | forget]" }, { "passwd", passwd_main, "set the SSH password, turns SSH on" },
+	{ "web", web_main, "on|off  page with status, photo filters, digits" },
 	{ "date", date_main, "Romanian time; TZ=0 date for UTC" }, { "df", df_main, "space in /data" },
 	{ "reboot", reboot_main, "[bootsel]" },
 	{ "crash", crash_main, NULL }, { "true", true_main, NULL }, { "false", false_main, NULL }, { "test", test_main, NULL }, { "[", test_main, NULL },

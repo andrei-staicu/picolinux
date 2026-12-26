@@ -159,7 +159,8 @@ static void await(int pid)
 	while ((r = sys(NR_wait4, pid, &st, 0, 0)) == -4) ;
 	if (r < 0) return;
 	if (st & 127) { status = 128 + (st & 127);
-		if ((st & 127) == 2) intr = 1, ps("\n"); else if ((st & 127) == 9) ps("killed (out of memory?)\n"); else if ((st & 127) == 11 || (st & 127) == 7 || (st & 127) == 4) ps("crashed (see dmesg)\n"); else pf("killed by signal %u\n", st & 127); }
+		if ((st & 127) == 2) intr = 1, ps("\n"); else if ((st & 127) == 13) ;	/* the reader left, as in `cat x | head` */
+		 else if ((st & 127) == 9) ps("killed (out of memory?)\n"); else if ((st & 127) == 11 || (st & 127) == 7 || (st & 127) == 4) ps("crashed (see dmesg)\n"); else pf("killed by signal %u\n", st & 127); }
 	else status = st >> 8 & 255;
 }
 static int syntax(void);

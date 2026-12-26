@@ -8,6 +8,7 @@ const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP } as
 mcu.logger = new ConsoleLogger(+(process.env.LOG || LogLevel.Error));
 mcu.loadFirmware(uf2, { initChip: false });
 if (process.env.GARBAGE) for (let i = 0x200000; i < 0x400000; i++) mcu.flash[i] = (i * 2654435761) >>> 24; // leftovers of another firmware
+if (mcu.adc?.channelValues) mcu.adc.channelValues[4] = 876; // the temperature sensor at about 27 C
 mcu.reset();
 let cdc = new USBCDC(mcu.usbCtrl);
 let out = '', conn = false;

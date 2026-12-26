@@ -1,25 +1,105 @@
 diff --git a/src/cortex-m33/core.ts b/src/cortex-m33/core.ts
-index 0a503fc..0bb33a3 100644
+index 0a503fc..b190762 100644
 --- a/src/cortex-m33/core.ts
 +++ b/src/cortex-m33/core.ts
-@@ -126,6 +126,8 @@ export class CortexM33Core implements ICpuCore {
+@@ -126,6 +126,12 @@ export class CortexM33Core implements ICpuCore {
  
    // System exception pending flags.
    pendingSVCall = false;
 +  /** Number of active exceptions, for ICSR.RETTOBASE. */
 +  excDepth = 0;
++  /** UsageFault pended by a stack overflow on exception entry. */
++  pendingUsage = false;
++  /** Set by an unrecoverable fault; cleared by reset. */
++  lockup = false;
    pendingFault: number = NO_PENDING_FAULT;
    /** Local exclusive monitor: set by LDREX*, cleared by STREX*, CLREX and exception entry. */
    exclusiveOpen = false;
-@@ -499,6 +501,7 @@ export class CortexM33Core implements ICpuCore {
+@@ -220,6 +226,8 @@ export class CortexM33Core implements ICpuCore {
+   reset(enableCoprocessors = false) {
+     this.ppbBlock().resetCoreState(this.coreIndex);
+     this.regs.reset();
++    this.lockup = false;
++    this.pendingUsage = false;
+     this.cycles = 0;
+     this.waiting = false;
+     this.eventRegistered = false;
+@@ -354,6 +362,11 @@ export class CortexM33Core implements ICpuCore {
+       this.exceptionEntry(EXC_NMI);
+       return true;
+     }
++    if (this.pendingUsage && this.exceptionPriority(EXC_USAGEFAULT) < currentPriority) {
++      this.pendingUsage = false;
++      this.exceptionEntry(EXC_USAGEFAULT);
++      return true;
++    }
+     if (this.pendingSVCall && this.exceptionPriority(EXC_SVCALL) < currentPriority) {
+       this.pendingSVCall = false;
+       this.exceptionEntry(EXC_SVCALL);
+@@ -410,6 +423,10 @@ export class CortexM33Core implements ICpuCore {
+         return -2;
+       case EXC_HARDFAULT:
+         return -1;
++      case EXC_MEMMANAGE:
++      case EXC_BUSFAULT:
++      case EXC_USAGEFAULT:
++        return (st.shpr1 >>> (8 * (excNum - EXC_MEMMANAGE))) & 0xe0;
+       case EXC_SVCALL:
+         // SVCall priority is SHPR2 byte 0 (bits [31:24]). Unified &0xE0 scale.
+         return (st.shpr2 >>> 24) & 0xe0;
+@@ -451,14 +468,13 @@ export class CortexM33Core implements ICpuCore {
+     const fpExtra = hadFp ? 72 : 0;
+     const frameSp = (alignedSp - 0x20 - fpExtra) >>> 0;
  
-     if (usePsp) regs.psp = frameSp;
-     else regs.msp = frameSp;
+-    // Stack-limit check.
++    // Stack-limit check: nothing is pushed, SP stops at the limit, and a UsageFault is
++    // pended for when this handler is done (ARMv8-M ARM, derived exceptions on entry).
+     const limit = usePsp ? regs.psplim : regs.msplim;
+-    if (limit > 0 && frameSp < limit) {
++    const overflow = limit > 0 && frameSp < limit;
++    if (overflow) {
+       st.cfsr |= UFSR_STKOF;
+-      regs.control &= ~0x2;
+-      regs.syncSpFromBanked();
+-      this.pendingFault = Fault.UsageFault;
+-      return;
++      if (excNum !== EXC_USAGEFAULT) this.pendingUsage = true;
+     }
+ 
+     // Stacked xPSR.
+@@ -467,6 +483,7 @@ export class CortexM33Core implements ICpuCore {
+     let stackedXpsr = (regs.xpsr & ~itMask) | itBits;
+     if (wasPadded) stackedXpsr |= 1 << 9;
+ 
++    if (!overflow) {
+     // Push basic frame.
+     this.chip.writeUint32(frameSp, regs.r[0]);
+     this.chip.writeUint32((frameSp + 4) >>> 0, regs.r[1]);
+@@ -482,8 +499,10 @@ export class CortexM33Core implements ICpuCore {
+     this.chip.writeUint32((frameSp + 24) >>> 0, returnAddr & ~1);
+     this.chip.writeUint32((frameSp + 28) >>> 0, stackedXpsr >>> 0);
+ 
++    }
++
+     // FP context.
+-    if (hadFp) {
++    if (hadFp && !overflow) {
+       const fpRegionSp = (frameSp + 0x20) >>> 0;
+       st.fpcar = fpRegionSp;
+       if (st.fpccr & FPCCR_LSPEN) {
+@@ -497,8 +516,9 @@ export class CortexM33Core implements ICpuCore {
+       }
+     }
+ 
+-    if (usePsp) regs.psp = frameSp;
+-    else regs.msp = frameSp;
++    if (usePsp) regs.psp = overflow ? limit : frameSp;
++    else regs.msp = overflow ? limit : frameSp;
 +    this.excDepth++;
  
      // EXC_RETURN: FType[4]=0 when FP frame present.
      let excReturn = hadFp ? 0xffffffe0 : 0xfffffff0;
-@@ -586,6 +589,7 @@ export class CortexM33Core implements ICpuCore {
+@@ -586,6 +606,7 @@ export class CortexM33Core implements ICpuCore {
      }
      regs.syncSpFromBanked();
  
@@ -27,6 +107,64 @@ index 0a503fc..0bb33a3 100644
      const wasActiveVector = regs.ipsr;
      if (wasActiveVector >= EXC_EXTERNAL) {
        const irq = wasActiveVector - EXC_EXTERNAL;
+@@ -656,7 +677,19 @@ export class CortexM33Core implements ICpuCore {
+         excNum = EXC_NMI;
+         break;
+     }
+-    this.exceptionEntry(excNum);
++    if (excNum >= EXC_MEMMANAGE && excNum <= EXC_USAGEFAULT) {
++      const cur = this.regs.ipsr === 0 ? 0x100 : this.exceptionPriority(this.regs.ipsr);
++      if (this.exceptionPriority(excNum) >= Math.min(cur, this.regs.primask ? 0 : 0x100)) {
++        st.hfsr |= HFSR_FORCED;
++        excNum = EXC_HARDFAULT;
++      }
++    }
++    try {
++      this.exceptionEntry(excNum);
++    } catch (e) {
++      // A fault while entering the fault handler: the core locks up until a reset.
++      this.lockup = true;
++    }
+   }
+ 
+   /**
+@@ -744,6 +777,36 @@ export class CortexM33Core implements ICpuCore {
+    * and exception entry on pending IRQs.
+    */
+   executeInstruction(): number {
++    if (this.lockup) {
++      this.cycles++;
++      return 1;
++    }
++    try {
++      const n = this.executeOne();
++      const r = this.regs;
++      if (r.psplim !== 0 && r.r[13] < r.psplim && r.activeSpIsPsp()) {
++        r.r[13] = r.psplim;
++        this.ppb().cfsr |= UFSR_STKOF;
++        this.deliverFault(Fault.UsageFault);
++      }
++      return n;
++    } catch (e) {
++      // Accesses to unmapped addresses are BusFaults, misaligned LDM/LDRD/LDREX UsageFaults.
++      const m = e instanceof Error ? e.message : '';
++      const unaligned = m.includes('unaligned');
++      if (!unaligned && !m.includes('invalid memory address') && !m.includes('mpu')) throw e;
++      const st = this.ppb();
++      this.regs.itState = 0;
++      if (m.includes('mpu')) st.cfsr |= 1 << 1;
++      else st.cfsr |= unaligned ? 1 << 24 : 1 << 9;
++      this.deliverFault(m.includes('mpu') ? Fault.MemManage : unaligned ? Fault.UsageFault : Fault.BusFault);
++      this.loadDest = NO_LOAD_DEST;
++      this.cycles += 12;
++      return 12;
++    }
++  }
++
++  private executeOne(): number {
+     if (this.waiting) {
+       this.cycles++;
+       return 1;
 diff --git a/src/cortex-m33/execute-thumb16.ts b/src/cortex-m33/execute-thumb16.ts
 index 7052f3b..df4d551 100644
 --- a/src/cortex-m33/execute-thumb16.ts
@@ -99,10 +237,34 @@ index f38a3d9..c037168 100644
      case 16:
        regs.primask = value & 1;
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
-index cde4169..eeb0671 100644
+index cde4169..fb5aefe 100644
 --- a/src/peripherals/ppb_rp2350.ts
 +++ b/src/peripherals/ppb_rp2350.ts
-@@ -446,6 +446,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -200,6 +200,7 @@ export interface M33CoreState {
+   cfsr: number;
+   hfsr: number;
+   cpacr: number;
++  shpr1: number;
+   shpr2: number;
+   shpr3: number;
+   // Floating-point context registers.
+@@ -327,6 +328,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+       cfsr: 0,
+       hfsr: 0,
+       cpacr: 0,
++      shpr1: 0,
+       shpr2: 0,
+       shpr3: 0,
+       fpccr: 0,
+@@ -388,6 +390,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+     st.cfsr = 0;
+     st.hfsr = 0;
+     st.cpacr = 0;
++    st.shpr1 = 0;
+     st.shpr2 = 0;
+     st.shpr3 = 0;
+     st.fpccr = 0;
+@@ -446,6 +449,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
        const coreRegs = this.coreRegs(core);
        const vectActive = coreRegs.ipsr;
        return (
@@ -110,7 +272,26 @@ index cde4169..eeb0671 100644
          (st.pendingNMI ? ICSR_NMIPENDSET : 0) |
          (st.pendingPendSV ? ICSR_PENDSVSET : 0) |
          (st.pendingSystick ? ICSR_PENDSTSET : 0) |
-@@ -805,6 +806,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -466,6 +470,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+ 
+     // System handler priority registers — top bits of each byte give the
+     // priority for one system exception ( SVC/PendSV/SysTick).
++    if (offset === SCB_SHPR1) return st.shpr1;
+     if (offset === SCB_SHPR2) return st.shpr2;
+     if (offset === SCB_SHPR3) return st.shpr3;
+ 
+@@ -609,6 +614,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+       st.cpacr = value;
+       return;
+     }
++    if (offset === SCB_SHPR1) {
++      st.shpr1 = value;
++      return;
++    }
+     if (offset === SCB_SHPR2) {
+       st.shpr2 = value;
+       return;
+@@ -805,6 +814,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
    }
  
    /** Helper to fetch the M33Registers for a given core index. */
@@ -121,3 +302,11 @@ index cde4169..eeb0671 100644
    private coreRegs(core: number) {
      // Cast to CortexM33Core directly (RP2350's cores are always that concrete type)
      // rather than an anonymous shape — cts2c needs a real, known class to resolve
+@@ -867,6 +880,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+     st.cfsr = s.i32(st.cfsr);
+     st.hfsr = s.i32(st.hfsr);
+     st.cpacr = s.i32(st.cpacr);
++    st.shpr1 = s.i32(st.shpr1);
+     st.shpr2 = s.i32(st.shpr2);
+     st.shpr3 = s.i32(st.shpr3);
+     st.fpccr = s.i32(st.fpccr);
