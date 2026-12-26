@@ -904,3 +904,16 @@ l2
 l3 end
 end
 rc 0
+=== 129
+a/x/1 a/x/2 a/y/3 b/x/4
+a/x/1 a/x/2 b/x/4
+a/y/3
+a/ b/
+./a/x ./b/x
+a/x/2 b/x/4
+*/nothing
+.h/x/6
+<a/x/1>
+<a/y/3>
+2
+rc 0

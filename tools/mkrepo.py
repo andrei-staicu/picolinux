@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Makes a package repository for `pkg`: a folder of files that any web server can offer.
+
+  mkrepo.py key SECRETFILE                     makes a key pair; prints the public half for /etc/pkg.conf
+  mkrepo.py build RECIPES OUT SECRETFILE       packs every recipe and signs the list
+
+RECIPES has one folder per package, named like it, with a file `pkg.txt`:
+
+  version 1.0                 compared number by number: 1.10 is later than 1.9
+  text What it does, in one line
+  needs other-package         optional; several are separated by spaces
+  system 1.7                  optional: the oldest PicoLinux it works on
+  bin life.c                  a program for /usr/local/bin: C, C++ and Rust are compiled with kit/picobuild;
+                              .lyne and .sh become commands that start from their source; the rest is copied
+  bin tool.sh as tool-name    the same under another name
+  file page.html share/life/page.html      any file, to /usr/local/share/life/page.html
+
+Whoever has SECRETFILE can put programs on every board that trusts the key. Keep it off the web server and out
+of git. Needs the Python package cryptography."""
+import gzip, hashlib, io, os, re, subprocess, sys, tarfile, tempfile, time
+from cryptography.hazmat.primitives import serialization as ser
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+KIT = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'kit', 'picobuild')
+START = {'.lyne': b'#!/bin/picolyne\n', '.sh': b'#!/bin/sh\n'}
+
+def stop(m): sys.exit('mkrepo: ' + m)
+def public(k): return k.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw).hex()
+def secret(path): return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(path).read().strip()))
+
+def program(path):
+    ext = os.path.splitext(path)[1]
+    if ext in ('.c', '.cpp', '.cc', '.rs'):
+        with tempfile.TemporaryDirectory() as t:
+            if subprocess.run([sys.executable, KIT, path, '-o', t + '/x']).returncode: stop(f'{path} does not compile')
+            return open(t + '/x', 'rb').read()
+    d = open(path, 'rb').read()
+    return d if ext not in START or d[:2] == b'#!' else START[ext] + d
+
+def recipe(folder):
+    r = {'name': os.path.basename(folder), 'version': '', 'text': '', 'needs': '', 'system': '1.7'}; files = []; newest = os.stat(folder + '/pkg.txt').st_mtime
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,30}', r['name']): stop(f'{r["name"]}: names have letters, digits and -+._')
+    for l in open(folder + '/pkg.txt', encoding='utf-8'):
+        k, _, v = l.strip().partition(' '); v = v.strip()
+        if not k or k[0] == '#': continue
+        if k in r and k != 'name': r[k] = ' '.join(re.split(r'[ ,]+', v)) if k == 'needs' else v
+        elif k == 'bin': s, _, n = v.partition(' as '); files.append(('bin/' + (n.strip() or os.path.splitext(os.path.basename(s))[0]), folder + '/' + s, True))
+        elif k == 'file': s, d = v.split(); files.append((d.removeprefix('/usr/local/').lstrip('/'), folder + '/' + s, False))
+        else: stop(f'{folder}/pkg.txt: {l.strip()}')
+    if not re.fullmatch(r'[0-9][A-Za-z0-9.+-]*', r['version']) or not r['text'] or '|' in r['text'] + r['needs']: stop(f'{folder}/pkg.txt needs a version and a text, without "|"')
+    if not files: stop(f'{folder}: no files')
+    out = io.BytesIO(); t = tarfile.open(fileobj=out, mode='w', format=tarfile.GNU_FORMAT)
+    def add(name, data, mode, when):
+        if '..' in name.split('/') or len(name) > 150: stop(f'{folder}: {name}')
+        i = tarfile.TarInfo(name); i.size = len(data); i.mode = mode; i.mtime = int(when); t.addfile(i, io.BytesIO(data))
+    add('.pkg', f'{r["name"]} {r["version"]} {r["needs"]}'.rstrip().encode() + b'\n' + r['text'].encode() + b'\n', 0o644, newest)
+    for dest, src, run in sorted(files):
+        add(dest, program(src) if run else open(src, 'rb').read(), 0o755 if run or os.access(src, os.X_OK) else 0o644, os.stat(src).st_mtime)
+    t.close(); return r, gzip.compress(out.getvalue(), 9, mtime=0)
+
+def build(recipes, out, keyfile):
+    key = secret(keyfile); os.makedirs(out, exist_ok=True); lines = []; known = set()
+    for n in sorted(os.listdir(recipes)):
+        if not os.path.exists(f'{recipes}/{n}/pkg.txt'): continue
+        r, d = recipe(f'{recipes}/{n}'); f = f'{n}-{r["version"]}.tgz'; known.add(n)
+        if os.path.exists(f'{out}/{f}') and open(f'{out}/{f}', 'rb').read() != d: print(f'  {f} has changed; give it a new version, or boards that have it will not take it')
+        open(f'{out}/{f}', 'wb').write(d); lines.append((r, len(d), hashlib.sha256(d).hexdigest())); print(f'  {f}: {len(d)} bytes')
+    for r, _, _ in lines:
+        for x in r['needs'].split(): x in known or stop(f'{r["name"]} needs {x}, which is not here')
+    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text']]) + '\n' for r, n, h in lines]).encode()
+    open(out + '/index.new', 'wb').write(b + b'signature ' + key.sign(b).hex().encode() + b'\n'); os.replace(out + '/index.new', out + '/index')
+    print(f'{len(lines)} packages in {out}\nfor /etc/pkg.conf:\n  repo https://ADDRESS/OF/THIS/FOLDER\n  key {public(key)}')
+
+if len(sys.argv) == 3 and sys.argv[1] == 'key':
+    if os.path.exists(sys.argv[2]): stop(sys.argv[2] + ' exists already')
+    k = Ed25519PrivateKey.generate(); fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, k.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption()).hex().encode() + b'\n'); print('key ' + public(k))
+elif len(sys.argv) == 5 and sys.argv[1] == 'build': build(*sys.argv[2:])
+else: sys.exit(__doc__)

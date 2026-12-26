@@ -200,19 +200,33 @@ static char *field(char **s)
 	for (e = f; *e && *e != ' ' && *e != '\n' && *e != '\t'; e++) ;
 	*s = *e ? e + 1 : e; *e = 0; return f;
 }
+/* The next path that fits pattern w, behind the one that has been put together from `o` on; in every directory
+ * the search goes on where `prev`, the last result, has its part of the name. */
+static int seek(char *o, char *w, const char *prev, int deep)
+{
+	char name[NAMELEN], pat[NAMELEN], *at = ap, *q, *s; struct stat64 st; u32 n; int r;
+	for (s = q = w; *q && *q > 3; q++) if (*q == '/') s = q + 1;	/* names without a pattern */
+	if (!*q) s = q;
+	while (w < s) put(*w++); *ap = 0;
+	if (prev) prev += ap - at;
+	if (!*w) return !prev && sys(NR_lstat64, o, &st) >= 0;
+	for (n = 0; w[n] && w[n] != '/'; n++) ; if (n >= NAMELEN || deep > 5) return 0;
+	memcpy(pat, w, n); pat[n] = 0; w += n; at = ap; name[0] = 0;
+	if (prev) {
+		for (n = 0; prev[n] && prev[n] != '/' && n < NAMELEN - 1; n++) name[n] = prev[n]; name[n] = 0;
+		if (*w) { puts_(name, 1); if (seek(o, w, prev + n, deep + 1)) return 1; }
+	}
+	for (;;) {
+		ap = at; *ap = 0; r = nextname(at > o ? o : ".", pat, name, name); if (r <= 0) return 0;
+		puts_(name, 1); if (!*w || seek(o, w, NULL, deep + 1)) return 1;
+	}
+}
 /* The match after `prev` (the word itself first, when nothing fits) as a new word, or NULL. */
 static char *expand(char *w, const char *prev)
 {
-	char name[NAMELEN] = "", dir[96], *s = w, *o = ap; const char *q; u32 n;
-	for (q = w; *q; q++) if (*q == '/') s = (char *)q + 1;
-	n = s - w; if (n >= sizeof dir) return NULL;
-	memcpy(dir, w, n); dir[n] = 0; plain(dir);
-	if (prev) { for (q = prev; *q; q++) if (*q == '/') prev = q + 1; if (strlen(prev) >= NAMELEN) return NULL; memcpy(name, prev, strlen(prev) + 1); }
-	if (nextname(n ? dir : ".", s, name, name) <= 0) {
-		if (prev) return NULL;
-		puts_(w, 1); put(0); plain(o); return o;
-	}
-	puts_(dir, 1); puts_(name, 1); put(0); return o;
+	char *o = ap;
+	if (!seek(o, w, prev, 0)) { ap = o; if (prev) return NULL; puts_(w, 1); put(0); plain(o); return o; }
+	put(0); return o;
 }
 static int isend(int c) { return !c || strchr(" \t\r\n;&|<>()", c) != NULL; }
 /* Reads one expanded word into the arena; NULL at an operator or the end. */

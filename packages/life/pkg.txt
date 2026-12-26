@@ -1,0 +1,3 @@
+version 1.0
+text Conway's game of life in the terminal
+bin life.c
