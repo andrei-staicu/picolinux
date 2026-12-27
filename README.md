@@ -4,9 +4,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, and `wget` and `curl` with https. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up.
 
-> **Status: 1.8, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.9, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -66,7 +66,12 @@ OpenSSH 10.1 and newer print a warning about a missing post-quantum key exchange
 
 `hostname NAME` changes the name, also on the network (NAME.local).
 
-Whoever knows the SSH password controls the board completely, and the web page has no password at all: it offers only the board's status, the LED, the photo filters, the digit reader, the oscilloscope, the pins that you name with `web on 15 16`, and what you put into `/root/www`. Do not forward either port to the internet.
+Whoever knows the SSH password controls the board completely, and the web page is open to everybody on the network until you give it a password of its own with `web password`: it offers only the board's status, the LED, the photo filters, the digit reader, the oscilloscope, the pins that you name with `web on 15 16`, and what you put into `/root/www`. Do not forward either port to the internet.
+
+What stands between the board and others on the network:
+- `web password` protects all of its pages, yours too. Browsers send it unencrypted, as the page itself, so take another one than for SSH.
+- An address with five wrong passwords, for SSH or the page, has to wait 5 seconds, then 10, 20 and so on up to 320. New connections from there are dropped before they cost anything, so others can still log in.
+- The page of another web site, open in your browser, cannot use the board through it: requests that come from elsewhere, or under a name that does not belong to this network, are refused, and `/led`, `/pin` and `/tone` have to be sent with POST: `curl -d '' 'http://pico.local/led?1'`. A program of your own in `/root/www` that changes something should look at `$REQUEST_METHOD`, too.
 
 ## Using it
 What works as on any Linux:
@@ -87,6 +92,15 @@ The words of a command complete with Tab (`wifi j`Tab), `man NAME` explains the 
     mqtt pub -h 192.168.1.5 -t pico/temp -m 21.5  # or mosquitto_pub, with the same options
     mqtt sub -h 192.168.1.5 -t light | while read x; do led $x; done
     curl -u name:password -d @data.json https://example.com/api
+
+### A browser in the terminal
+    weblyne                               # a start page; g asks for an address or for words to search
+    weblyne https://www.kernel.org
+    weblyne -d page.html | grep -i pico   # the page as text, for scripts
+
+![WebLyne](docs/weblyne.png)
+
+WebLyne shows text, links, tables as lines, and forms; keys and mouse work, `h` lists them. A page is read piece by piece and only its text is kept, so its size matters little; when memory gets short, it shows the beginning. There is no JavaScript, there are no pictures and no cookies, and https needs TLS 1.3. Pages cannot send commands to your terminal.
 
 ### Things that run by themselves
     crontab -e                            # */10 * * * * temp >> /root/temperatures
@@ -198,13 +212,13 @@ When something breaks:
 ## Source
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
-- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
+- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, the browser (`web/weblyne.c`), TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
 - `picolyne/`: the language: its compiler, the code generator behind it, runtime, guide, examples and tests
 - `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `fill.sh` for terminals, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
