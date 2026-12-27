@@ -1,6 +1,6 @@
 /* The beginning of every program that is made with picobuild, and what the library in flash does not do alone. */
 typedef unsigned int u32; typedef unsigned short u16; typedef __builtin_va_list va_list; typedef __SIZE_TYPE__ size_t;
-#define ROM(i) (((void *const *)0x10160008)[i])
+#define ROM(i) (((void *const *)0x10148008)[i])
 __attribute__((section(".state"), aligned(8))) char __state[640];
 extern void (*__ctors[])(void), (*__ctors_end[])(void);
 int main(int, char **, char **); void exit(int) __attribute__((noreturn));

@@ -1,7 +1,7 @@
 /* awk: a tree of the program, walked for each line. Numbers and their texts come from the C library in flash. */
 #include "../user/pico.h"
 #include "../build/libcidx.h"
-#define ROM(name) (((void *const *)0x10160008)[LIB_##name])
+#define ROM(name) (((void *const *)0x10148008)[LIB_##name])
 #define FMT ((int (*)(char *, u32, const char *, ...))ROM(snprintf64))
 #define TOD ((double (*)(const char *, char **))ROM(strtod64))
 int compile(const char *re, char *out, int max, int ext, int fixed); const char *search(const char *re, const char *s, const char *bol, const char **end); extern u8 ic_;
@@ -229,7 +229,7 @@ int awk_main(int c, char **v)
 {
 	struct rule *r; int i = 1; const char *src = NULL; char *s; rq = &rules;
 #ifdef ONPC
-	{ int fd = sys(NR_open, "/lib/libc.bin", 0, 0); sys(NR_mmap2, 0x10160000, 0x10000, 5, 0x12, fd, 0); }
+	{ int fd = sys(NR_open, "/lib/libc.bin", 0, 0); sys(NR_mmap2, 0x10148000, 0x10000, 5, 0x12, fd, 0); }
 #endif
 	globals = zero(sizeof *globals); infd = -1; rec = keep("", 0); ib = (u8 *)get(1024);
 	NF = cell(globals, "NF", 1); NR = cell(globals, "NR", 1); FNR = cell(globals, "FNR", 1); FS = cell(globals, "FS", 1); OFS = cell(globals, "OFS", 1); ORS = cell(globals, "ORS", 1); RS = cell(globals, "RS", 1); SUBSEP = cell(globals, "SUBSEP", 1); FILENAME = cell(globals, "FILENAME", 1); RSTART = cell(globals, "RSTART", 1); RLENGTH = cell(globals, "RLENGTH", 1);

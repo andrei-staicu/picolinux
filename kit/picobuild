@@ -26,7 +26,7 @@ def stubs(path, only=None):
         if n in skip or n.startswith('pl_') or n.startswith('__f') and n != '__file' or n in ('__i2f', '__u2f') or (only and n not in only): continue
         base = n[:-2] if n.endswith('64') else n
         if base in ('printf', 'fprintf', 'sprintf', 'snprintf', 'sscanf', 'scanf', 'fscanf'): continue
-        o.append(f'	.section .text.{n},"ax",%progbits\n	.global {n}\n	.thumb_func\n	.type {n}, %function\n{n}:	push {{r9, lr}}\n	ldr r9, =__state\n	ldr ip, ={0x10160008 + 4 * i}\n	ldr ip, [ip]\n	blx ip\n	pop {{r9, pc}}\n	.ltorg')
+        o.append(f'	.section .text.{n},"ax",%progbits\n	.global {n}\n	.thumb_func\n	.type {n}, %function\n{n}:	push {{r9, lr}}\n	ldr r9, =__state\n	ldr ip, ={0x10148008 + 4 * i}\n	ldr ip, [ip]\n	blx ip\n	pop {{r9, pc}}\n	.ltorg')
     open(path, 'w').write('\n'.join(o) + '\n')
 
 def flat(elf, out, stack):
