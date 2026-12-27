@@ -1,0 +1,74 @@
+#!/bin/picolyne
+# quiz: up to five people on the network guess at the same time.   quiz [FILE] [PORT]
+# They need nothing but nc or telnet:  nc pico.local 7100          FILE has a question on each line:  Capital of Romania? = Bucharest
+record Client:
+    name = ""
+    score = 0
+    done = false                  # has the right answer to this question already
+
+def text_of(file):
+    if exists(file): return read(file)
+    return "Capital of Romania? = Bucharest\nSeven times eight? = 56\nWhich planet has the rings? = Saturn\n"
+
+questions = [l.split("=", 1) for l in text_of(arg(1) if args() else "/usr/local/share/quiz/questions.txt").splitlines() if "=" in l]
+port = int(arg(2)) if args() > 1 else 7100
+number = 0                        # of the question; 0: nobody plays
+question = ""
+answer = ""
+left = 0                          # seconds
+
+def tell(text):
+    print text to clients
+    print text
+
+def table():
+    for c in sorted(clients, key=score, reverse=true): tell("  {c.score:4}  {c.name or '...'}")
+
+def ask():
+    global question, answer, left
+    number += 1
+    if number > len(questions):
+        tell("\nThat was all. The result:")
+        table()
+        number = 1
+        for c in clients: c.score = 0
+        tell("Again from the beginning!")
+    question, answer = questions[number - 1]
+    answer = answer.strip()
+    left = 20
+    for c in clients: c.done = false
+    question = "\n{number}. {question.strip()}"
+    tell(question)
+
+when client on port:
+    print "Welcome to the quiz! Your name? ", end="" to client
+
+when line from client:
+    said = line.strip()
+    if not client.name:
+        client.name = said[:16]
+        if said: tell("* {client.name} plays")
+        if number: print question to client
+        elif said: ask()
+    elif client.done or number == 0: print "wait for the next one" to client
+    elif said.lower() == answer.lower():
+        client.done = true
+        client.score += left      # who is fast gets more
+        tell("* {client.name} knows it: {left} points")
+        if all(c.done or not c.name for c in clients): left = 1
+    elif said: print "no" to client
+
+when client leaves:
+    if client.name: tell("* {client.name} leaves with {client.score} points")
+
+every 1 s:
+    if len([1 for c in clients if c.name]) == 0: number = 0
+    if number:
+        left -= 1
+        if left == 5: tell("5 seconds")
+        if left <= 0:
+            tell("It was: {answer}")
+            table()
+            ask()
+
+print "quiz: {len(questions)} questions, nc pico.local {port}"

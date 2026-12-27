@@ -1,0 +1,38 @@
+#!/bin/picolyne
+# panel: the board in the browser, with live values, a curve and buttons.   panel [PASSWORD]      http://pico.local/panel
+# The page asks for /panel/now every two seconds. With a password only those who know it can press the buttons.
+page = read("/usr/local/share/panel/panel.html")
+password = arg(1) if args() else ""
+pins = {"light": -1, "green": 16, "yellow": 17, "red": 18}        # light: the one on the board
+on = {"light": false, "green": false, "yellow": false, "red": false}
+warm = [temp()]                   # the last two minutes
+visits = 0
+
+def switch(name):
+    on[name] = not on[name]
+    if name == "light": run("led {int(on[name])}")
+    else: pin pins[name] = on[name]
+    print time(), name, on[name]
+
+def state():
+    free = read("/proc/meminfo").split("MemAvailable:")[1].split()[0]
+    lamps = ", ".join(['"{name}": {on[name]}' for name in on.keys()])
+    curve = ", ".join(["{t:.1f}" for t in warm])
+    return '{{"free": {free}, "up": {millis() // 1000}, "visits": {visits}, "warm": [{curve}], "lamps": {{{lamps}}}}}'
+
+every 2 s:
+    warm.append(temp())
+    if len(warm) > 60: warm.pop(0)
+
+when request "/panel":
+    visits += 1
+    reply page
+
+when request "/panel/now":
+    name = query("switch")
+    if name in on and query("key") != password: reply '{"error": "wrong password"}'
+    else:
+        if name in on: switch(name)
+        reply state()
+
+print "http://pico.local/panel"
