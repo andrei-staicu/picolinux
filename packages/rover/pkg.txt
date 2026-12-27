@@ -1,0 +1,6 @@
+version 1.0
+text A base with two driven wheels that listens on the network: nc pico.local 7300
+needs robot-parts
+system 1.11
+bin rover.lyne
+file rover.txt share/rover/rover.txt

@@ -1,0 +1,8 @@
+version 1.0
+text PicoLyne modules for robots: motor, encoder, pid, diffdrive, pca9685
+system 1.11
+file motor.lyne share/lyne/motor.lyne
+file encoder.lyne share/lyne/encoder.lyne
+file pid.lyne share/lyne/pid.lyne
+file diffdrive.lyne share/lyne/diffdrive.lyne
+file pca9685.lyne share/lyne/pca9685.lyne

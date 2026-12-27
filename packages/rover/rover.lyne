@@ -1,0 +1,95 @@
+#!/bin/picolyne
+# rover: a base with two driven wheels.   rover [FILE]      pins and sizes are in FILE (/data/rover.txt; begin with a copy of /usr/local/share/rover/rover.txt)
+#     nc pico.local 7300             lines that it understands:
+#     0.1 0.5                        ahead in m/s, turning in radians/s (left is positive); say it again within half a second
+#     stop      reset                stop: brakes    reset: here is x 0, y 0, heading 0
+# Ten times a second everybody connected gets a line: x y heading v w.
+# It brakes when half a second went by without a command and when the one who drove hangs up. When the program ends, crashes or
+# is killed, the pulses for the motors end by themselves after 0.1 s. Everybody on the network can drive it.
+import motor
+import encoder
+import pid
+import diffdrive
+
+file = arg(1) if args() else "/data/rover.txt"
+if not exists(file): file = "/usr/local/share/rover/rover.txt"
+has = {"wheels": [0.0]}
+for l in read(file).splitlines():
+    w = l.split("#")[0].split()
+    if len(w) > 1: has[w[0]] = [float(t) for t in w[1:]]
+for k in ["left", "right", "wheels", "fastest", "hertz", "gains", "port"]:
+    if k not in has: raise "{file} says nothing about '{k}'"
+
+pins = has["left"] + has["right"]
+if len(pins) != 8: raise "left and right need four pins each: IN1 IN2 PWM A"
+size = has["wheels"]
+base = diffdrive.Base(size[0], pi * size[1] / size[2])
+fastest = has["fastest"][0]
+gains = has["gains"]
+motors = []
+encoders = []
+minds = []
+for i in range(0, 8, 4):
+    motors.append(motor.start(int(pins[i]), int(pins[i + 1]), int(pins[i + 2]), int(has["hertz"][0])))
+    encoders.append(encoder.start(int(pins[i + 3])))
+    minds.append(pid.Pid(gains[0], gains[1], gains[2]))
+v = 0.0                             # what is wanted
+w_ = 0.0
+driver = 0                          # who said so; 0: it stands
+heard = 0
+seen = [0, 0]
+speed = [0.0, 0.0]                  # of the wheels, m/s
+before = micros()
+rounds = 0
+
+def halt():
+    global driver
+    driver = 0
+    for m in motors: motor.brake(m)
+    for i in range(2): pid.reset(minds[i])
+
+every 20 ms:
+    now = [encoder.count(encoders[0]), encoder.count(encoders[1])]
+    t = micros()
+    for i in range(2): speed[i] = (now[i] - seen[i]) * base.metres * 1000000 / max(t - before, 1)
+    before = t
+    seen = now
+    diffdrive.odometry(base, now[0], now[1])
+    if driver and millis() - heard > 500: halt()
+    if driver:
+        lv, rv = diffdrive.wheels(base, v, w_)
+        most = max(abs(lv), abs(rv), fastest)         # too fast: both slower, so that the curve stays the same
+        for i in range(2):
+            want = (rv if i else lv) / most * 100
+            motor.set(motors[i], pid.step(minds[i], want, speed[i] / fastest * 100, want), 100)
+    rounds += 1
+    if rounds % 5 == 0 and clients:
+        a, b = diffdrive.both(base, speed[0], speed[1])
+        print "{base.x:.3f} {base.y:.3f} {base.heading:.3f} {a:.3f} {b:.3f}" to clients
+
+when client on int(has["port"][0]):
+    print "x y heading v w; say: v w, stop or reset" to client
+
+when line from client:
+    said = line.split()
+    if line.strip() == "stop": halt()
+    elif line.strip() == "reset":
+        base.x = 0
+        base.y = 0
+        base.heading = 0
+    elif len(said) == 2:
+        try:
+            a = float(said[0])
+            b = float(said[1])
+            v = a
+            w_ = b
+            driver = client.id
+            heard = millis()
+        except: print "two numbers: v w" to client
+    elif said: print "say: v w, stop or reset" to client
+
+when client leaves:
+    if client.id == driver: halt()
+
+halt()
+print "rover: nc pico.local {int(has['port'][0])}"

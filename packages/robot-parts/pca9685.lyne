@@ -1,0 +1,22 @@
+# PCA9685: 16 servos or lights on I2C (SDA pin 4, SCL pin 5). Not tried with a real one yet.
+#   pca9685.start()                      # 50 Hz; or start(0x41, 60)
+#   pca9685.servo(0, 90)                 # degrees, 0 to 180: 0.5 to 2.5 ms, as servo() does it
+#   pca9685.duty(5, 25.0)                # percent         pca9685.off(0)      no pulses: the servo is loose
+address = 0x40
+rate = 50
+def divider(hertz): return min(max(round(25000000 / (4096 * hertz)) - 1, 3), 255)
+def ticks(us): return min(max(round(us * rate * 4096 / 1000000), 0), 4095)
+def write4(n, on, off): i2c_write(address, [6 + n * 4, on & 255, on >> 8, off & 255, off >> 8])
+def start(at=0x40, hertz=50):
+    global address, rate
+    address = at
+    rate = hertz
+    i2c_write(at, [0, 0x10])             # asleep: only then the divider can change
+    i2c_write(at, [0xfe, divider(hertz)])
+    i2c_write(at, [0, 0x20])             # awake, registers count on by themselves
+    wait 1 ms
+def off(n): write4(n, 0, 0x1000)
+def duty(n, percent):
+    if percent >= 100: write4(n, 0x1000, 0)
+    else: write4(n, 0, min(max(round(percent * 40.96), 0), 4095))
+def servo(n, degrees): write4(n, 0, ticks(500 + min(max(degrees, 0), 180) * 2000 / 180))

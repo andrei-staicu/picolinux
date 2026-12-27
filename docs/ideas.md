@@ -8,6 +8,10 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
 | [`mqttd`](../packages/mqttd) | an MQTT broker for sensors and Home Assistant, tested with mosquitto's clients | 4 KB | 13 KB |
 | [`kv`](../packages/kv) | a key-value store that speaks the protocol of Redis, tested with `redis-cli` | 8 KB | 16 KB and what is in it |
 | [`chat`](../packages/chat) | a room for everyone on the network: `nc pico.local 7000` | 2 KB | 13 KB |
+| [`quiz`](../packages/quiz) | up to five people guess at the same time: `nc pico.local 7100`; in PicoLyne, 74 lines | 3 KB | 48 KB |
+| [`panel`](../packages/panel) | the board in the browser: values, a curve, buttons with a password; in PicoLyne, 38 lines | 4 KB | 52 KB |
+| [`lookout`](../packages/lookout) | watches servers and pages, tells MQTT or a web hook when one is gone; in PicoLyne, 62 lines | 3 KB | 80 KB |
+| [`rover`](../packages/rover) | a base with two wheels that is driven over the network, see [robots](robots.md) | 5 KB | 76 KB |
 | [`life`](../packages/life), [`cowsay`](../packages/cowsay) | the usual ones | 1 KB | |
 
 ![The station in a browser](station.png)

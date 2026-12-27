@@ -1,0 +1,64 @@
+# DC motors on a driver: TB6612, L298N (PWM, IN1, IN2) or DRV8833 (IN1, IN2). Up to three. Not tried with a real one yet.
+#   m = motor.start(7, 8, 6)       # IN1, IN2, PWM (ENA of the L298N); motor.start(7, 8) for a DRV8833
+#   motor.set(m, 60)               # -100 to 100 %, until the next command, also after the end of the program!
+#   motor.set(m, 60, 200)          # for 200 ms at most: say it again before that, and the motor stops when nobody does
+#   motor.brake(m)                 # holds it        motor.coast(m)      lets it roll
+# The first PIO makes the pulses and counts them. So they end in time even when the program was killed or hangs.
+# Without pulses a TB6612 brakes, a L298N and a DRV8833 let the motor roll.
+PIO = 0x50200000
+record Motor:
+    a = 0
+    b = 0
+    pwm = -1
+    clock = 0
+    hertz = 0
+motors = []
+# set pins 0; pull; out y 12; mov isr osr; 4: mov osr isr; out x 10; set pins 1; jmp x-- .; set pins 0; out x 10; jmp x-- .; jmp y-- 4
+code = [0xe000, 0x80a0, 0x604c, 0xa0c7, 0xa0e6, 0x602a, 0xe001, 0x47, 0xe000, 0x602a, 0x4a, 0x84]
+def start(in1, in2, pwm=-1, hertz=20000):      # an L298N wants a lower one: 1000
+    if len(motors) == 3: raise "three motors at most"
+    if hertz < 500 or hertz > 40000: raise "500 to 40000 Hz"
+    for p in [in1, in2]: pin p off
+    if pwm >= 0: pin pwm off
+    poke(0x40023000, 1 << 11)                  # the PIO wakes up; pixels() has the rest of it
+    while not peek(0x40020008) >> 11 & 1: pass
+    for i in range(12): poke(PIO + 0x48 + i * 4, code[i])
+    motors.append(Motor(in1, in2, pwm, round(150000 / hertz * 256) << 8, hertz))
+    return len(motors) - 1
+def quiet(m):                                  # no pulses, the pin is 0
+    s = PIO + 0xc8 + m * 24
+    poke(PIO + 0x3000, 1 << m)
+    for i in range(2): poke(s + 0x1008, 1 << 31)       # what waits is forgotten
+    poke(s + 16, 0)
+    poke(s + 16, 0xe000)
+def levels(m, a, b, pwm):                      # without pulses
+    quiet(m)
+    pin motors[m].a = a
+    pin motors[m].b = b
+    if motors[m].pwm >= 0: pin motors[m].pwm = pwm
+def coast(m): levels(m, false, false, false)
+def brake(m): levels(m, true, true, true)
+def word(speed, periods):                      # periods, then the time at 1 and at 0 in thousandths
+    high = min(int(abs(speed) * 10), 1000) - 2
+    return periods - 1 | high << 12 | max(992 - high, 0) << 22
+def set(m, speed, ms=0):
+    d = motors[m]
+    if abs(speed) < 0.5:
+        levels(m, false, false, false)
+        return 0
+    quiet(m)
+    p = d.pwm
+    if p < 0: p = d.a if speed > 0 else d.b    # DRV8833: the pulses go to one of the two
+    pin d.a = speed > 0 and p != d.a
+    pin d.b = speed < 0 and p != d.b
+    s = PIO + 0xc8 + m * 24
+    poke(s, d.clock)
+    poke(s + 4, 11 << 12 | (0 if ms else 4) << 7)      # from the end to the beginning, or on and on
+    poke(s + 8, 1 << 19)
+    poke(s + 20, 1 << 26 | p << 5)
+    poke(s + 16, 0xe081)                       # the pin is an output
+    poke(0x40038004 + p * 4, 0x52)
+    poke(0x40028004 + p * 8, 6)
+    poke(PIO + 16 + m * 4, word(speed, min(max(ms * d.hertz // 1000, 1), 4096) if ms else 4096))
+    poke(PIO + 0x2000, 1 << m)
+    return 0
