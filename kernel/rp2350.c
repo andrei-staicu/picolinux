@@ -652,23 +652,43 @@ static bool mpu_load(u32 a)
 	isb();
 	return true;
 }
+static struct { struct mm_struct *mm; u32 from, to; int maps; } room;	/* the last answer: the next question is mostly about the same place */
 void picolinux_unmapped(struct mm_struct *mm, bool all)	/* the memory is about to belong to somebody else */
 {
+	room.mm = NULL;
 	if (mm == mpu_mm)
 		mpu_stack(all ? NULL : mm, current);
 }
-unsigned long picolinux_room(unsigned long a)	/* how many bytes from here on belong to the running program */
+static noinline unsigned long look_for_room(struct mm_struct *mm, unsigned long a)
 {
-	struct mm_struct *mm = current->mm;
 	u32 from, to, x = a;
 
 	if (!mm)
 		return ~0ul;
 	if (a >= 0x10000000 && a < FLASH_USER)
 		return FLASH_USER - a;
-	while (mpu_vma(mm, x, &from, &to))
-		x = to;
+	if (mpu_vma(mm, x, &from, &to)) {
+		u32 first = from;
+
+		do
+			x = to;
+		while (mpu_vma(mm, x, &from, &to));
+		if (!test_bit(MMF_MAILBOX, &mm->flags)) {
+			room.from = first;
+			room.to = x;
+			room.maps = mm->map_count;
+			room.mm = mm;
+		}
+	}
 	return x - a;
+}
+unsigned long picolinux_room(unsigned long a)	/* how many bytes from here on belong to the running program; asked thousands of times a second */
+{
+	struct mm_struct *mm = current->mm;
+
+	if (likely(mm && mm == room.mm && a - room.from < room.to - room.from && mm->map_count == room.maps))
+		return room.to - a;
+	return look_for_room(mm, a);
 }
 static void __init mpu_init(void)
 {
