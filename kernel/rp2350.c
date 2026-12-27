@@ -932,7 +932,8 @@ static int __init rp2350_init(void)
 	writel_relaxed(readl_relaxed(FPCCR) & ~(BIT(31) | BIT(30) | BIT(0)), FPCCR);
 	fpu_switch(false);
 	thread_register_notifier(&thread_nb);
-	mpu_init();
+	if (!SHM->safe)		/* after three restarts in a row it might be this that goes wrong */
+		mpu_init();
 	misc_register(&ctl_dev);
 	blank = is_blank(DATA_OFF, DATA_SIZE);
 	mtd_device_register(&data_mtd, NULL, 0);

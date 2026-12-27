@@ -208,7 +208,7 @@ When something breaks:
 - a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register)
 - a kernel fault restarts the board, and `dmesg` then shows where it happened
 - each core watches the other through the hardware watchdog, so a hang ends in a restart after 8 seconds
-- after three such restarts in a row it starts in safe mode, without the network and `rc.local`
+- after three such restarts in a row it starts in safe mode, without the network, `rc.local` and memory protection
 
 ## Source
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
