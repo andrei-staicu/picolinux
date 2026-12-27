@@ -2,7 +2,7 @@
 """Lays boot stage, device tree, kernel, root filesystem and C library out in flash; writes .bin and .uf2."""
 import struct, sys, zlib
 boot, dtb, kern, root, libc, out = sys.argv[1:]
-parts = [(0, boot, 0x7f000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0xe0000), (0x160000, libc, 0x10000), (0x170000, root, 0x90000)]
+parts = [(0, boot, 0x7f000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0xe0000), (0x160000, libc, 0xc000), (0x16c000, root, 0x94000)]
 img = bytearray()
 for off, path, room in parts:
     d = open(path, 'rb').read()

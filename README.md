@@ -190,11 +190,11 @@ What is different from a big distribution: everybody is root; programs that you 
 ## How it fits
 | Where | What |
 |---|---|
-| flash 0x10000000, 340 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
+| flash 0x10000000, 343 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
 | flash 0x1007f000 | device tree |
-| flash 0x10080000, 761 KB | kernel, executed in place |
+| flash 0x10080000, 769 KB | kernel, executed in place |
 | flash 0x10160000, 46 KB | C library for programs made on the board or with the kit, one copy for all |
-| flash 0x10170000, up to 576 KB | read-only root file system; programs also run straight from flash |
+| flash 0x1016c000, up to 592 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
 | RAM, 476 KB | Linux, on core 0 |
 | RAM, 36 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
