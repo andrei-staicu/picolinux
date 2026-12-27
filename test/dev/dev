@@ -35,7 +35,7 @@ stop) stop ;;
 ssh) shift; on "$@" ;;
 script) flock 9; TMPDIR=$T timeout $(($4 + 20)) test/run.sh "$2" "$3" "$4" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r//g' ;;
 pc) mountpoint -q $T/pc/r/proc && umount $T/pc/r/proc; test/pc.sh $T/pc > $T/pc.log 2>&1; tail -1 $T/pc.log
-	libc/build.sh 2>&1 | grep -i "error"; R=$T/pc/r; mkdir -p $R/lib $R/usr/include $R/usr/lib $R/root/{p,t,fz,fp}; cp build/libc.bin $R/lib/; cp build/libc.names $R/usr/lib/; cp -r libc/include/* $R/usr/include/
+	libc/build.sh 2>&1 | grep -i "error"; R=$T/pc/r; mkdir -p $R/lib $R/usr/include $R/usr/lib $R/root/{p,t,fz,fp}; cp build/libc.bin $R/lib/; cp build/libc.names $R/usr/lib/; cp -r libc/include/* $R/usr/include/; mkdir -p $R/usr/share/lyne; cp picolyne/lib/*.lyne $R/usr/share/lyne/
 	F="-march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -w -ffunction-sections -Wl,--gc-sections"
 	arm-none-eabi-gcc $F -Ttext=0x10000 -o $R/bin/cc $T/pc/start.S $T/pc/exec.c -Iuser -DONPC -DVERSION='"pc"' user/lib.c user/ctl.c user/text.c -Ipicolyne/src cc/*.c picolyne/src/gen.c picolyne/src/picolyne.c -lgcc
 	ln -f $R/bin/cc $R/bin/picolyne; ln -f $R/bin/cc $R/bin/awk; arm-none-eabi-gcc $F -Ttext=0x20000 -o $R/lib/flat $T/pc/start.S -Iuser test/flat.c $T/pc/exec.c -lgcc ;;
@@ -50,7 +50,7 @@ check) flock 9; bad=0
 	test/power-cut.sh "$U" 12 > $T/cuts.log 2>&1; r=$?; echo "power cuts: exit $r"; [ $r = 0 ] || bad=1
 	for P in 1 2 3; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 900 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, part $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
 	boot "$U" 4000 9>&- || { stop; echo "SOMETHING FAILED, see $T"; exit 1; }; transfers 25 9>&- || bad=1
-	for X in login fill protect; do test/$X.sh $IP > $T/$X.log 2>&1; r=$?; echo "$X: exit $r, $(grep -ac '^ok' $T/$X.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/$X.log; }; done
+	for X in login fill protect accounts; do test/$X.sh $IP > $T/$X.log 2>&1; r=$?; echo "$X: exit $r, $(grep -ac '^ok' $T/$X.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/$X.log; }; done
 	python3 test/crowd.py $IP 6 > $T/crowd.log 2>&1; r=$?; echo "crowd: exit $r, $(grep -ac '^ok' $T/crowd.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/crowd.log; }
 	for i in $(seq 12); do LIMIT=20 on reboot > /dev/null 2>&1; ok=no; for k in $(seq 15); do sleep 2; LIMIT=20 on true 2> /dev/null && { ok=yes; break; }; done; echo "restart $i: back=$ok"; [ $ok = yes ] || bad=1; done
 	stop; [ $bad = 0 ] && echo "ALL GOOD" || { echo "SOMETHING FAILED, see $T"; exit 1; } ;;

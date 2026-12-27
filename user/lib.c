@@ -75,8 +75,9 @@ static const char errs[] =
 	"\107" "Not an HTTP answer\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
 	"\156" "Connection timed out\0" "\157" "Connection refused\0" "\161" "Name or service not known\0" "\177" "command not found\0";
 const char *me = "";
-static void to2(const char *s) { sys(NR_write, 2, s, strlen(s)); }
-int bad(const char *m) { flush(); if (*me) to2(me), to2(": "); to2(m); to2("\n"); return 1; }
+static void to2(const char *what, const char *a, const char *b)	/* one line for standard error, in one piece: dmesg makes a line of each */
+{ u8 o = ofd; flush(); ofd = 2; if (*me && (!what || strcmp(me, what))) ps(me), ps(": "); if (what) ps(what), ps(": "); ps(a); ps(b); pc('\n'); flush(); ofd = o; }
+int bad(const char *m) { to2(NULL, m, ""); return 1; }
 int fail(const char *what, long e)
 {
 	char b[8]; const char *m = NULL;
@@ -84,8 +85,7 @@ int fail(const char *what, long e)
 	if (e < 0) e = -e;
 	{ const char *q; for (q = errs; *q; q += strlen(q) + 1) if (*q == e) m = q + 1; }
 	if (!m) { char *p = b + 7; *p = 0; do *--p = '0' + e % 10; while (e /= 10); m = p; }
-	if (*me && strcmp(me, what)) to2(me), to2(": ");
-	to2(what); to2(": "); to2(m); to2("\n");
+	to2(what, m, "");
 	return 1;
 }
 const struct applet *command(const char *n)
@@ -120,7 +120,7 @@ u32 opts(int *c, char ***v, const char *set, const char **val)
 		}
 		continue;
 	unknown:
-		flush(); to2(me); to2(": unknown option "); to2(a[0]); to2("\n"); usage(); sys(NR_exit, 2);
+		to2(NULL, "unknown option ", a[0]); usage(); sys(NR_exit, 2);
 	}
 	*c -= a - *v; *v = a; return got;
 }

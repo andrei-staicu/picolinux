@@ -54,7 +54,7 @@ static void ls_long(const char *path, const char *name, u32 f, int color, u32 no
 	struct stat64 st; struct when w; char b[12]; long r; char *const t = IO;
 	if ((r = sys(NR_lstat64, path, &st)) < 0) { fail(path, r); return; }
 	if (f & L_i) pf("%6u ", (u32)st.ino);
-	perms(st.mode, b); pf("%s %2u root root ", b, st.nlink);
+	{ char u[16], g[16]; ownername(st.uid, 0, u); ownername(st.gid, 1, g); perms(st.mode, b); pf("%s %2u %s %s ", b, st.nlink, u, g); }
 	if (ISCHR(st.mode)) pf("%3u,%3u ", (u32)st.rdev >> 8, (u32)st.rdev & 255);
 	else if (f & L_h) human(st.size, 0, b), pf("%5s ", b);
 	else pf("%7u ", (u32)st.size);

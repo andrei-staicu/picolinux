@@ -146,7 +146,7 @@ static void perform(char *const *a, u32 secs, u32 most)
 		if (f[0].re) { if ((r = sys(NR_read, p[0], J->out, sizeof J->out)) > 0) for (i = 0; i < (u32)r; i++) if (shown < most) jbyte(&u, last = (u8)J->out[i]), shown++; else cut++; if (r > 0 && shown < most) flush(); }
 		else if (gone) break;	/* what it has started in the background may stay */
 		else gone = sys(NR_wait4, pid, &st, 1, 0) == pid;
-		if (f[1].re) { J->full = fetch(&J->in, 0) < 0; if (J->in.eof) why = 3; else if (called_off()) why = 2; }
+		if (f[1].re) { J->full = fetch(&J->in, 0) < 0; if (called_off()) why = 2; }	/* the end of the input is no reason to stop: who has gone takes the terminal along */
 		if (!why && ms_() - t0 > secs * 1000) why = 1;
 		if (why) { slay(pid); break; }
 	}
@@ -155,7 +155,7 @@ static void perform(char *const *a, u32 secs, u32 most)
 	if (!r) why = 1, slay(pid), sys(NR_wait4, pid, &st, 0, 0);
 	J->full = 0; if (last != 10) ps("\\n");
 	if (cut) pf("[output cut: %u more bytes were left out]\\n", cut);
-	if (why == 1) pf("[stopped after %u s]", secs); else if (why) ps(why == 2 ? "[cancelled]" : "[stopped: the connection has ended]");
+	if (why == 1) pf("[stopped after %u s]", secs); else if (why) ps("[cancelled]");
 	else if (st & 127) pf("[ended by signal %d%s]", st & 127, (st & 127) == 11 ? ": it used memory that is not its own" : ""); else pf("[exit code %d]", st >> 8 & 255);
 	end(why || st); if (why == 3) sys(NR_exit, 0);
 }

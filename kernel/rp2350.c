@@ -27,6 +27,7 @@
 #include <linux/console.h>
 #include <linux/timer.h>
 #include <linux/mm.h>
+#include <linux/cred.h>
 #include <linux/tty.h>
 #include <linux/tty_driver.h>
 #include <linux/tty_flip.h>
@@ -164,9 +165,16 @@ static int term_install(struct tty_driver *d, struct tty_struct *tty)
 	return tty_port_install(&term_port[tty->index], d, tty);
 }
 
+/* Terminals belong to root, apart from calls that a user has made, and /dev/tty, which is the one he sits at */
+static u16 term_owner[NPORT];
 static int term_open(struct tty_struct *tty, struct file *f)
 {
-	return tty_port_open(&term_port[tty->index], tty, f);
+	int r = tty_port_open(&term_port[tty->index], tty, f);
+
+	if (!r && !capable(CAP_SYS_ADMIN) && MAJOR(file_inode(f)->i_rdev) != TTYAUX_MAJOR &&
+	    term_owner[tty->index] != __kuid_val(current_euid()))
+		return -EPERM;		/* the port counts this one, too, until it is closed */
+	return r;
 }
 
 static void term_close(struct tty_struct *tty, struct file *f)
@@ -533,6 +541,7 @@ static void fpu_forget(struct thread_info *t)
 static struct mm_struct *mpu_mm;	/* whose regions are loaded */
 static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];
 static u8 mpu_turn;
+static bool mpu_open = true;
 unsigned long picolinux_stack_end = ~0ul;	/* the highest place where the registers of the running program may be saved */
 
 static void mpu_set(int i, u32 from, u32 to, u32 ap, u32 attr)	/* ap 1: read and write, 3: read only; from == to: none */
@@ -568,18 +577,34 @@ static bool mpu_vma(struct mm_struct *mm, u32 a, u32 *from, u32 *to)
 	*to = v->vm_end;
 	return true;
 }
-static void mpu_stack(struct mm_struct *mm)	/* a program without memory: nothing at all */
+#define GPIO_GROUP	997		/* besides root, its members reach the devices (/etc/group) */
+static bool mpu_pins(struct task_struct *t)
+{
+	const struct cred *c = rcu_dereference_raw(t->cred);
+
+	return uid_eq(c->euid, GLOBAL_ROOT_UID) || groups_search(c->group_info, KGIDT_INIT(GPIO_GROUP));
+}
+static void mpu_stack(struct mm_struct *mm, struct task_struct *t)	/* a program without memory: nothing at all */
 {
 	u32 from, to;
 	int i;
 
 	mpu_mm = mm;
+	if (mm && mpu_pins(t) != mpu_open) {	/* the others may only read the time */
+		mpu_open = !mpu_open;
+		mpu_set(1, mpu_open ? 0x40000001 : 0x400b0001, mpu_open ? 0x60000000 : 0x400c0000, mpu_open ? 1 : 3, 1);
+		mpu_set(2, 0xd0000001, mpu_open ? 0xd0040000 : 0xd0000001, 1, 1);
+	}
 	for (i = MPU_STACK; i <= MPU_LAST; i++)
 		if (mpu_has[i - MPU_STACK].to)
 			mpu_set(i, 0, 0, 0, 0);
 	if (mm && mpu_vma(mm, mm->start_stack, &from, &to)) {
 		mpu_set(MPU_STACK, from, to, 1, 0);
 		picolinux_stack_end = to - 32;
+	} else if (mm) {	/* it has lost its stack: its registers must not land in that of somebody else */
+		static u32 nowhere[18] __aligned(8);
+
+		picolinux_stack_end = (unsigned long)nowhere + 32;
 	}
 	dsb();
 	isb();
@@ -593,7 +618,7 @@ static bool mpu_load(u32 a)
 	if (!mm || !mpu_vma(mm, a, &from, &to))
 		return false;
 	if (mm != mpu_mm)
-		mpu_stack(mm);
+		mpu_stack(mm, current);
 	while (mpu_vma(mm, to, &x, &y) && !(mm->start_stack >= x && mm->start_stack < y))	/* neighbours share a region */
 		to = y;
 	for (i = MPU_STACK; i <= MPU_LAST; i++)
@@ -611,7 +636,7 @@ static bool mpu_load(u32 a)
 void picolinux_unmapped(struct mm_struct *mm, bool all)	/* the memory is about to belong to somebody else */
 {
 	if (mm == mpu_mm)
-		mpu_stack(all ? NULL : mm);
+		mpu_stack(all ? NULL : mm, current);
 }
 unsigned long picolinux_room(unsigned long a)	/* how many bytes from here on belong to the running program */
 {
@@ -632,7 +657,7 @@ static void __init mpu_init(void)
 	mpu_set(0, 0x10000000, FLASH_USER, 3, 0);
 	mpu_set(1, 0x40000001, 0x60000000, 1, 1);
 	mpu_set(2, 0xd0000001, 0xd0040000, 1, 1);
-	mpu_stack(NULL);
+	mpu_stack(NULL, current);
 	writel_relaxed(5, MPU(4));		/* on; the kernel keeps the normal map */
 	dsb();
 	isb();
@@ -654,8 +679,9 @@ asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long
 			return;
 		if (exc == 4 && (cfsr & 0xff) == (cfsr & 0x83) && mpu_load(addr))
 			return;
-		pr_info("%s[%d]: fault %lu at pc %08lx, address %08x, status %08x\n",
-			current->comm, current->pid, exc, regs->ARM_pc, addr, cfsr);
+		pr_info("%s[%d]: fault %lu at pc %08lx, address %08x, status %08x%s\n",
+			current->comm, current->pid, exc, regs->ARM_pc, addr, cfsr,
+			!mpu_open && ((addr >> 28) == 4 || (addr >> 28) == 5 || (addr >> 28) == 13) ? ": pins are for root and the group gpio" : "");
 		if (cfsr & UNDEFINSTR)
 			force_sig(SIGILL);
 		else
@@ -682,7 +708,7 @@ static int on_thread(struct notifier_block *n, unsigned long cmd, void *t)
 	if (cmd == THREAD_NOTIFY_SWITCH || cmd == THREAD_NOTIFY_FLUSH)
 		asm volatile(".arch_extension sec\n.arch armv8-m.main\nmsr psplim, %0" : : "r" (lim));
 	if (cmd == THREAD_NOTIFY_SWITCH && p->mm && (p->mm != mpu_mm || !mpu_has[0].to))
-		mpu_stack(p->mm);
+		mpu_stack(p->mm, p);
 	if (cmd == THREAD_NOTIFY_SWITCH && (t == fpu_owner) != !!(readl_relaxed(CPACR) & FPU_ON))
 		fpu_switch(t == fpu_owner);
 	else if (cmd == THREAD_NOTIFY_COPY)
@@ -833,6 +859,18 @@ static int ctl_release(struct inode *i, struct file *f)
 	return 0;
 }
 
+/* What users other than root may ask for: the LED, the button, measuring, and calls to other computers */
+static bool ctl_harmless(const char *q)
+{
+	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0dial \0line \0scan\0newkey\0";
+	const char *p;
+
+	for (p = ok; *p; p += strlen(p) + 1)
+		if (!strncmp(q, p, strlen(p)))
+			return true;
+	return false;
+}
+
 static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t *p)
 {
 	struct shm *s = SHM;
@@ -847,10 +885,12 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		mutex_unlock(&cmd_lock);
 		return -EFAULT;
 	}
+	if (!capable(CAP_SYS_ADMIN) && !ctl_harmless(s->req)) {
+		mutex_unlock(&cmd_lock);
+		return -EPERM;
+	}
 	if (!strcmp(s->req, "mailbox")) {
 		mutex_unlock(&cmd_lock);
-		if (!capable(CAP_SYS_RAWIO))
-			return -EPERM;
 		set_bit(MMF_MAILBOX, &current->mm->flags);
 		return n;
 	}
@@ -879,6 +919,8 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		snprintf(s->req + n, 12, " %lu", (unsigned long)f->private_data);
 	}
 	ret = request(s);
+	if (!ret && !strncmp(s->req, "dial ", 5) && s->reply[0] > '0' && s->reply[0] < '0' + NPORT)
+		term_owner[s->reply[0] - '0'] = __kuid_val(current_euid());
 	mutex_unlock(&cmd_lock);
 	f->f_pos = 0;
 	return ret ? ret : n;

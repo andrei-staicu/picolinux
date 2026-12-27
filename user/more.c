@@ -212,7 +212,6 @@ int truncate_main(int c, char **v)
 	for (i = 0; i < c; i++) { if ((fd = sys(NR_open, v[i], f & 2 ? 1 : 0101, 0644)) < 0) { if (!(f & 2)) ret = fail(v[i], fd); continue; } sys(197, fd, &st); r = sys(194, fd, 0, p == a[0] ? n : a[0][0] == '+' ? (u32)st.size + n : (u32)st.size > n ? (u32)st.size - n : 0, 0); if (r < 0) ret = fail(v[i], r); sys(NR_close, fd); }
 	return ret;
 }
-int chown_main(int c, char **v) { int i, r = 0; struct stat64 st; opts(&c, &v, "RhfvL", NULL); if (c < 2) return usage(); for (i = 1; i < c; i++) if (sys(NR_lstat64, v[i], &st) < 0) r = fail(v[i], 2); return r; }	/* everything belongs to root here */
 int mkfifo_main(int c, char **v) { int i, ret = 0; long r; if (c < 2) return usage(); for (i = 1; i < c; i++) if ((r = sys(14, v[i], 010644, 0)) < 0) ret = fail(v[i], r); return ret; }
 #define nd ((u32 *)(scratch + 1000))[0]
 #define nf ((u32 *)(scratch + 1000))[1]

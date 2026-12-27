@@ -1035,9 +1035,9 @@ static void prompt(char *b, u32 max)	/* root@pico:~# */
 {
 	char *s = ap, *a = aend, d[100]; const char *h = getvar("HOME", 4); u32 l = h ? strlen(h) : 0; long r = sys(NR_getcwd, d, sizeof d); char (*u)[65] = (void *)arena;
 	if (r <= 0) d[0] = '?', d[1] = 0;
-	sys(NR_uname, u); ap = b; aend = b + max; puts_("\033[1;32mroot@", 1); { char *n = u[1]; n[24] = 0; puts_(n, 1); } puts_("\033[0m:\033[1;34m", 1);
+	sys(NR_uname, u); ap = b; aend = b + max; { const char *n = getvar("USER", 4); puts_("\033[1;32m", 1); puts_(n && *n ? n : "root", 1); put('@'); } { char *n = u[1]; n[24] = 0; puts_(n, 1); } puts_("\033[0m:\033[1;34m", 1);
 	if (l > 1 && !strncmp(d, h, l) && (!d[l] || d[l] == '/')) put('~'), puts_(d + l, 1); else puts_(d, 1);
-	puts_("\033[0m# ", 1); put(0); ap = s; aend = a;
+	puts_(sys(201) ? "\033[0m$ " : "\033[0m# ", 1); put(0); ap = s; aend = a;
 }
 static void history(int save)
 {
