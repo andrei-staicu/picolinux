@@ -19,6 +19,7 @@
 #include "lwip/etharp.h"
 #include "lwip/icmp.h"
 #include "lwip/prot/icmp.h"
+#include "lwip/prot/tcp.h"
 #include "lwip/inet_chksum.h"
 #include "lwip/init.h"
 #include "crypto/monocypher.h"
@@ -178,6 +179,7 @@ static bool crowd(uint32_t ip)	/* somebody who has been wrong there, and is tryi
 	if (i < count_of(strike)) for (i = 0; i < NSLOT; i++) if (conn[i].s && conn[i].kind == SSH && !conn[i].s->authed && addr_of(conn[i].pcb) == ip) return true;
 	return false;
 }
+static uint32_t told;				/* when somebody was last told to wait */
 static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 {
 	int n = 0; struct conn *c = NULL; const uint8_t *p; size_t k; char why[64]; uint32_t wait;
@@ -188,6 +190,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 	else for (int i = 0; i < NSLOT; i++) if (conn[i].s && conn[i].kind == SSH && !conn[i].s->authed && ssh_ms() - conn[i].s->born > 20000) conn[i].s->dead = true;	/* full: who does not log in makes room */
 	tcp_recv(pcb, on_recv); tcp_nagle_disable(pcb);
 	if (!c) {		/* the client shows the reason */
+		if (wait || crowd(addr_of(pcb))) told = ssh_ms();
 		if (wait) sprintf(why, "too many wrong passwords, wait %lu seconds", (unsigned long)wait); else if (crowd(addr_of(pcb))) strcpy(why, "one login at a time after a wrong password"); else if (n == NSSH) sprintf(why, "all %d sessions are in use", NSSH); else strcpy(why, "not enough memory for another session");
 		k = ssh_refusal(why, &p); tcp_write(pcb, p, k, TCP_WRITE_FLAG_COPY);
 		if (tcp_close(pcb) == ERR_OK) return ERR_OK;
@@ -532,10 +535,14 @@ static int echo_send(const char *q)	/* ADDRESS NUMBER */
 	h->chksum = inet_chksum(h, p->len); echo.sent = time_us_32() | 1;
 	r = ip4_output(p, NULL, &ip, 64, 0, IP_PROTO_ICMP); pbuf_free(p); return r ? -101 : 0;
 }
-int net_ip4_input(struct pbuf *p, struct netif *n)	/* looks at every packet that arrives, takes none */
+/* Looks at every packet that arrives. It takes only the first one of a new SSH connection, from an address that has to
+ * wait and that was told so a moment ago: answering each of a hundred attempts would leave no connection to others. */
+int net_ip4_input(struct pbuf *p, struct netif *n)
 {
 	const struct ip_hdr *i = p->payload; const struct icmp_echo_hdr *h = (const void *)((const uint8_t *)i + IPH_HL_BYTES(i));
 	if (echo.sent && p->len >= IP_HLEN + sizeof *h && IPH_PROTO(i) == IP_PROTO_ICMP && h->type == ICMP_ER && h->id == 0x4c50 && h->seqno == echo.seq) echo.took = time_us_32() - echo.sent, echo.ttl = IPH_TTL(i), echo.sent = 0;
+	const struct tcp_hdr *t = (const void *)h;
+	if (IPH_PROTO(i) == IP_PROTO_TCP && p->len >= IPH_HL_BYTES(i) + TCP_HLEN && t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))) { pbuf_free(p); return 1; }
 	return 0;
 }
 
