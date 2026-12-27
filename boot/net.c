@@ -121,6 +121,7 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 	if (n && p->stall) net_bell();
 	return n;
 }
+static bool ch_waits(struct ssh *s) { struct port *p = port_of(s); return p->out_w != p->out_r; }	/* output that nobody takes */
 void ch_start(struct ssh *s, const char *cmd, size_t n)
 {
 	struct sess *e = &mbx->sess[s->slot]; struct port *p = port_of(s);
@@ -173,11 +174,12 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
 	return ERR_OK;
 }
 static void on_err(void *arg, err_t err) { struct conn *c = arg; if (c) c->pcb = NULL, c->peer_gone = true; }
+static int strangers(uint32_t ip)	/* connections from there that have not logged in yet */
+{ int n = 0; for (int i = 0; i < NSLOT; i++) n += conn[i].s && conn[i].kind == SSH && !conn[i].s->authed && addr_of(conn[i].pcb) == ip; return n; }
 static bool crowd(uint32_t ip)	/* somebody who has been wrong there, and is trying again already: six at once would leave no place to others */
 {
 	unsigned i; for (i = 0; i < count_of(strike) && !(strike[i].ip == ip && (strike[i].when & 255) > 2 && (int32_t)(ssh_ms() - strike[i].when) < 600000); i++) ;
-	if (i < count_of(strike)) for (i = 0; i < NSLOT; i++) if (conn[i].s && conn[i].kind == SSH && !conn[i].s->authed && addr_of(conn[i].pcb) == ip) return true;
-	return false;
+	return i < count_of(strike) && strangers(ip);
 }
 static uint32_t told;				/* when somebody was last told to wait */
 static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
@@ -257,7 +259,7 @@ static const char *web_refusal(struct web *w, int end)	/* NULL: the request may 
 		ask[] = "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"PicoLinux\", charset=\"UTF-8\"\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthe board wants its web password; any user name will do\n",
 		later[] = "HTTP/1.0 429 Too Many Requests\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntoo many wrong passwords, wait a little\n";
 	char b[200], o[96], *p; uint8_t h[32]; struct sha256 c; uint32_t ip = addr_of(w->pcb), a = 0; int n, i, v, bits = 0; bool same;
-	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && !local_name(b)) return foreign;
+	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && (n > 78 || !local_name(b))) return foreign;	/* 79: it was cut, and what is missing may matter */
 	if (header(w->q, end, "origin:", o, sizeof o) >= 0 && (n < 0 || !(p = strstr(o, "//")) || strcasecmp(p + 2, b))) return foreign;
 	if (!have_web) return NULL;
 	if (locked(ip)) return later;
@@ -269,7 +271,7 @@ static const char *web_refusal(struct web *w, int end)	/* NULL: the request may 
 		b[n] = 0; p = strchr(b, ':'); same = false;
 		if (p && p[1]) pw_hash(h, p + 1, strlen(p + 1), web_salt), same = !crypto_verify16(h, web_want);
 		crypto_wipe(b, sizeof b); if (!same) { wrong(ip); return ask; }
-		memcpy(web_seen, seen, 16); right(ip);
+		memcpy(web_seen, seen, 16);	/* wrong ones for SSH are not forgiven here */
 	}
 	return NULL;
 }
@@ -291,12 +293,14 @@ static void web_poll(struct web *w)
 	*p = 0; p = strchr(b, '/'); memmove(p + 1, p, strlen(p) + 1); *p = '\'';
 	for (p++; *p; p++) if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("/?,=._-%&+:~@", *p))) { web_drop(w, bad); return; }
 	if ((no = web_refusal(w, end))) { web_drop(w, no); return; }
-	struct conn *c = take(WEB); char len[12] = ""; if (!c) { if (age > 8000) web_drop(w, busy); return; }
+	n = 0; for (int i = 0; i < NSLOT; i++) n += conn[i].s && conn[i].kind == WEB;
+	struct conn *c = n < NWEB ? take(WEB) : NULL; char len[12] = ""; if (!c) { if (age > 8000) web_drop(w, busy); return; }
 	header(w->q, end, "content-length:", len, 8);
 	c->left = strtoul(len, NULL, 10); p += sprintf(p, "' %lu", (unsigned long)c->left);
 	if ((c->pcb = w->pcb)) tcp_backlog_accepted(c->pcb);
 	tcp_recved(c->pcb, end + 4); c->q = pbuf_free_header(w->q, end + 4);
 	tcp_arg(c->pcb, c); tcp_recv(c->pcb, on_recv); tcp_err(c->pcb, on_err);
+	c->s->born = ssh_ms(); if (c->pcb) ip_set_option(c->pcb, SOF_KEEPALIVE), c->pcb->keep_idle = 20000, c->pcb->keep_intvl = 5000, c->pcb->keep_cnt = 3;
 	memset(w, 0, sizeof *w);
 	ch_start(c->s, b, p - b);
 }
@@ -305,13 +309,14 @@ static void web_service(struct conn *c)
 	uint8_t b[256]; size_t n;
 	while (c->q) {
 		n = MIN(MIN(c->q->len, c->left), ch_room(c->s));
-		if (n) ch_put(c->s, c->q->payload, n), c->left -= n;
+		if (n) ch_put(c->s, c->q->payload, n), c->left -= n, c->s->born = ssh_ms();
 		else if (!c->left) n = c->q->len;	/* nothing is expected after the body */
 		else break;
 		if (c->pcb) tcp_recved(c->pcb, n);
 		c->q = pbuf_free_header(c->q, n);
 	}
-	while ((n = MIN(ssh_room(c->s), sizeof b)) && (n = ch_get(c->s, b, n))) ssh_out(c->s, b, n);
+	while ((n = MIN(ssh_room(c->s), sizeof b)) && (n = ch_get(c->s, b, n))) ssh_out(c->s, b, n), c->s->born = ssh_ms();
+	if (ssh_ms() - c->s->born > ((c->left || ch_waits(c->s)) ? 15000 : 120000)) c->s->dead = true;	/* the other side sends or takes nothing any more, or the program has nothing to say: the place is for others */
 	if (ch_exit(c->s) >= 0) c->s->dead = true;	/* answered: close */
 }
 /* ---- calls to other computers: the program talks through the slot's terminal ---- */
@@ -546,8 +551,8 @@ static bool too_much(const struct ip_hdr *i, const struct tcp_hdr *t, const stru
 	for (int j = 0; j < NWEB; j++) HELD(web[j].pcb, web[j].q);
 	return all >= (own ? PBUF_POOL_SIZE - 5 : PBUF_POOL_SIZE - 3);	/* who has nothing waiting comes first */
 }
-/* Looks at every packet that arrives. It takes only what there is no room for, and the first one of a new SSH connection, from an address that has to
- * wait and that was told so a moment ago: answering each of a hundred attempts would leave no connection to others. */
+/* Looks at every packet that arrives. It takes only what there is no room for, and the first one of a new SSH connection, from an address with
+ * three others that have not logged in (it asks again a second later), or that has to wait and was told so a moment ago: answering each of a hundred attempts would leave no connection to others. */
 int net_ip4_input(struct pbuf *p, struct netif *n)
 {
 	const struct ip_hdr *i = p->payload; const struct icmp_echo_hdr *h = (const void *)((const uint8_t *)i + IPH_HL_BYTES(i));
@@ -555,7 +560,7 @@ int net_ip4_input(struct pbuf *p, struct netif *n)
 	const struct tcp_hdr *t = (const void *)h;
 	if (IPH_PROTO(i) != IP_PROTO_TCP || p->len < IPH_HL_BYTES(i) + TCP_HLEN) return 0;
 	if (too_much(i, t, p)) { pbuf_free(p); return 1; }
-	if (t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))) { pbuf_free(p); return 1; }
+	if (t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && (strangers(i->src.addr) > 2 || (ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))))) { pbuf_free(p); return 1; }
 	return 0;
 }
 

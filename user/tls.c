@@ -12,7 +12,7 @@ struct dir { u8 key[32], iv[12], secret[32]; u32 seq; };
 #define NREC (5 + 16384 + 256 + 4)
 #define NHS 16384
 struct tls {
-	int fd; char line[8]; u8 aes, plain, over, bad; const char *why;
+	int fd; char line[8]; u8 aes, plain, over, bad, ccs; const char *why;
 	struct dir in, out; struct hash log;
 	u8 *rec; u32 have; u8 *data; u32 left;	/* a record from the net; what of it has not been read */
 	u8 *hs; u32 nhs, used;				/* handshake messages, put together; only until it is done */
@@ -353,14 +353,14 @@ static int send_(int type, const void *d, u32 n)
 static int record(void)
 {
 	u8 *b = T->rec, nonce[12], tag[16]; u32 n, need; long r; int type; crypto_aead_ctx a;
-	for (;;) {
+again:	for (;;) {
 		need = T->have < 5 ? 5 : 5 + (b[3] << 8 | b[4]); if (need > NREC) return T->why = "a record is too long", -1;
 		if (T->have >= 5 && T->have == need) break;
 		if ((r = hear(T->fd, (char *)b + T->have, need - T->have, T->line)) <= 0) return r;
 		T->have += r;
 	}
 	T->have = 0; n = need - 5; type = b[0]; T->data = b + 5;
-	if (type == 20) return record();
+	if (type == 20) { if (n != 1 || b[5] != 1 || !T->hs || ++T->ccs > 2) return T->why = "an unexpected message", -1; goto again; }	/* a relic, allowed during the handshake only; not by calling itself, which a server could do without end */
 	if (!T->plain && type == 23) {
 		if (n < 17) return T->why = "a record is too short", -1;
 		n -= 16; nonce_(&T->in, nonce);

@@ -1,5 +1,5 @@
 diff --git a/src/cortex-m33/core.ts b/src/cortex-m33/core.ts
-index 0a503fc..b190762 100644
+index 0a503fc..ba2c279 100644
 --- a/src/cortex-m33/core.ts
 +++ b/src/cortex-m33/core.ts
 @@ -126,6 +126,12 @@ export class CortexM33Core implements ICpuCore {
@@ -47,7 +47,7 @@ index 0a503fc..b190762 100644
        case EXC_SVCALL:
          // SVCall priority is SHPR2 byte 0 (bits [31:24]). Unified &0xE0 scale.
          return (st.shpr2 >>> 24) & 0xe0;
-@@ -451,14 +468,13 @@ export class CortexM33Core implements ICpuCore {
+@@ -451,14 +468,18 @@ export class CortexM33Core implements ICpuCore {
      const fpExtra = hadFp ? 72 : 0;
      const frameSp = (alignedSp - 0x20 - fpExtra) >>> 0;
  
@@ -56,18 +56,24 @@ index 0a503fc..b190762 100644
 +    // pended for when this handler is done (ARMv8-M ARM, derived exceptions on entry).
      const limit = usePsp ? regs.psplim : regs.msplim;
 -    if (limit > 0 && frameSp < limit) {
-+    const overflow = limit > 0 && frameSp < limit;
-+    if (overflow) {
-       st.cfsr |= UFSR_STKOF;
+-      st.cfsr |= UFSR_STKOF;
 -      regs.control &= ~0x2;
 -      regs.syncSpFromBanked();
 -      this.pendingFault = Fault.UsageFault;
 -      return;
++    const mpu = this.chip.mpuCpu;
++    this.chip.mpuCpu = false;
++    const denied = this.chip.mpuOn && usePsp && !this.chip.currentCore && (regs.control & 1) !== 0 &&
++      (this.chip.mpuDenies(frameSp, true) || this.chip.mpuDenies((frameSp + 0x1c) >>> 0, true));
++    if (denied) process.stderr.write(`[MPU: exception ${excNum} finds no stack at ${frameSp.toString(16)}, pc ${regs.pc.toString(16)}]\n`);
++    const overflow = denied || (limit > 0 && frameSp < limit);
++    if (overflow) {
++      st.cfsr |= denied ? 0x10 : UFSR_STKOF;
 +      if (excNum !== EXC_USAGEFAULT) this.pendingUsage = true;
      }
  
      // Stacked xPSR.
-@@ -467,6 +483,7 @@ export class CortexM33Core implements ICpuCore {
+@@ -467,6 +488,7 @@ export class CortexM33Core implements ICpuCore {
      let stackedXpsr = (regs.xpsr & ~itMask) | itBits;
      if (wasPadded) stackedXpsr |= 1 << 9;
  
@@ -75,7 +81,7 @@ index 0a503fc..b190762 100644
      // Push basic frame.
      this.chip.writeUint32(frameSp, regs.r[0]);
      this.chip.writeUint32((frameSp + 4) >>> 0, regs.r[1]);
-@@ -482,8 +499,10 @@ export class CortexM33Core implements ICpuCore {
+@@ -482,8 +504,10 @@ export class CortexM33Core implements ICpuCore {
      this.chip.writeUint32((frameSp + 24) >>> 0, returnAddr & ~1);
      this.chip.writeUint32((frameSp + 28) >>> 0, stackedXpsr >>> 0);
  
@@ -87,19 +93,27 @@ index 0a503fc..b190762 100644
        const fpRegionSp = (frameSp + 0x20) >>> 0;
        st.fpcar = fpRegionSp;
        if (st.fpccr & FPCCR_LSPEN) {
-@@ -497,8 +516,9 @@ export class CortexM33Core implements ICpuCore {
+@@ -497,8 +521,9 @@ export class CortexM33Core implements ICpuCore {
        }
      }
  
 -    if (usePsp) regs.psp = frameSp;
 -    else regs.msp = frameSp;
-+    if (usePsp) regs.psp = overflow ? limit : frameSp;
++    if (usePsp) regs.psp = overflow && !(denied && frameSp >= limit) ? limit : frameSp;
 +    else regs.msp = overflow ? limit : frameSp;
 +    this.excDepth++;
  
      // EXC_RETURN: FType[4]=0 when FP frame present.
      let excReturn = hadFp ? 0xffffffe0 : 0xfffffff0;
-@@ -586,6 +606,7 @@ export class CortexM33Core implements ICpuCore {
+@@ -517,6 +542,7 @@ export class CortexM33Core implements ICpuCore {
+     regs.syncSpFromBanked();
+     this.currentMode = ExecutionModeM33.Handler;
+     this.eventRegistered = true;
++    this.chip.mpuCpu = mpu;
+   }
+ 
+   /** Exception return: pop frame, FP unstacking, integrity check, tail-chain. */
+@@ -586,6 +612,7 @@ export class CortexM33Core implements ICpuCore {
      }
      regs.syncSpFromBanked();
  
@@ -107,7 +121,7 @@ index 0a503fc..b190762 100644
      const wasActiveVector = regs.ipsr;
      if (wasActiveVector >= EXC_EXTERNAL) {
        const irq = wasActiveVector - EXC_EXTERNAL;
-@@ -656,7 +677,19 @@ export class CortexM33Core implements ICpuCore {
+@@ -656,7 +683,19 @@ export class CortexM33Core implements ICpuCore {
          excNum = EXC_NMI;
          break;
      }
@@ -128,7 +142,7 @@ index 0a503fc..b190762 100644
    }
  
    /**
-@@ -744,6 +777,36 @@ export class CortexM33Core implements ICpuCore {
+@@ -744,6 +783,42 @@ export class CortexM33Core implements ICpuCore {
     * and exception entry on pending IRQs.
     */
    executeInstruction(): number {
@@ -137,7 +151,9 @@ index 0a503fc..b190762 100644
 +      return 1;
 +    }
 +    try {
++      this.chip.mpuCpu = true;
 +      const n = this.executeOne();
++      this.chip.mpuCpu = false;
 +      const r = this.regs;
 +      if (r.psplim !== 0 && r.r[13] < r.psplim && r.activeSpIsPsp()) {
 +        r.r[13] = r.psplim;
@@ -147,12 +163,16 @@ index 0a503fc..b190762 100644
 +      return n;
 +    } catch (e) {
 +      // Accesses to unmapped addresses are BusFaults, misaligned LDM/LDRD/LDREX UsageFaults.
++      this.chip.mpuCpu = false;
 +      const m = e instanceof Error ? e.message : '';
 +      const unaligned = m.includes('unaligned');
 +      if (!unaligned && !m.includes('invalid memory address') && !m.includes('mpu')) throw e;
 +      const st = this.ppb();
 +      this.regs.itState = 0;
-+      if (m.includes('mpu')) st.cfsr |= 1 << 1;
++      if (m.includes('mpu')) {
++        if (this.chip.mpuFar >= this.currentInstrAddr && this.chip.mpuFar < this.currentInstrAddr + 4) st.cfsr |= 1;
++        else { st.cfsr |= 0x82; st.mmfar = this.chip.mpuFar; }
++      }
 +      else st.cfsr |= unaligned ? 1 << 24 : 1 << 9;
 +      this.deliverFault(m.includes('mpu') ? Fault.MemManage : unaligned ? Fault.UsageFault : Fault.BusFault);
 +      this.loadDest = NO_LOAD_DEST;
@@ -275,7 +295,7 @@ index 1c1ffcb..3bf43d1 100644
        this.badPasswd = true;
        return;
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
-index cde4169..fb5aefe 100644
+index cde4169..7fbcdec 100644
 --- a/src/peripherals/ppb_rp2350.ts
 +++ b/src/peripherals/ppb_rp2350.ts
 @@ -200,6 +200,7 @@ export interface M33CoreState {
@@ -286,7 +306,15 @@ index cde4169..fb5aefe 100644
    shpr2: number;
    shpr3: number;
    // Floating-point context registers.
-@@ -327,6 +328,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -216,6 +217,7 @@ export interface M33CoreState {
+   // State of the PRNG behind rcp_random_byte, seeded from the salt's high word.
+   rcpRandom: number;
+   // MPU state (8 regions).
++  mmfar: number;
+   mpuCtrl: number;
+   mpuRnr: number;
+   mpuRegions: RegionPair[];
+@@ -327,6 +329,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
        cfsr: 0,
        hfsr: 0,
        cpacr: 0,
@@ -294,7 +322,15 @@ index cde4169..fb5aefe 100644
        shpr2: 0,
        shpr3: 0,
        fpccr: 0,
-@@ -388,6 +390,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -337,6 +340,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+       rcpSaltValid: false,
+       rcpCount: 0,
+       rcpRandom: 1,
++      mmfar: 0,
+       mpuCtrl: 0,
+       mpuRnr: 0,
+       mpuRegions: Array.from({ length: 8 }, () => ({ rbar: 0, rlar: 0 })),
+@@ -388,6 +392,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
      st.cfsr = 0;
      st.hfsr = 0;
      st.cpacr = 0;
@@ -302,7 +338,15 @@ index cde4169..fb5aefe 100644
      st.shpr2 = 0;
      st.shpr3 = 0;
      st.fpccr = 0;
-@@ -446,6 +449,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -401,6 +406,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+     st.rcpCount = 0;
+     st.rcpRandom = 1;
+     st.mpuCtrl = 0;
++    if (st === this.coreState[0]) (this.rpchip as any).mpuOn = false;
+     st.mpuRnr = 0;
+     st.sauCtrl = 0;
+     st.sauRnr = 0;
+@@ -446,6 +452,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
        const coreRegs = this.coreRegs(core);
        const vectActive = coreRegs.ipsr;
        return (
@@ -310,15 +354,16 @@ index cde4169..fb5aefe 100644
          (st.pendingNMI ? ICSR_NMIPENDSET : 0) |
          (st.pendingPendSV ? ICSR_PENDSVSET : 0) |
          (st.pendingSystick ? ICSR_PENDSTSET : 0) |
-@@ -466,6 +470,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -466,6 +473,8 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
  
      // System handler priority registers — top bits of each byte give the
      // priority for one system exception ( SVC/PendSV/SysTick).
++    if (offset === SCB_MMFAR) return st.mmfar;
 +    if (offset === SCB_SHPR1) return st.shpr1;
      if (offset === SCB_SHPR2) return st.shpr2;
      if (offset === SCB_SHPR3) return st.shpr3;
  
-@@ -609,6 +614,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -609,6 +618,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
        st.cpacr = value;
        return;
      }
@@ -329,7 +374,18 @@ index cde4169..fb5aefe 100644
      if (offset === SCB_SHPR2) {
        st.shpr2 = value;
        return;
-@@ -805,6 +814,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -635,6 +648,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+     // MPU registers.
+     if (offset === MPU_CTRL) {
+       st.mpuCtrl = value & 0x7;
++      if (core === 0) {
++        (this.rpchip as any).mpuOn = (value & 1) !== 0;
++        (this.rpchip as any).mpuRegions = st.mpuRegions;
++      }
+       return;
+     }
+     if (offset === MPU_RNR) {
+@@ -805,6 +822,10 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
    }
  
    /** Helper to fetch the M33Registers for a given core index. */
@@ -340,7 +396,7 @@ index cde4169..fb5aefe 100644
    private coreRegs(core: number) {
      // Cast to CortexM33Core directly (RP2350's cores are always that concrete type)
      // rather than an anonymous shape — cts2c needs a real, known class to resolve
-@@ -867,6 +880,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -867,6 +888,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
      st.cfsr = s.i32(st.cfsr);
      st.hfsr = s.i32(st.hfsr);
      st.cpacr = s.i32(st.cpacr);
@@ -349,7 +405,7 @@ index cde4169..fb5aefe 100644
      st.shpr3 = s.i32(st.shpr3);
      st.fpccr = s.i32(st.fpccr);
 diff --git a/src/rp2350.ts b/src/rp2350.ts
-index d6f550e..0ff269c 100644
+index d6f550e..255f94b 100644
 --- a/src/rp2350.ts
 +++ b/src/rp2350.ts
 @@ -146,6 +146,11 @@ export interface RP2350Options {
@@ -364,7 +420,7 @@ index d6f550e..0ff269c 100644
  export class RP2350 implements IRPChip {
    readonly bootrom = new Uint32Array((32 >>> 2) * KB);
    readonly bootromBytes: Uint32 = this.bootrom.length * 4;
-@@ -601,6 +606,20 @@ export class RP2350 implements IRPChip {
+@@ -601,7 +606,44 @@ export class RP2350 implements IRPChip {
      if (blocks & RESETS_USBCTRL) this.usbCtrl.reset();
    }
  
@@ -372,6 +428,28 @@ index d6f550e..0ff269c 100644
 +   * Unprivileged code cannot reach the private peripheral bus, the DMA channels (SECCFG_CHn.P
 +   * is set at reset), or the peripherals whose ACCESSCTRL reset value lacks the SU bit.
 +   */
++  /** ARMv8-M MPU of core 0, for unprivileged code: set while it is on. Privileged accesses use the background map. */
++  mpuOn = false;
++  mpuCpu = false; // an instruction of core 0 runs: DMA is not checked
++  mpuFar = 0;
++  mpuRegions: { rbar: number; rlar: number }[] = [];
++  mpuDenies(address: Uint32, write: boolean): boolean {
++    let hits = 0, ok = false;
++    for (const { rbar, rlar } of this.mpuRegions) {
++      if ((rlar & 1) === 0 || address < (rbar & 0xffffffe0) >>> 0 || address > (rlar | 0x1f) >>> 0) continue;
++      hits++;
++      ok = (rbar & 2) !== 0 && !(write && (rbar & 4) !== 0);
++    }
++    return hits !== 1 || !ok;
++  }
++  private mpuCheck(address: Uint32, write: boolean) {
++    if (!this.mpuCpu || this.currentCore || address >= 0xe0000000) return;
++    const { regs } = this.armCore0;
++    if (!(regs.control & 1) || regs.ipsr !== 0 || !this.mpuDenies(address, write)) return;
++    this.mpuFar = address;
++    throw Error(`${LOG_NAME} mpu: ${write ? 'write to' : 'read from'} ${address.toString(16)}`);
++  }
++
 +  private checkPrivilege(address: Uint32) {
 +    if (!this.isArmCore || address < 0x40000000) return;
 +    const { regs } = this.currentCore ? this.armCore1 : this.armCore0;
@@ -383,9 +461,11 @@ index d6f550e..0ff269c 100644
 +  }
 +
    readUint32(address: Uint32): Uint32 {
++    if (this.mpuOn) this.mpuCheck(address >>> 0, false);
      address = address >>> 0; // round to 32-bits, unsigned
      if (address & 0x3) {
-@@ -633,7 +652,9 @@ export class RP2350 implements IRPChip {
+       // Only LDR/STR singles, LDRH/STRH, and TBH may access unaligned
+@@ -633,7 +675,9 @@ export class RP2350 implements IRPChip {
        // XIP mirrors flash four times. Also, reads from invalid adresses
        // don't seem to trigger exceptions (see Micropython)
        return this.flash32[(address & (FLASH_SIZE - 1)) >>> 2];
@@ -396,7 +476,31 @@ index d6f550e..0ff269c 100644
        return this.sio.readUint32(address - SIO_START_ADDRESS, this.currentCore);
      } else if (this.isArmCore && address >= 0xe0020000 && address < 0xe0030000) {
        // NS PPB alias (TrustZone). Strip bit 17 to map to secure PPB offset.
-@@ -891,7 +912,10 @@ export class RP2350 implements IRPChip {
+@@ -730,6 +774,7 @@ export class RP2350 implements IRPChip {
+ 
+   /** We assume the address is 16-bit aligned */
+   readUint16(address: Uint32): Uint32 {
++    if (this.mpuOn) this.mpuCheck(address >>> 0, false);
+     // Same SRAM-before-flash ordering as readUint32, for consistency.
+     if (address >= RAM_START_ADDRESS && address < RAM_START_ADDRESS + this.sram.length) {
+       return this.sram16[(address - RAM_START_ADDRESS) >>> 1];
+@@ -748,6 +793,7 @@ export class RP2350 implements IRPChip {
+   }
+ 
+   readUint8(address: Uint32): Uint32 {
++    if (this.mpuOn) this.mpuCheck(address >>> 0, false);
+     if (address >= FLASH_START_ADDRESS && address < RAM_START_ADDRESS) {
+       if (this.xipTiming) {
+         this.xipAccess(address, false);
+@@ -879,6 +925,7 @@ export class RP2350 implements IRPChip {
+   }
+ 
+   writeUint32(address: Uint32, value: Uint32) {
++    if (this.mpuOn) this.mpuCheck(address >>> 0, true);
+     address = address >>> 0;
+     if (address & 0x3) {
+       const pc = this.core[this.currentCore]?.PC;
+@@ -891,7 +938,10 @@ export class RP2350 implements IRPChip {
      if (address >= RAM_START_ADDRESS && address < RAM_START_ADDRESS + this.sram.length) {
        this.sram32[(address - RAM_START_ADDRESS) >>> 2] = value;
        this.invalidateSramDecode(address, 4);
@@ -408,7 +512,15 @@ index d6f550e..0ff269c 100644
        this.sio.writeUint32(address - SIO_START_ADDRESS, value, this.currentCore);
      } else if (this.isArmCore && address >= 0xe0020000 && address < 0xe0030000) {
        // NS PPB alias (TrustZone). Strip bit 17.
-@@ -949,6 +973,7 @@ export class RP2350 implements IRPChip {
+@@ -934,6 +984,7 @@ export class RP2350 implements IRPChip {
+   }
+ 
+   writeUint8(address: Uint32, value: Uint32) {
++    if (this.mpuOn) this.mpuCheck(address >>> 0, true);
+     if (address >= RAM_START_ADDRESS && address < RAM_START_ADDRESS + this.sram.length) {
+       this.sram[address - RAM_START_ADDRESS] = value;
+       this.invalidateSramDecode(address, 1);
+@@ -949,6 +1000,7 @@ export class RP2350 implements IRPChip {
        return;
      }
  
@@ -416,7 +528,15 @@ index d6f550e..0ff269c 100644
      const alignedAddress = (address & 0xfffffffc) >>> 0;
      const peripheral = this.findPeripheral(address);
      if (peripheral) {
-@@ -994,6 +1019,7 @@ export class RP2350 implements IRPChip {
+@@ -976,6 +1028,7 @@ export class RP2350 implements IRPChip {
+   }
+ 
+   writeUint16(address: Uint32, value: Uint32) {
++    if (this.mpuOn) this.mpuCheck(address >>> 0, true);
+     // we assume that addess is 16-bit aligned.
+     // Ideally we should generate a fault if not!
+ 
+@@ -994,6 +1047,7 @@ export class RP2350 implements IRPChip {
        return;
      }
  
@@ -424,7 +544,7 @@ index d6f550e..0ff269c 100644
      const alignedAddress = (address & 0xfffffffc) >>> 0;
      const peripheral = this.findPeripheral(address);
      if (peripheral) {
-@@ -1261,7 +1287,24 @@ export class RP2350 implements IRPChip {
+@@ -1261,7 +1315,24 @@ export class RP2350 implements IRPChip {
      this.watchdog.resetAfterTrigger();
    }
  

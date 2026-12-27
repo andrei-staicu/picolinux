@@ -5,7 +5,6 @@
 #define mbx ((struct shm *)SHM_ADDR)	/* no MMU: the mailbox is directly visible */
 static char *const envp[] = { "PATH=/usr/local/bin:/bin", "HOME=/root", "USER=root", "SHELL=/bin/sh", "TERM=xterm-256color", NULL };
 
-static struct svc svcs[NSVC];
 static const char kmsg[] = "/dev/kmsg";	/* what programs in the background print goes to the kernel's log: see dmesg */
 static int spawn(const char *tty, int raw, char *const *argv)
 {
@@ -185,7 +184,7 @@ int init_main(int c, char **v)
 	sys(NR_mount, "tmp", "/tmp", "ramfs", 0, 0);
 	sys(NR_sigprocmask, 2, set, 0, 8);
 	sys(NR_syslog, 8, 0, 3);	/* keep kernel chatter in dmesg */
-	mbx->svc = svcs; storage(); network();
+	{ char b[8]; pico("mailbox", b, sizeof b); } storage(); network();
 	if (mbx->safe) ps("\nSafe mode: the board restarted three times after errors, so the network and rc.local are off.\ndmesg tells why; reboot tries again.\n");
 	flush();
 	if (!mbx->safe) { if (spare("/etc/rc.local")) spawn(kmsg, 0, local); enabled(); timetable(0, 1); }

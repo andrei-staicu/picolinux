@@ -19,6 +19,7 @@ static int state(const char *n)	/* one line; 0 when it runs */
 int service_main(int c, char **v)	/* service NAME VERB, or systemctl VERB NAME */
 {
 	const char *n = c > 1 ? v[1] : NULL, *k = c > 2 ? v[2] : NULL; char p[40], name[NAMELEN] = ""; struct svc *s; struct stat64 st; int i; long r;
+	pico("mailbox", p, sizeof p);
 	if (me[0] == 's' && me[1] == 'y') { const char *t = n; n = k; k = t; }
 	if (!n || (me[1] == 'e' && v[1][0] == '-')) { i = 0; while (nextname("/etc/init.d", NULL, name, name) > 0) if (strlen(name) < sizeof s->name) state(name), i++; if (!i) ps("no services: a script in /etc/init.d is one, see man service\n"); return 0; }
 	if (!k) return c == 2 && me[1] == 'e' ? state(n) : usage();

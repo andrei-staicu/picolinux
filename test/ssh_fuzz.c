@@ -15,7 +15,7 @@ void ch_start(struct ssh *s, const char *c, size_t n) { if (n >= 600) abort(); }
 int ch_exit(struct ssh *s) { return rand() % 9 ? -1 : 0; }
 int ssh_only(const uint8_t *k) { return keys++ % 3 == 0; }
 bool ssh_check_key(const uint8_t *k) { return rand() & 1; } const char *ssh_methods(void) { return "publickey,password"; }
-bool ssh_check_pw(const uint8_t *p, size_t n) { return rand() & 1; } void ssh_rand(void *d, size_t n) { memset(d, 5, n); } uint32_t ssh_ms(void) { return now; }
+bool ssh_check_pw(const uint8_t *p, size_t n) { return rand() & 1; } void ssh_login(struct ssh *s, bool good) { } bool ssh_wait(struct ssh *s) { return rand() % 9 == 0; } void ssh_rand(void *d, size_t n) { memset(d, 5, n); } uint32_t ssh_ms(void) { return now; }
 static size_t pk(uint8_t *o, const uint8_t *p, size_t n) { size_t pad = 8 - (n + 5) % 8, l; if (pad < 4) pad += 8; l = 1 + n + pad; o[0] = 0; o[1] = 0; o[2] = l >> 8; o[3] = l; o[4] = pad; memcpy(o + 5, p, n); memset(o + 5 + n, 0, pad); return 4 + l; }
 static size_t nl(uint8_t *o, const char *s) { size_t n = strlen(s); o[0] = o[1] = 0; o[2] = n >> 8; o[3] = n; memcpy(o + 4, s, n); return n + 4; }
 int main(int c, char **v)
@@ -29,6 +29,7 @@ int main(int c, char **v)
 		if (rand() % 3 == 0) p[rand() % k] = rand(); n += pk(in + n, p, k);
 		p[0] = 30; p[1] = p[2] = p[3] = 0; p[4] = 32; memset(p + 5, 9, 32); if (rand() % 4 == 0) p[rand() % 37] = rand(); n += pk(in + n, p, 37); p[0] = 21; n += pk(in + n, p, 1);
 		if (rand() % 3 == 0) for (i = rand() % 6; i; i--) in[14 + rand() % (n - 14)] = rand();
+		if (rand() % 4 == 0) { static const uint32_t bad[] = { 0xfffffff4, 0xfffffffc, 0xffffffec, 0x80000004, 0x7ffffffc, 2036, 2040, 2044, 2060, 4 }; uint32_t l = bad[rand() % 10]; in[14] = l >> 24; in[15] = l >> 16; in[16] = l >> 8; in[17] = l; for (; n < 7000; n++) in[n] = rand(); }	/* lengths at the edge: one of them once wrapped round */
 		for (i = 0; i < n && !s->dead; ) { size_t q = 1 + rand() % 900, u; if (q > n - i) q = n - i; uint8_t *cp = malloc(q); memcpy(cp, in + i, q); u = ssh_input(s, cp, q); free(cp); i += u; now += 700; ssh_poll(s); if (!u) break; }
 		if (s->have_sid) kex++;
 		/* past encryption: hand random and structured messages straight to the parser */

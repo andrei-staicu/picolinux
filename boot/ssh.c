@@ -321,7 +321,7 @@ size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n)
 			wr32(nonce + 4, s->seq_in); memcpy(lb, s->rx, 4);
 			if (s->enc_in) crypto_chacha20_djb(lb, lb, 4, s->key_in + 32, nonce, 0);
 			len = rd32(lb);
-			if (len < 5 || len + 20 > SSH_RX || (len + (s->enc_in ? 0 : 4)) % 8) { bye(s, 2, "bad packet length"); break; }
+			if (len < 5 || len > SSH_RX - 20 || (len + (s->enc_in ? 0 : 4)) % 8) { bye(s, 2, "bad packet length"); break; }
 			s->need = 4 + len + (s->enc_in ? 16 : 0); s->len_ok = true; continue;
 		}
 		{

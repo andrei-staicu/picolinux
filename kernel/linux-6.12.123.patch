@@ -65,6 +65,92 @@ index 943ffcf06..a8b8c8c3b 100644
  #define THREAD_SIZE		(PAGE_SIZE << THREAD_SIZE_ORDER)
  #define THREAD_START_SP		(THREAD_SIZE - 8)
  
+diff --git a/arch/arm/include/asm/uaccess.h b/arch/arm/include/asm/uaccess.h
+index f90be3124..bbf207b9d 100644
+--- a/arch/arm/include/asm/uaccess.h
++++ b/arch/arm/include/asm/uaccess.h
+@@ -250,8 +250,18 @@ extern int __put_user_8(void *, unsigned long long);
+ 
+ #else /* CONFIG_MMU */
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++/* how much of the memory from here on belongs to the running program (drivers/misc/rp2350.c) */
++unsigned long picolinux_room(unsigned long a);
++#define picolinux_may_write(to, n) ((unsigned long)(to) >= 0x20000000 && picolinux_room((unsigned long)(to)) >= (n))
++#define __access_ok(p, n) (picolinux_room((unsigned long)(p)) >= (n))
++#define access_ok(p, n) likely(__access_ok(p, n))
++#define get_user(x, p) ({ __typeof__(*(p)) __user *__gp = (p); int __ge = -EFAULT; if (access_ok(__gp, sizeof(*__gp))) __ge = __get_user(x, __gp); else (x) = (__typeof__(*(p)))0; __ge; })
++#define __put_user_check(x, p, err, size) do { if (picolinux_may_write(p, sizeof(*(p)))) __put_user_nocheck(x, p, err, size); else (err) = -EFAULT; } while (0)
++#else
+ #define get_user(x, p)	__get_user(x, p)
+ #define __put_user_check __put_user_nocheck
++#endif
+ 
+ #endif /* CONFIG_MMU */
+ 
+@@ -587,11 +597,19 @@ raw_copy_from_user(void *to, const void __user *from, unsigned long n)
+ static inline unsigned long
+ raw_copy_to_user(void __user *to, const void *from, unsigned long n)
+ {
++#ifdef CONFIG_PICOLINUX_RP2350
++	if ((unsigned long)to < 0x20000000)	/* flash */
++		return n;
++#endif
+ 	memcpy((void __force *)to, from, n);
+ 	return 0;
+ }
++#ifdef CONFIG_PICOLINUX_RP2350
++#define __clear_user(addr, n)		((unsigned long)(addr) < 0x20000000 ? (n) : (memset((void __force *)addr, 0, n), 0))
++#else
+ #define __clear_user(addr, n)		(memset((void __force *)addr, 0, n), 0)
+ #endif
++#endif
+ #define INLINE_COPY_TO_USER
+ #define INLINE_COPY_FROM_USER
+ 
+diff --git a/arch/arm/kernel/entry-header.S b/arch/arm/kernel/entry-header.S
+index 99411fa91..c7285d30f 100644
+--- a/arch/arm/kernel/entry-header.S
++++ b/arch/arm/kernel/entry-header.S
+@@ -82,6 +82,17 @@
+ 	tst	lr, #EXC_RET_STACK_MASK
+ 	mrsne	r12, psp
+ 	moveq	r12, sp
++#ifdef CONFIG_PICOLINUX_RP2350
++	@ A program can point its stack anywhere. The core refuses to save the
++	@ registers there and kills it later, but we must not follow it either.
++	beq	9001f
++	ldr	r0, =picolinux_stack_end
++	ldr	r0, [r0]
++	cmp	r12, r0
++	movhi	r12, r0
++	msrhi	psp, r12
++9001:
++#endif
+ 
+ 	@ we cannot rely on r0-r3 and r12 matching the value saved in the
+ 	@ exception frame because of tail-chaining. So these have to be
+@@ -146,6 +157,20 @@
+ 	@ unpredictable
+ 	bic	r4, #1
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++	@ the same on the way back: a frame is only written into its own stack
++	.arch_extension sec
++	ldr	r6, =picolinux_stack_end
++	ldr	r6, [r6]
++	mrs	r7, psplim
++	sub	r8, r2, #32
++	cmp	r8, r6
++	it	ls
++	cmpls	r7, r8
++	itt	hi
++	addhi	r2, r6, #32
++	movhi	r4, #0			@ nowhere: it ends there
++#endif
+ 	@ write basic exception frame
+ 	stmdb	r2!, {r1, r3-r5}
+ 	ldmia	sp, {r1, r3-r5}
 diff --git a/arch/arm/kernel/entry-v7m.S b/arch/arm/kernel/entry-v7m.S
 index 52bacf07b..79d3f5533 100644
 --- a/arch/arm/kernel/entry-v7m.S
@@ -1348,6 +1434,40 @@ index 92bcfa15d..1666530b0 100644
  			BUG_ON(!create_worker(pool));
  		}
  	}
+diff --git a/lib/strncpy_from_user.c b/lib/strncpy_from_user.c
+index 6dc234913..a1d5a3a16 100644
+--- a/lib/strncpy_from_user.c
++++ b/lib/strncpy_from_user.c
+@@ -136,6 +136,12 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
+ 	src_addr = (unsigned long)untagged_addr(src);
+ 	if (likely(src_addr < max_addr)) {
+ 		unsigned long max = max_addr - src_addr;
++
++#ifdef CONFIG_PICOLINUX_RP2350
++		max = min(max, picolinux_room(src_addr));
++		if (!max)
++			return -EFAULT;
++#endif
+ 		long retval;
+ 
+ 		/*
+diff --git a/lib/strnlen_user.c b/lib/strnlen_user.c
+index 6e489f9e9..c08f5cb98 100644
+--- a/lib/strnlen_user.c
++++ b/lib/strnlen_user.c
+@@ -109,6 +109,12 @@ long strnlen_user(const char __user *str, long count)
+ 	src_addr = (unsigned long)untagged_addr(str);
+ 	if (likely(src_addr < max_addr)) {
+ 		unsigned long max = max_addr - src_addr;
++
++#ifdef CONFIG_PICOLINUX_RP2350
++		max = min(max, picolinux_room(src_addr));
++		if (!max)
++			return 0;
++#endif
+ 		long retval;
+ 
+ 		/*
 diff --git a/mm/Makefile b/mm/Makefile
 index 3455c3f48..2c732d235 100644
 --- a/mm/Makefile
@@ -1432,10 +1552,10 @@ index f024ab7ae..fb68d7dad 100644
  			table = vmalloc_huge(size, gfp_flags);
  			virt = true;
 diff --git a/mm/nommu.c b/mm/nommu.c
-index b1f118235..755d9f0d2 100644
+index b1f118235..9386ab34e 100644
 --- a/mm/nommu.c
 +++ b/mm/nommu.c
-@@ -898,6 +898,39 @@ static int do_mmap_shared_file(struct vm_area_struct *vma)
+@@ -898,6 +898,47 @@ static int do_mmap_shared_file(struct vm_area_struct *vma)
  	return -ENODEV;
  }
  
@@ -1464,6 +1584,14 @@ index b1f118235..755d9f0d2 100644
 +	iput(toput);
 +}
 +
++/* The last pages are for the kernel: without any, it would have to kill somebody. */
++#define PL_KEEP 4
++void picolinux_unmapped(struct mm_struct *mm, bool all);	/* drivers/misc/rp2350.c */
++static bool pl_enough(unsigned long pages)
++{
++	return global_zone_page_state(NR_FREE_PAGES) >= pages + PL_KEEP;
++}
++
 +static void pl_drop_caches(void)
 +{
 +	lru_add_drain_all();
@@ -1475,7 +1603,7 @@ index b1f118235..755d9f0d2 100644
  /*
   * set up a private mapping or an anonymous shared mapping
   */
-@@ -946,7 +979,19 @@ static int do_mmap_private(struct vm_area_struct *vma,
+@@ -946,7 +987,22 @@ static int do_mmap_private(struct vm_area_struct *vma,
  	if (sysctl_nr_trim_pages && total - point >= sysctl_nr_trim_pages)
  		total = point;
  
@@ -1484,10 +1612,13 @@ index b1f118235..755d9f0d2 100644
 +	 * Programs need contiguous memory and nothing here can be moved, so
 +	 * cached file data goes first; then the request fails, not a bystander.
 +	 */
-+	base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
++	base = NULL;
++	if (pl_enough(total))
++		base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
 +	if (!base) {
 +		pl_drop_caches();
-+		base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
++		if (pl_enough(total))
++			base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
 +	}
 +#else
  	base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL);
@@ -1495,7 +1626,7 @@ index b1f118235..755d9f0d2 100644
  	if (!base)
  		goto enomem;
  
-@@ -992,7 +1037,8 @@ static int do_mmap_private(struct vm_area_struct *vma,
+@@ -992,7 +1048,8 @@ static int do_mmap_private(struct vm_area_struct *vma,
  enomem:
  	pr_err("Allocation of length %lu from process %d (%s) failed\n",
  	       len, current->pid, current->comm);
@@ -1505,7 +1636,7 @@ index b1f118235..755d9f0d2 100644
  	return -ENOMEM;
  }
  
-@@ -1226,13 +1272,15 @@ unsigned long do_mmap(struct file *file,
+@@ -1226,13 +1283,15 @@ unsigned long do_mmap(struct file *file,
  	kmem_cache_free(vm_region_jar, region);
  	pr_warn("Allocation of vma for %lu byte allocation from process %d failed\n",
  			len, current->pid);
@@ -1521,6 +1652,36 @@ index b1f118235..755d9f0d2 100644
 +	if (!IS_ENABLED(CONFIG_PICOLINUX_RP2350))
 +		show_mem();
  	return -ENOMEM;
+ }
+ 
+@@ -1482,6 +1541,9 @@ int vm_munmap(unsigned long addr, size_t len)
+ 
+ 	mmap_write_lock(mm);
+ 	ret = do_munmap(mm, addr, len, NULL);
++#ifdef CONFIG_PICOLINUX_RP2350
++	picolinux_unmapped(mm, false);
++#endif
+ 	mmap_write_unlock(mm);
+ 	return ret;
+ }
+@@ -1503,6 +1565,9 @@ void exit_mmap(struct mm_struct *mm)
+ 	if (!mm)
+ 		return;
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++	picolinux_unmapped(mm, true);
++#endif
+ 	mm->total_vm = 0;
+ 
+ 	/*
+@@ -1562,6 +1627,9 @@ static unsigned long do_mremap(unsigned long addr,
+ 
+ 	/* all checks complete - do it */
+ 	vma->vm_end = vma->vm_start + new_len;
++#ifdef CONFIG_PICOLINUX_RP2350
++	picolinux_unmapped(current->mm, false);
++#endif
+ 	return vma->vm_start;
  }
  
 diff --git a/mm/oom_kill.c b/mm/oom_kill.c

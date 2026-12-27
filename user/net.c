@@ -208,7 +208,8 @@ again:
 			goto again;
 		}
 	}
-	name = file; if (!name && (!curl || f & K_O)) { char *e = path ? path + 1 : url; if ((p = strchr(e, '?'))) *p = 0; for (name = p = e; path && *p; p++) if (*p == '/') name = p + 1; if (!path || !*name) name = "index.html"; }
+	name = file; if (!name && (!curl || f & K_O)) { char *e;	/* the name comes from the address that was asked for, not from where the server sent us */
+		memcpy(url, v[0], strlen(v[0]) + 1); e = strstr(url, "://"); e = e ? e + 3 : url; path = strchr(e, '/'); e = path ? path + 1 : e; if ((p = strchr(e, '?'))) *p = 0; for (name = p = e; path && *p; p++) if (*p == '/') name = p + 1; if (!path || !*name) name = "index.html"; }
 	if (curl ? code >= 400 && f & K_f : code != 200 && code != 206) { if ((p = strchr(b, '\r'))) *p = 0; hang(fd); flush(); ofd = 2; pf("%s: the server answered %s\n", me, b + 9); flush(); ofd = 1; return curl ? 22 : 8; }
 	if (curl && f & (K_i | K_I)) { ps(b); ps("\r\n\r\n"); flush(); if (f & K_I) { hang(fd); return 0; } }
 	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { hang(fd); return fail(name, out); }

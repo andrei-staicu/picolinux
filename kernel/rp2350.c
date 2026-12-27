@@ -292,6 +292,8 @@ static void term_pull(int i)
 	}
 	if (!p->open)			/* the ring may be gone */
 		n = 0;
+	if (tty && !eof)		/* a program of the last connection may have kept the terminal open */
+		clear_bit(TTY_OTHER_CLOSED, &tty->flags);
 	if (!tty || !p->used || (n && tty_throttled(tty)))
 		return;
 	mb();
@@ -513,6 +515,129 @@ static void fpu_forget(struct thread_info *t)
 	*fpu_regs(t) = NULL;
 }
 
+/*
+ * Memory protection. A program reaches its own memory, the image in flash (read only) and the chip's devices;
+ * the kernel, core 1 and other programs are out of its reach. The M33 has only eight regions, so they work like a
+ * small TLB: at first only the stack is known, any other place faults once, and if it belongs to the program (its
+ * list of mappings knows) it gets one of four regions in turn. The kernel sees everything, and looks at every
+ * address that a program hands it (picolinux_room, behind access_ok).
+ */
+#define MPU(r)		__iomem_ptr(0xe000ed90 + (r))
+#define MPU_RNR		MPU(8)
+#define MPU_RBAR	MPU(0xc)
+#define MPU_RLAR	MPU(0x10)
+#define MPU_STACK	3		/* 0: flash, 1 and 2: devices */
+#define MPU_LAST	7
+#define FLASH_USER	0x10200000	/* /data begins here, with its keys and passwords */
+#define MMF_MAILBOX	MMF_HUGE_ZERO_PAGE	/* init and `service` asked for the mailbox; a new program does not inherit it */
+static struct mm_struct *mpu_mm;	/* whose regions are loaded */
+static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];
+static u8 mpu_turn;
+unsigned long picolinux_stack_end = ~0ul;	/* the highest place where the registers of the running program may be saved */
+
+static void mpu_set(int i, u32 from, u32 to, u32 ap, u32 attr)	/* ap 1: read and write, 3: read only; from == to: none */
+{
+	writel_relaxed(i, MPU_RNR);
+	writel_relaxed(0, MPU_RLAR);
+	writel_relaxed(from | ap << 1, MPU_RBAR);
+	if (from != to)
+		writel_relaxed(((to - 1) & ~31) | attr << 1 | 1, MPU_RLAR);
+	if (i >= MPU_STACK) {
+		mpu_has[i - MPU_STACK].from = from;
+		mpu_has[i - MPU_STACK].to = to;
+	}
+}
+static bool mpu_vma(struct mm_struct *mm, u32 a, u32 *from, u32 *to)
+{
+	struct vm_area_struct *v = a < 0x20000000 ? NULL : find_vma(mm, a);
+
+	if (test_bit(MMF_MAILBOX, &mm->flags)) {	/* the mailbox, and the pages of the connections with their commands */
+		int i;
+
+		*from = a & PAGE_MASK;
+		*to = *from + PAGE_SIZE;
+		if (*from == SHM_ADDR)
+			return true;
+		for (i = 0; i < NSLOT; i++)
+			if (*from && *from == (u32)SHM->sess[i].mem)
+				return true;
+	}
+	if (!v || v->vm_start > a)
+		return false;
+	*from = v->vm_start;
+	*to = v->vm_end;
+	return true;
+}
+static void mpu_stack(struct mm_struct *mm)	/* a program without memory: nothing at all */
+{
+	u32 from, to;
+	int i;
+
+	mpu_mm = mm;
+	for (i = MPU_STACK; i <= MPU_LAST; i++)
+		if (mpu_has[i - MPU_STACK].to)
+			mpu_set(i, 0, 0, 0, 0);
+	if (mm && mpu_vma(mm, mm->start_stack, &from, &to)) {
+		mpu_set(MPU_STACK, from, to, 1, 0);
+		picolinux_stack_end = to - 32;
+	}
+	dsb();
+	isb();
+}
+static bool mpu_load(u32 a)
+{
+	struct mm_struct *mm = current->mm;
+	u32 from, to, x, y;
+	int i;
+
+	if (!mm || !mpu_vma(mm, a, &from, &to))
+		return false;
+	if (mm != mpu_mm)
+		mpu_stack(mm);
+	while (mpu_vma(mm, to, &x, &y) && !(mm->start_stack >= x && mm->start_stack < y))	/* neighbours share a region */
+		to = y;
+	for (i = MPU_STACK; i <= MPU_LAST; i++)
+		if (from < mpu_has[i - MPU_STACK].to && to > mpu_has[i - MPU_STACK].from) {
+			if (a >= mpu_has[i - MPU_STACK].from && a < mpu_has[i - MPU_STACK].to)
+				return false;	/* it was allowed already: something else is wrong */
+			mpu_set(i, 0, 0, 0, 0);		/* two regions must not overlap */
+		}
+	mpu_turn = mpu_turn % (MPU_LAST - MPU_STACK) + 1;
+	mpu_set(MPU_STACK + mpu_turn, from, to, 1, 0);
+	dsb();
+	isb();
+	return true;
+}
+void picolinux_unmapped(struct mm_struct *mm, bool all)	/* the memory is about to belong to somebody else */
+{
+	if (mm == mpu_mm)
+		mpu_stack(all ? NULL : mm);
+}
+unsigned long picolinux_room(unsigned long a)	/* how many bytes from here on belong to the running program */
+{
+	struct mm_struct *mm = current->mm;
+	u32 from, to, x = a;
+
+	if (!mm)
+		return ~0ul;
+	if (a >= 0x10000000 && a < FLASH_USER)
+		return FLASH_USER - a;
+	while (mpu_vma(mm, x, &from, &to))
+		x = to;
+	return x - a;
+}
+static void __init mpu_init(void)
+{
+	writel_relaxed(0x04aa, MPU(0x30));	/* 0: memory, written through; 1: devices */
+	mpu_set(0, 0x10000000, FLASH_USER, 3, 0);
+	mpu_set(1, 0x40000001, 0x60000000, 1, 1);
+	mpu_set(2, 0xd0000001, 0xd0040000, 1, 1);
+	mpu_stack(NULL);
+	writel_relaxed(5, MPU(4));		/* on; the kernel keeps the normal map */
+	dsb();
+	isb();
+}
+
 void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long lr);
 asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long lr)
 {
@@ -526,6 +651,8 @@ asmlinkage void v7m_fault(struct pt_regs *regs, unsigned long exc, unsigned long
 	writel_relaxed(readl_relaxed(SCB(SHCSR)) & ~SHCSR_FAULTPENDED, SCB(SHCSR));
 	if ((lr & 0xc) == 0xc && exc >= 4 && exc <= 7) {	/* from thread mode */
 		if (exc == 6 && fpu_wanted(regs) && fpu_take())
+			return;
+		if (exc == 4 && (cfsr & 0xff) == (cfsr & 0x83) && mpu_load(addr))
 			return;
 		pr_info("%s[%d]: fault %lu at pc %08lx, address %08x, status %08x\n",
 			current->comm, current->pid, exc, regs->ARM_pc, addr, cfsr);
@@ -554,6 +681,8 @@ static int on_thread(struct notifier_block *n, unsigned long cmd, void *t)
 		lim = ALIGN(p->mm->context.end_brk, 8);
 	if (cmd == THREAD_NOTIFY_SWITCH || cmd == THREAD_NOTIFY_FLUSH)
 		asm volatile(".arch_extension sec\n.arch armv8-m.main\nmsr psplim, %0" : : "r" (lim));
+	if (cmd == THREAD_NOTIFY_SWITCH && p->mm && (p->mm != mpu_mm || !mpu_has[0].to))
+		mpu_stack(p->mm);
 	if (cmd == THREAD_NOTIFY_SWITCH && (t == fpu_owner) != !!(readl_relaxed(CPACR) & FPU_ON))
 		fpu_switch(t == fpu_owner);
 	else if (cmd == THREAD_NOTIFY_COPY)
@@ -718,6 +847,13 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		mutex_unlock(&cmd_lock);
 		return -EFAULT;
 	}
+	if (!strcmp(s->req, "mailbox")) {
+		mutex_unlock(&cmd_lock);
+		if (!capable(CAP_SYS_RAWIO))
+			return -EPERM;
+		set_bit(MMF_MAILBOX, &current->mm->flags);
+		return n;
+	}
 	if (!strcmp(s->req, "format")) {
 		struct erase_info e = { .len = DATA_SIZE };
 
@@ -799,6 +935,8 @@ static int __init rp2350_init(void)
 	writel_relaxed(readl_relaxed(FPCCR) & ~(BIT(31) | BIT(30) | BIT(0)), FPCCR);
 	fpu_switch(false);
 	thread_register_notifier(&thread_nb);
+	if (!SHM->safe)		/* after three restarts in a row it might be this that goes wrong */
+		mpu_init();
 	misc_register(&ctl_dev);
 	blank = is_blank(DATA_OFF, DATA_SIZE);
 	mtd_device_register(&data_mtd, NULL, 0);
