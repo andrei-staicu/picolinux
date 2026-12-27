@@ -63,8 +63,8 @@ long qexec(long nr, const char *path, char *const *argv, char *const *envp)
 S
 cd "$D/../user"
 arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DVERSION="\"$(sed -n 's,^export VERSION=,,p' ../build.sh)\"" \
-	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -I. -o "$R/bin/sh" "$O/start.S" "$O/exec.c" \
-	lib.c ctl.c tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c pack.c sftp.c pkg.c daemon.c mcp.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c -lgcc
+	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -DONPC -I. -o "$R/bin/sh" "$O/start.S" "$O/exec.c" \
+	lib.c ctl.c tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c pack.c sftp.c pkg.c daemon.c session.c usual.c mcp.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c -lgcc
 arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DONPC -DVERSION=\"\" \
 	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -I. -o "$R/bin/weblyne" "$O/start.S" "$O/exec.c" lib.c ctl.c web/weblyne.c -lgcc
 arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DONPC -DVERSION=\"\" \

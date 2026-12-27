@@ -180,6 +180,11 @@ int nc_main(int c, char **v)
 		while (sys(NR_poll, p, n, -1) > 0) { if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; } if (p[0].re) { if ((r = sys(NR_read, fd, scratch, 1024)) <= 0) break; sys(NR_write, 1, scratch, r); } }
 		sys(NR_close, fd); return 0;
 	}
+	if (me[0] == 'n' && c > 3 && v[1][0] == '-' && strchr(v[1], 'z')) {	/* nc -z HOST PORT[-PORT]: who answers there? */
+		int i, a, b, any = 1; const char *q; char no[8]; for (i = 2; i < c && v[i][0] == '-'; i++) if (v[i][1] == 'w') i++; if (c - i != 2) return usage();
+		for (a = num(v[i + 1], &q), b = *q == '-' ? (int)num(q + 1, NULL) : a; a <= b; a++) { char *o = no + 7; int x = a; *o = 0; do *--o = '0' + x % 10; while (x /= 10); fd = dial(v[i], o, line); if (fd >= 0) sys(NR_close, fd), any = 0; if (fd >= 0 || b == a) pf("%s port %d %s\n", v[i], a, fd >= 0 ? "is open" : fd == -111 ? "is closed" : "does not answer"); flush(); }
+		return any;
+	}
 	if (c != 3 && !(c == 2 && me[0] == 't')) return usage();
 	if ((fd = dial(v[1], c == 3 ? v[2] : "23", line)) < 0) return fail(v[1], fd);
 	for (p[0].fd = fd; quiet < 15; ) {	/* after the input ends, stay until it is silent for 3 s */
@@ -271,7 +276,7 @@ static int lookup(const char *name, char *ip)		/* 0 or a negative error */
 }
 int nslookup_main(int c, char **v)
 {
-	char ip[20], *w[8]; int r, i = 0; char *p = scratch; if (c < 2) return usage();
+	char ip[20], *w[8]; int r, i = 0; char *p = scratch; while (c > 1 && (v[1][0] == '+' || v[1][0] == '-' || v[1][0] == '@')) v++, c--; if (c < 2) return usage();
 	if (me[0] == 'n' && pico("ifcfg", scratch, 300) > 0) { while (*p && i < 8) { w[i++] = p; if ((p = strchr(p, ' '))) *p++ = 0; else break; } if (i > 4) pf("Server:\t\t%s\n\n", w[4]); }
 	if ((r = lookup(v[1], ip)) < 0) return fail(v[1], r);
 	pf(me[0] == 'n' ? "Name:\t%s\nAddress: %s\n" : "%s has address %s\n", v[1], ip); return 0;
@@ -311,7 +316,7 @@ int ifconfig_main(int c, char **v)
 }
 int ip_main(int c, char **v)
 {
-	char *w[8]; const char *k = c > 1 ? v[1] : "a"; int up; if (ifcfg(w)) return 1;
+	char *w[8]; const char *k; int up, brief = 0; while (c > 1 && v[1][0] == '-') brief |= v[1][1] == 'b', v++, c--; k = c > 1 ? v[1] : "a"; if (ifcfg(w)) return 1;
 	up = w[0][0] == 'u';
 	if (k[0] == 'r') { if (up) {
 		const char *a = w[1], *m = w[2]; u32 n = prefix(w[2]), i; pf("default via %s dev wlan0\n", w[3]);
@@ -319,6 +324,7 @@ int ip_main(int c, char **v)
 		pf("/%u dev wlan0 src %s\n", n, w[1]);
 	} return 0; }
 	if (k[0] != 'a' && k[0] != 'l') return usage();
+	if (brief) { pf("wlan0            %s             ", up ? "UP  " : "DOWN"); if (k[0] == 'l') pf("%s\n", w[0][0] != 'o' ? w[5] : ""); else if (up) pf("%s/%u\n", w[1], prefix(w[2])); else pc('\n'); return 0; }
 	pf("2: wlan0: <BROADCAST,MULTICAST%s> mtu 1500 state %s\n", up ? ",UP,LOWER_UP" : "", up ? "UP" : "DOWN"); if (w[0][0] != 'o') pf("    link/ether %s\n", w[5]);
 	if (up && k[0] == 'a') pf("    inet %s/%u scope global dynamic wlan0\n", w[1], prefix(w[2]));
 	return 0;

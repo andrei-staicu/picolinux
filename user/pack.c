@@ -41,15 +41,22 @@ static int symbol(struct z *z, const u16 *cnt, const u16 *sym)
 }
 static const u16 lbase[] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }, dbase[] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
 static const u8 lext[] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }, dext[] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
+static int blocks(struct z *z);
 static int inflate(struct z *z)	/* one gzip member after its magic bytes 1f 8b; 0: right */
 {
-	int fl, i, last, k; u8 len[320]; z->crc = z->w = z->bits = z->nbits = 0;
+	int fl, i; z->bits = z->nbits = 0;
 	if (byte(z) != 8) return 1;
 	fl = byte(z); for (i = 0; i < 6; i++) byte(z);
 	if (fl & 4) { i = byte(z); i |= byte(z) << 8; while (i-- > 0) byte(z); }
 	if (fl & 8) while (byte(z) > 0) ;
 	if (fl & 16) while (byte(z) > 0) ;
 	if (fl & 2) byte(z), byte(z);
+	if (blocks(z)) return 1;
+	{ u32 a = take(z, 16), n; a |= take(z, 16) << 16; n = take(z, 16); n |= take(z, 16) << 16; return z->bad || a != z->crc || n != z->w; }
+}
+static int blocks(struct z *z)	/* what gzip and zip have in common */
+{
+	int i, last, k; u8 len[320]; z->crc = z->w = z->bits = z->nbits = 0;
 	do {
 		last = take(z, 1); k = take(z, 2);
 		if (k == 0) { u32 n; z->bits = z->nbits = 0; n = take(z, 16); if ((n ^ take(z, 16)) != 0xffff) return 1; while (n-- && !z->bad) outb(z, take(z, 8)); if (z->bad) return 1; continue; }
@@ -81,8 +88,7 @@ static int inflate(struct z *z)	/* one gzip member after its magic bytes 1f 8b; 
 		}
 	} while (!last);
 	if (z->w & 32767) window(z);
-	z->bits >>= z->nbits & 7; z->nbits -= z->nbits & 7;
-	{ u32 a = take(z, 16), n; a |= take(z, 16) << 16; n = take(z, 16); n |= take(z, 16) << 16; return z->bad || a != z->crc || n != z->w; }
+	z->bits >>= z->nbits & 7; z->nbits -= z->nbits & 7; return z->bad;
 }
 static int tofd(struct z *z, const u8 *p, u32 n) { while (n) { long r = sys(NR_write, z->out, p, n); if (r <= 0) { fail("write", r ? r : 28); return 1; } p += r; n -= r; } return 0; }
 /* ---- packing: matches through a small hash table, and the fixed codes, which need no second look ---- */
@@ -156,7 +162,8 @@ int gzip_main(int c, char **v)
 	return r;
 }
 /* ---- tar ---- */
-struct tar { int fd, out, kind, err; struct d *d; u32 left, fill, pad, mode, mtime; char **only; int nonly; u8 list, verbose, print, hit; u8 b[512]; char name[256]; };
+#define MARK "picolinux-backup"	/* the first file of a backup */
+struct tar { int fd, out, kind, err; struct d *d; u32 left, fill, pad, mode, mtime; char **only; int nonly; u8 list, verbose, print, hit, keep; u32 uid, gid, self, count, bytes; u8 b[512]; char name[256]; };	/* keep: 1 a restore whose first file is still to come, 2 behind it, 3 one that does not stop at an error */
 static void tput(struct tar *t, const void *p, u32 n) { if (t->d) pack(t->d, p, n); else whole(t->fd, p, n); }
 static void octal(u8 *p, int n, u32 v) { p[--n] = 0; while (n) p[--n] = '0' + (v & 7), v >>= 3; }
 static u32 octals(const u8 *p, int n) { u32 v = 0; for (; n--; p++) if (*p >= '0' && *p <= '7') v = v * 8 + *p - '0'; return v; }
@@ -166,7 +173,8 @@ static int tadd(struct tar *t, char *path, u32 room)
 	struct stat64 s; u32 l, k; int fd = -1, dir, e = 0; const char *n = path; long r; u8 *b = t->b;
 	if ((r = sys(NR_lstat64, path, &s)) < 0) return fail(path, r);
 	dir = ISDIR(s.mode); while (*n == '/') n++;
-	if (!ISREG(s.mode) && !dir && !ISLNK(s.mode)) return 0;
+	if ((!ISREG(s.mode) && !dir && !ISLNK(s.mode)) || (t->self && s.ino_ == t->self)) return 0;
+	t->count++;
 	if ((l = strlen(n)) > 250) return fail(path, 36);
 	while (l && n[l - 1] == '/') l--;
 	if (ISREG(s.mode) && (fd = sys(NR_open, path, 0, 0)) < 0) return fail(path, fd);
@@ -177,7 +185,7 @@ static int tadd(struct tar *t, char *path, u32 room)
 		memset(b, 0, 512); memcpy(b, n, l); if (dir) b[l] = '/'; tput(t, b, 512); memset(b, 0, 512);
 	}
 	memcpy(b, n, l > 99 ? 99 : l); if (dir && l < 99) b[l] = '/';
-	octal(b + 100, 8, s.mode & 07777); octal(b + 108, 8, 0); octal(b + 116, 8, 0); octal(b + 124, 12, fd >= 0 ? s.size : 0); octal(b + 136, 12, s.mt);
+	octal(b + 100, 8, s.mode & 07777); octal(b + 108, 8, s.uid); octal(b + 116, 8, s.gid); octal(b + 124, 12, fd >= 0 ? s.size : 0); octal(b + 136, 12, s.mt);
 	b[156] = dir ? '5' : fd < 0 ? '2' : '0'; memcpy(b + 257, "ustar", 6); memcpy(b + 263, "00root", 6); memcpy(b + 297, "root", 4); if (!dir && fd < 0) sys(NR_readlink, path, b + 157, 99);
 	put(t);
 	if (fd >= 0) {	/* exactly as many bytes as announced, even if the file grows or shrinks now */
@@ -190,7 +198,8 @@ static int tadd(struct tar *t, char *path, u32 room)
 	return e;
 }
 static void parents(char *n) { char *p; for (p = n + 1; *p; p++) if (*p == '/') { *p = 0; sys(NR_mkdir, n, 0755); *p = '/'; } }
-static void closing(struct tar *t) { if (t->out > 2) { struct ts w[2] = { { t->mtime, 0 }, { t->mtime, 0 } }; sys(NR_close, t->out); sys(NR_utimensat, -100, t->name, w, 0); } t->out = -1; if (t->kind != 'L') t->name[0] = 0; }
+static void owned(struct tar *t) { sys(198, t->name, t->uid, t->gid); if (t->kind != '2') sys(NR_chmod, t->name, t->mode); }
+static void closing(struct tar *t) { if (t->out > 2) { struct ts w[2] = { { t->mtime, 0 }, { t->mtime, 0 } }; sys(NR_close, t->out); if (t->keep) owned(t); sys(NR_utimensat, -100, t->name, w, 0); } t->out = -1; if (t->kind != 'L') t->name[0] = 0; }
 static void member(struct tar *t)	/* a complete header is in b */
 {
 	u8 *b = t->b; char *nm = t->name, *q; u32 i; int k, yes = !t->nonly, up = 0;
@@ -199,6 +208,11 @@ static void member(struct tar *t)	/* a complete header is in b */
 	for (q = nm; *q; ) { if (q[0] == '.' && q[1] == '.' && (!q[2] || q[2] == '/')) up = 1; while (*q && *q != '/') q++; while (*q == '/') q++; }
 	for (k = 0; k < t->nonly; k++) { u32 l = strlen(t->only[k]); while (l && t->only[k][l - 1] == '/') l--; if (!strncmp(nm, t->only[k], l) && (!nm[l] || nm[l] == '/')) yes = 1; }
 	if (!yes) return;
+	if (t->keep) {
+		if (t->keep == 1) { if (strcmp(nm, MARK)) { t->err = bad("this is no backup of PicoLinux"); return; } t->keep = t->print ? 3 : 2; t->print = 0; if (t->kind == '0' && t->left < 200) t->out = 2; return; }	/* where it comes from: for the screen */
+		if (strncmp(nm, "data/", 5) || !nm[5]) return; if (t->keep == 2) memmove(nm, nm + 5, strlen(nm + 5) + 1);
+		t->count++; t->bytes += t->left; if (t->list) return;
+	}
 	t->hit = 1; b[256] = 0;
 	if (up && !t->list) { t->err = bad("a name with .. was left out"); return; }
 	if (t->list || t->verbose) {
@@ -210,16 +224,16 @@ static void member(struct tar *t)	/* a complete header is in b */
 	if (t->list) return;
 	if (t->print) { if (t->left && t->kind == '0') t->out = 1; return; }
 	parents(nm); k = 0;
-	if (t->kind == '5') { for (i = strlen(nm); i && nm[i - 1] == '/'; ) nm[--i] = 0; if (i) sys(NR_mkdir, nm, t->mode); return; }
+	if (t->kind == '5') { for (i = strlen(nm); i && nm[i - 1] == '/'; ) nm[--i] = 0; if (i) sys(NR_mkdir, nm, t->mode); if (t->keep) owned(t); return; }
 	if (t->kind != '0' && t->kind != '7' && t->kind != '1' && t->kind != '2') return;
 	sys(NR_unlink, nm);
 	if (t->kind == '1') k = sys(NR_link, b + 157, nm); else if (t->kind == '2') k = sys(NR_symlink, b + 157, nm); else if ((k = sys(NR_open, nm, 01101, t->mode & 0777)) >= 0) { t->out = k; if (!t->left) closing(t); }
-	if (k < 0) t->err = fail(nm, k);
+	if (k < 0) t->err = fail(nm, k); else if (t->keep && t->kind == '2') sys(198, nm, t->uid, t->gid);
 }
 static int tfeed(struct tar *t, const u8 *p, u32 n)	/* the archive, in pieces of any size; 1 when it is none */
 {
 	while (n) {
-		u32 k, s, i; u8 *b = t->b;
+		u32 k, s, i; u8 *b = t->b; if (t->keep && t->keep < 3 && t->err) return 1;
 		if (t->left) {
 			k = t->left < n ? t->left : n;
 			if (t->kind == 'L') { for (i = 0; i < k && t->fill < 255; i++) t->name[t->fill++] = p[i]; t->name[t->fill] = 0; }
@@ -232,7 +246,7 @@ static int tfeed(struct tar *t, const u8 *p, u32 n)	/* the archive, in pieces of
 		t->fill = 0; for (s = i = 0; i < 512; i++) s += i >= 148 && i < 156 ? ' ' : b[i];
 		if (s == 256) continue;		/* only zeros: the end */
 		if (octals(b + 148, 8) != s) { t->err = bad("this is not a tar archive, or it is damaged"); return 1; }
-		t->left = octals(b + 124, 12); t->mtime = octals(b + 136, 12); t->mode = octals(b + 100, 8) & 07777; t->kind = b[156] ? b[156] : '0'; t->pad = -t->left & 511; t->out = -1;
+		t->left = octals(b + 124, 12); t->mtime = octals(b + 136, 12); t->mode = octals(b + 100, 8) & 07777; t->uid = octals(b + 108, 8); t->gid = octals(b + 116, 8); t->kind = b[156] ? b[156] : '0'; t->pad = -t->left & 511; t->out = -1;
 		if (t->kind == 'L') t->name[0] = 0; else if (t->kind != 'x' && t->kind != 'g') { member(t); if (!t->left) t->name[0] = 0; }
 	}
 	return 0;
@@ -361,4 +375,62 @@ int manual(const char *name)	/* prints what there is about a command; 1: somethi
 {
 	struct z *z = zopen(); struct page g = { name, 0, 1, 0, 0, "", 0 }; int fd = sys(NR_open, "/usr/share/man.gz", 0, 0); if (!z || fd < 0) return 0;
 	z->in = fd; z->sink = paged; z->who = &g; byte(z); byte(z); inflate(z); sys(NR_close, fd); zclose(z); return g.hit;
+}
+/* ---- backup, restore: all of /data as a .tgz for a computer. A restore is unpacked beside what is there and checked
+ * to its last byte; only then, at the next start, init puts it in place (see storage() there) ---- */
+int backup_main(int c, char **v)
+{
+	struct tar *t = (struct tar *)more(sizeof *t); char *path = more(4096), n[NAMELEN] = "", *x = scratch + 600; int r = 0; struct stat64 st; struct ts now; struct when w; char rb[80]; u32 l;
+	if (c > 2) return usage(); if (sys(201)) return bad("only root may do this"); if (!t || !path || !(t->d = (struct d *)more(sizeof *t->d))) return fail("backup", 12);
+	t->fd = 1; if (c > 1 && strcmp(v[1], "-")) { if ((t->fd = sys(NR_open, v[1], 01101, 0600)) < 0) return fail(v[1], t->fd); sys(197, t->fd, &st); t->self = st.ino_; }
+	else if (term(1, NULL)) return bad("this is for a file on another computer: ssh root@pico.local backup > pico.tgz"); else { int k = sys(NR_open, "/dev/kmsg", 1, 0); if (k >= 0) sys(NR_dup2, k, 2), sys(NR_close, k); }	/* over SSH, errors would land between the data: they are for dmesg */
+	t->d->out = t->fd; begin(t->d); sys(NR_sync);
+	sys(NR_clock_gettime, 0, &now); when(now.s, tzrule(rb), &w); load("/etc/hostname", n, 24); for (l = 0; n[l] > ' '; l++) ; n[l] = 0;
+	flush(); { int p[2]; if (sys(NR_pipe2, p, 02000000) < 0) return 1; ofd = p[1]; pf("PicoLinux %s, %s, ", VERSION, n[0] ? n : "pico"); stamp("%F %H:%M", now.s, &w); pc('\n'); flush(); ofd = 1; l = sys(NR_read, p[0], x, 200); sys(NR_close, p[0]); sys(NR_close, p[1]); }
+	memcpy(t->b, MARK, sizeof MARK); octal(t->b + 100, 8, 0600); octal(t->b + 108, 8, 0); octal(t->b + 116, 8, 0); octal(t->b + 124, 12, l); octal(t->b + 136, 12, now.s); t->b[156] = '0'; memcpy(t->b + 257, "ustar", 6); memcpy(t->b + 263, "00", 2); put(t);
+	memset(t->b, 0, 512); memcpy(t->b, x, l); tput(t, t->b, 512); sys(NR_chdir, "/"); n[0] = 0;
+	while (nextname("/data", ALL, n, n) > 0) if (strncmp(n, ".update", 7) && strncmp(n, ".restore", 8)) { memcpy(path, "data/", 5); memcpy(path + 5, n, strlen(n) + 1); r |= tadd(t, path, 1024); }
+	memset(t->b, 0, 512); tput(t, t->b, 512); tput(t, t->b, 512); finish(t->d);
+	if (t->fd != 1 || r) ofd = 2, pf("%u files and directories%s. Your Wi-Fi password and keys are among them: keep it where others do not look.\n", t->count, r ? ", but NOT all of them" : ""); flush(); ofd = 1; return r;
+}
+int restore_main(int c, char **v)
+{
+	u32 f = opts(&c, &v, "nf", NULL); struct tar *t = (struct tar *)more(sizeof *t); struct z *q = zopen(); long r; char *rm[] = { "rm", "-rf", "/data/.restore", NULL }, *boot[] = { "reboot", NULL }; int bad_;
+	if (c > 1) return usage(); if (sys(201)) return bad("only root may do this"); if (!t || !q) return fail("restore", 12);
+	if (c && strcmp(v[0], "-")) { if ((q->in = sys(NR_open, v[0], 0, 0)) < 0) return fail(v[0], q->in); } else if (term(0, NULL)) return bad("this reads a file from another computer: ssh root@pico.local restore < pico.tgz");
+	t->keep = 1; t->out = -1; q->sink = zfeed; q->who = t; if (f & 1) t->list = 1; else if (f & 2) t->print = 1, sys(NR_chdir, "/"); else { run(rm); if ((r = sys(NR_mkdir, "/data/.restore", 0700)) < 0 || (r = sys(NR_chdir, "/data/.restore")) < 0) return fail("/data/.restore", r); }
+	bad_ = byte(q) != 0x1f || byte(q) != 0x8b ? bad("this is no backup of PicoLinux") : inflate(q) ? t->err ? 1 : bad("the file is damaged, or not complete") : t->err || t->left || t->fill;
+	pf("%u files and directories, %u KB. ", t->count, (t->bytes + 1023) / 1024);
+	if (f & 1) { ps(bad_ ? "NOT usable.\n" : "Complete and undamaged.\n"); return bad_; }
+	if (bad_ && !(f & 2)) { ps("Nothing was changed.\n"); flush(); sys(NR_chdir, "/"); run(rm); ofd = 2; ps("When there is no room beside what is there: restore -n looks whether the file is good, restore -f then writes over the old files.\n"); return 1; }
+	if (!(f & 2)) { sys(NR_chdir, "/"); sys(NR_sync); if ((r = sys(NR_rename, "/data/.restore", "/data/.restored")) < 0) return fail("/data/.restored", r); }
+	ps(bad_ ? "NOT everything could be read; what was there before is written over in part.\n" : "The board starts again and has them.\n"); flush(); sys(NR_sync); return bad_ ? 1 : run(boot);
+}
+/* ---- unzip: what telephones and other computers send ---- */
+static u32 le_(const u8 *p, int n) { u32 v = 0; while (n--) v = v << 8 | p[n]; return v; }
+static int nowhere(struct z *z, const u8 *p, u32 n) { (void)z; (void)p; (void)n; return 0; }
+int unzip_main(int c, char **v)
+{
+	const char *a[1] = { NULL }; u32 f = opts(&c, &v, "lopqd:", a), n = 0, total = 0; struct z *z; char *nm = scratch; int ret = 0; long r; if (!c) return usage(); if (!(z = zopen())) return fail("unzip", 12);
+	if (strcmp(v[0], "-") && (z->in = sys(NR_open, v[0], 0, 0)) < 0) return fail(v[0], z->in); if (a[0]) { sys(NR_mkdir, a[0], 0755); if ((r = sys(NR_chdir, a[0])) < 0) return fail(a[0], r); }
+	for (;;) {
+		u8 h[30]; u32 i, l, x, size, sum, way, flags; int out = -1, k, want = c < 2; char *q; struct stat64 st;
+		for (i = 0; i < 30; i++) { if ((k = byte(z)) < 0) break; h[i] = k; if (i == 3 && le_(h, 4) != 0x04034b50) break; }
+		if (i < 30) { if (!n && (i < 3 || le_(h, 2) != 0x4b50)) return bad("this is no .zip file"); break; }	/* the list of contents at its end repeats what we have seen */
+		flags = le_(h + 6, 2); way = le_(h + 8, 2); sum = le_(h + 14, 4); size = le_(h + 18, 4); l = le_(h + 26, 2); x = le_(h + 28, 2); if (l > 250) return bad("a name is too long"); n++;
+		for (i = 0; i < l; i++) nm[i] = byte(z); nm[l] = 0; while (x--) byte(z); while (*nm == '/') memmove(nm, nm + 1, strlen(nm));
+		for (i = 1; i < (u32)c; i++) { char pat[128]; if (strlen(v[i]) < 128) { memcpy(pat, v[i], strlen(v[i]) + 1); globbed(pat); want |= fits(pat, nm); } }
+		if (flags & 1) return bad("this one has a password, which is not possible here"); if (way != 8 && (way || flags & 8)) return bad("this kind of packing is not known here");
+		for (q = nm; *q; ) { if (q[0] == '.' && q[1] == '.' && (!q[2] || q[2] == '/')) want = 0, ret = bad("a name with .. was left out"); while (*q && *q != '/') q++; while (*q == '/') q++; }
+		z->sink = nowhere; if (want && !(f & 1)) {
+			if (f & 4) out = 1; else { parents(nm); if (l && nm[strlen(nm) - 1] == '/') ; else if (!(f & 2) && sys(NR_lstat64, nm, &st) >= 0) ret = complain(nm, "exists already; -o replaces"); else { sys(NR_unlink, nm); if ((out = sys(NR_open, nm, 01101, 0644)) < 0) ret = fail(nm, out); } }
+			if (out >= 0) z->out = out, z->sink = tofd;
+		}
+		if (way) { if (blocks(z)) { ret = complain(nm, "the packed data is damaged"); break; } }
+		else { z->crc = z->w = z->bits = z->nbits = 0; for (i = size; i && !z->bad; i--) { k = byte(z); if (k < 0) z->bad = 1; else outb(z, k); } if (z->w & 32767) window(z); if (z->bad) { ret = complain(nm, "the file ends too early"); break; } }
+		if (flags & 8) { for (i = 0; i < 4; i++) h[i] = take(z, 8); if (le_(h, 4) == 0x08074b50) for (i = 0; i < 4; i++) h[i] = take(z, 8); sum = le_(h, 4); for (i = 0; i < 8; i++) take(z, 8); }
+		if (sum != z->crc) ret = complain(nm, "the packed data is damaged");
+		if (out > 2) sys(NR_close, out); total += z->w; if (want && f & 1) pf("%9u  %s\n", z->w, nm); else if (want && !(f & 12) && out > 2) pf("  %s\n", nm); flush();
+	}
+	if (f & 1) pf("%9u  in %u\n", total, n); return ret;
 }

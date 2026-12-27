@@ -203,6 +203,7 @@ static int within(const char *a, const char *b)	/* capital letters or not */
 int pkg_main(int c, char **v)
 {
 	const char *k; char *p, *f[7], ver[64], n[NAMELEN] = ""; int i, r = 0, force = 0, yes = 0;
+	if (me[0] == 'd' && c > 1 && v[1][0] == '-') { static const char *const d[] = { "l", "list", "L", "files", "i", "install", "r", "remove", "P", "remove", "s", "list" }; for (i = 0; i < 12 && v[1][1] != d[i][0]; i += 2) ; if (i < 12) v[1] = (char *)d[i + 1]; }	/* dpkg */
 	for (i = 1; i < c; i++) if (!strcmp(v[i], "-y")) { yes = 1; memmove(v + i, v + i + 1, (c - i) * sizeof *v); c--; i--; }
 	for (i = 1; i < c && v[i][0] == '-'; i++) force |= !strcmp(v[i], "--force") || !strcmp(v[i], "-f");
 	v += i - 1; c -= i - 1; if (c < 2) return usage();

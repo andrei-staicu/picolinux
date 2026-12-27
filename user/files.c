@@ -297,74 +297,86 @@ int stat_main(int c, char **v)
 static struct { char **expr; int max, any; } fs_;
 static int icmp(char *pat, const char *s, int ic, char *b)
 { u32 i; if (!ic) return fits(pat, s); for (i = 0; s[i] && i < NAMELEN - 1; i++) b[i] = s[i] >= 'A' && s[i] <= 'Z' ? s[i] | 32 : s[i]; b[i] = 0; return fits(pat, b); }
-static int find1(char *path, struct stat64 *st, int after, int depth)
+static struct { char *path; struct stat64 *st; int depth, ret; } f1_;
+static int wanted(char ***pe, int go)	/* A B -o C, up to a bracket: does the file fit? Words are stepped over when go is 0 */
 {
-	char **e, low[NAMELEN], *a; int ok = 1, not = 0, t, ret = 0; const char *n = base(path);
-	if (after) return 0;
-	for (e = fs_.expr; ok && (a = *e); e++) {
+	char **e = *pe, low[NAMELEN], *a, *path = f1_.path; struct stat64 *st = f1_.st; int hit = 0, ok = go, not = 0, t; const char *n = base(path);
+	for (; (a = *e) && strcmp(a, ")"); e++) {
 		if (!strcmp(a, "!") || !strcmp(a, "-not")) { not ^= 1; continue; }
-		if (!strcmp(a, "-name") || !strcmp(a, "-iname")) t = icmp(*++e, n, a[1] == 'i', low);
+		if (!strcmp(a, "-o") || !strcmp(a, "-or")) { hit |= ok; ok = go && !hit; continue; }
+		if (!strcmp(a, "-a") || !strcmp(a, "-and")) continue;
+		if (!strcmp(a, "(")) { e++; t = wanted(&e, ok); if (!*e) break; }
+		else if (!strcmp(a, "-name") || !strcmp(a, "-iname")) t = icmp(*++e, n, a[1] == 'i', low);
 		else if (!strcmp(a, "-path")) t = fits(*++e, path);
 		else if (!strcmp(a, "-type")) { e++; t = **e == 'f' ? ISREG(st->mode) : **e == 'd' ? ISDIR(st->mode) : **e == 'l' ? ISLNK(st->mode) : **e == 'c' ? ISCHR(st->mode) : 0; }
 		else if (!strcmp(a, "-size")) { const char *q = *++e, *u; u32 v = num(q + (*q == '+' || *q == '-'), &u), s = st->size; s = *u == 'c' ? s : *u == 'k' ? (s + 1023) / 1024 : *u == 'M' ? (s + 1048575) >> 20 : (s + 511) / 512; t = *q == '+' ? s > v : *q == '-' ? s < v : s == v; }
+		else if (!strcmp(a, "-mtime") || !strcmp(a, "-mmin")) { const char *q = *++e; struct ts now; u32 v = num(q + (*q == '+' || *q == '-'), NULL), s; sys(NR_clock_gettime, 0, &now); s = (u32)now.s > st->mt ? ((u32)now.s - st->mt) / (a[2] == 't' ? 86400 : 60) : 0; t = *q == '+' ? s > v : *q == '-' ? s < v : s == v; }
 		else if (!strcmp(a, "-empty")) { char x[NAMELEN]; t = ISREG(st->mode) ? !st->size : ISDIR(st->mode) && nextname(path, ALL, "", x) == 0; }
 		else if (!strcmp(a, "-newer")) { struct stat64 o; t = sys(NR_stat64, *++e, &o) >= 0 && st->mt > o.mt; }
-		else if (!strcmp(a, "-maxdepth") || !strcmp(a, "-mindepth")) { t = a[2] == 'a' || depth >= (int)num(e[1], NULL); e++; }
-		else if (!strcmp(a, "-print")) { pf("%s\n", path); t = 1; }
-		else if (!strcmp(a, "-print0")) { ps(path); pc(0); t = 1; }
-		else if (!strcmp(a, "-delete")) { long r = sys(ISDIR(st->mode) ? NR_rmdir : NR_unlink, path); t = r >= 0; if (r < 0) ret = fail(path, r) + 1; }
+		else if (!strcmp(a, "-maxdepth") || !strcmp(a, "-mindepth")) { t = a[2] == 'a' || f1_.depth >= (int)num(e[1], NULL); e++; }
+		else if (!strcmp(a, "-print")) { if (ok) pf("%s\n", path); t = 1; }
+		else if (!strcmp(a, "-print0")) { if (ok) ps(path), pc(0); t = 1; }
+		else if (!strcmp(a, "-delete")) { t = 1; if (ok) { long r = sys(ISDIR(st->mode) ? NR_rmdir : NR_unlink, path); t = r >= 0; if (r < 0) f1_.ret = fail(path, r) + 1; } }
 		else if (!strcmp(a, "-exec")) {	/* the words up to ; with {} replaced */
 			char *w[24]; int k = 0; for (e++; *e && strcmp(*e, ";") && strcmp(*e, "+"); e++) if (k < 23) w[k++] = strcmp(*e, "{}") ? *e : path;
-			w[k] = NULL; t = k && !run(w); if (!*e) e--;
+			w[k] = NULL; t = ok && k && !run(w); if (!*e) e--;
 		}
 		else { flush(); fail(a, 22); sys(NR_exit, 1); return 2; }
-		ok = t ^ not; not = 0;
+		if (ok) ok = t ^ not;
+		not = 0;
 	}
-	if (ok && !fs_.any) pf("%s\n", path);
-	return ret > 1 ? ret : depth >= fs_.max;
+	*pe = e; return hit | ok;
+}
+static int find1(char *path, struct stat64 *st, int after, int depth)
+{
+	char **e = fs_.expr; if (after) return 0;
+	f1_.path = path; f1_.st = st; f1_.depth = depth; f1_.ret = 0;
+	if (wanted(&e, 1) && !fs_.any) pf("%s\n", path);
+	return f1_.ret > 1 ? f1_.ret : depth >= fs_.max;
 }
 int find_main(int c, char **v)
 {
 	int i, n, ret = 0; char *here[] = { ".", NULL }; char **from = v + 1;
-	for (n = 1; n < c && v[n][0] != '-' && strcmp(v[n], "!"); n++) ;
+	for (n = 1; n < c && v[n][0] != '-' && strcmp(v[n], "!") && strcmp(v[n], "("); n++) ;
 	fs_.expr = v + n; fs_.max = 99; if (n == 1) from = here, n = 2;
 	for (i = 0; fs_.expr[i]; i++) {
 		char *a = fs_.expr[i];
 		if (!strcmp(a, "-name") || !strcmp(a, "-iname") || !strcmp(a, "-path")) { char *q = fs_.expr[i + 1]; if (!q) return usage(); globbed(q); if (a[1] == 'i') for (; *q; q++) if (*q >= 'A' && *q <= 'Z') *q |= 32; i++; }
 		else if (!strcmp(a, "-maxdepth") && fs_.expr[i + 1]) fs_.max = num(fs_.expr[++i], NULL);
 		else if (!strcmp(a, "-print") || !strcmp(a, "-print0") || !strcmp(a, "-delete") || !strcmp(a, "-exec")) { fs_.any = 1; if (a[1] == 'e') while (fs_.expr[i + 1] && strcmp(fs_.expr[i], ";")) i++; }
-		else if ((!strcmp(a, "-type") || !strcmp(a, "-size") || !strcmp(a, "-newer") || !strcmp(a, "-mindepth")) && !fs_.expr[++i]) return usage();
+		else if ((!strcmp(a, "-type") || !strcmp(a, "-size") || !strcmp(a, "-newer") || !strcmp(a, "-mindepth") || !strcmp(a, "-mtime") || !strcmp(a, "-mmin")) && !fs_.expr[++i]) return usage();
 	}
 	for (i = 0; i < n - 1; i++) { if (setpath(PB, from[i])) ret = 1; else ret |= walk(PB, find1, 0); }
 	return ret;
 }
-static u32 kb[12];
+static u32 kb[12]; static int deepest;
 static void size_line(u32 k, const char *p) { char b[12]; if (cf & 2) human(k, 1, b), pf("%s\t%s\n", b, p); else pf("%u\t%s\n", k, p); }
 static int du1(char *path, struct stat64 *st, int after, int depth)
 {
 	if (!after) { u32 k = ISDIR(st->mode) ? 0 : ((u32)st->size + 1023) / 1024; if (ISDIR(st->mode)) { kb[depth] = 0; return 0; } if (depth) kb[depth - 1] += k; if (!depth || (cf & 4)) size_line(k, path); return 0; }
 	if (depth) kb[depth - 1] += kb[depth];
-	if (!depth || !(cf & 1)) size_line(kb[depth], path);
+	if (!depth || (!(cf & 1) && depth <= deepest)) size_line(kb[depth], path);
 	return 0;
 }
 int du_main(int c, char **v)
 {
-	int i, ret = 0; char *here[] = { ".", NULL }; cf = opts(&c, &v, "shak", NULL); if (!c) v = here, c = 1;
+	int i, ret = 0; char *here[] = { ".", NULL }; const char *a[1] = { NULL }; cf = opts(&c, &v, "shakcd:", a); deepest = a[0] ? (int)num(a[0], NULL) : 99; if (!c) v = here, c = 1;
 	for (i = 0; i < c; i++) if (setpath(PB, v[i])) ret = 1; else ret |= walk(PB, du1, 0);
 	return ret;
 }
 int df_main(int c, char **v)
 {
-	struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 f[2], nl, fr, fl, sp[4]; } s; long n; char *p, *dev, *dir, *q, a[12], b[12], d[12]; int i, hit; u32 f = opts(&c, &v, "hk", NULL);
+	struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 f[2], nl, fr, fl, sp[4]; } s; long n; char *p, *dev, *dir, *q, a[12], b[12], d[12]; int i, hit; u32 f = opts(&c, &v, "hkT", NULL);
 	if ((n = load("/proc/mounts", IO, IOLEN)) < 0) return fail("/proc/mounts", n);
-	pf("Filesystem     %s     Used Available Use%% Mounted on\n", f & 1 ? "     Size" : "1K-blocks");
+	pf("Filesystem     %s%s     Used Available Use%% Mounted on\n", f & 4 ? "Type " : "", f & 1 ? "     Size" : "1K-blocks");
 	for (p = IO; *p; p = q + 1) {
-		dev = p; if (!(q = strchr(p, '\n'))) break; *q = 0; dir = strchr(dev, ' '); if (!dir) break; *dir++ = 0; if ((p = strchr(dir, ' '))) *p = 0;
+		dev = p; if (!(q = strchr(p, '\n'))) break; *q = 0; dir = strchr(dev, ' '); if (!dir) break; *dir++ = 0; if ((p = strchr(dir, ' '))) *p++ = 0; else continue; if (strchr(p, ' ')) *strchr(p, ' ') = 0;
 		for (hit = !c, i = 0; i < c; i++) { u32 l = strlen(dir); if (!strncmp(v[i], dir, l) && (l == 1 || !v[i][l] || v[i][l] == '/')) hit = 1; }
 		if (!hit || sys(NR_statfs64, dir, 88, &s) < 0 || !s.blocks || strstr(dir, "/root") || !strcmp(dir, "/etc")) continue;
 		u32 t = (u32)s.blocks * (s.bs / 1024) + (u32)s.blocks * (s.bs % 1024) / 1024, av = (u32)s.bavail * (s.bs / 1024), u = t - ((u32)s.bfree * (s.bs / 1024));
 		if (f & 1) human(t, 1, a), human(u, 1, b), human(av, 1, d); else a[0] = 0;
-		if (f & 1) pf("%-14s %9s %8s %9s %3u%% %s\n", dev, a, b, d, u + av ? (u * 100 + u + av - 1) / (u + av) : 0, dir); else pf("%-14s %9u %8u %9u %3u%% %s\n", dev, t, u, av, u + av ? (u * 100 + u + av - 1) / (u + av) : 0, dir);
+		pf("%-14s ", dev); if (f & 4) pf("%-5s", p); dev = "";
+		if (f & 1) pf("%s%9s %8s %9s %3u%% %s\n", dev, a, b, d, u + av ? (u * 100 + u + av - 1) / (u + av) : 0, dir); else pf("%s%9u %8u %9u %3u%% %s\n", dev, t, u, av, u + av ? (u * 100 + u + av - 1) / (u + av) : 0, dir);
 	}
 	return 0;
 }
@@ -381,7 +393,7 @@ int mount_main(int c, char **v)
 int umount_main(int c, char **v) { int i, ret = 0; long r; opts(&c, &v, "", NULL); if (!c) return usage(); for (i = 0; i < c; i++) if ((r = sys(NR_umount2, v[i], 0)) < 0) ret = fail(v[i], r); return ret; }
 int sync_main(int c, char **v) { (void)c; (void)v; sys(NR_sync); return 0; }
 int basename_main(int c, char **v)
-{ u32 n, k; if (c < 2 || setpath(PB, v[1])) return usage(); { char *b = (char *)base(PB); n = strlen(b); if (c > 2 && (k = strlen(v[2])) < n && !strcmp(b + n - k, v[2])) b[n - k] = 0; pf("%s\n", b); } return 0; }
+{ u32 n, k; const char *a[1] = { NULL }; opts(&c, &v, "as:", a); if (a[0]) { for (n = 0; n < (u32)c; n++) { if (setpath(PB, v[n])) return 1; { char *b = (char *)base(PB); u32 l = strlen(b); if ((k = strlen(a[0])) < l && !strcmp(b + l - k, a[0])) b[l - k] = 0; pf("%s\n", b); } } return !c; } v--; c++; if (c < 2 || setpath(PB, v[1])) return usage(); { char *b = (char *)base(PB); n = strlen(b); if (c > 2 && (k = strlen(v[2])) < n && !strcmp(b + n - k, v[2])) b[n - k] = 0; pf("%s\n", b); } return 0; }
 int dirname_main(int c, char **v)
 { char *b; if (c < 2 || setpath(PB, v[1])) return usage(); b = (char *)base(PB); if (b == PB) ps(PB[0] == '/' ? "/" : "."); else { while (b > PB + 1 && b[-1] == '/') b--; *b = 0; ps(PB); } pc('\n'); return 0; }
 int readlink_main(int c, char **v)	/* also realpath */

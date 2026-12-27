@@ -30,7 +30,7 @@ static u32 uid(void) { return sys(201); }
 int whoami_main(int c, char **v) { char b[16]; (void)c; (void)v; ownername(uid(), 0, b); pf("%s\n", b); return 0; }
 int id_main(int c, char **v)
 {
-	u32 f = opts(&c, &v, "ugnG", NULL), u = uid(), g = sys(202), l[8]; char b[16], d[16]; struct person p; long n, i;
+	u32 f = opts(&c, &v, "ugnG", NULL) | (me[0] == 'g' ? 12 : 0), u = uid(), g = sys(202), l[8]; char b[16], d[16]; struct person p; long n, i;
 	if (c && person(v[0], &p) < 0) return fail(v[0], 2); if (c) u = p.uid, g = p.gid, n = p.n, memcpy(l, p.groups, sizeof p.groups); else n = sys(205, 8, l);
 	ownername(u, 0, b); ownername(g, 1, d);
 	if (f & 11) { if (f & 8) { for (i = 0; i < n; i++) if (l[i] != g) { if (f & 4) { ownername(l[i], 1, b); pf("%s ", b); } else pf("%u ", l[i]); } f |= 2; } if (f & 4) pf("%s\n", f & 2 ? d : b); else pf("%u\n", f & 2 ? g : u); return 0; }

@@ -35,7 +35,7 @@ static void command_line(struct proc *p, u32 max)
 	for (i = l = 0; i < r && l < max; i++, l++) pc((u8)FB[i] < ' ' ? ' ' : FB[i]);
 }
 static u32 up_ticks(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 100 + (u32)t.ns / 10000000; }
-static void ttyname(struct proc *p) { if (p->tty >> 8 == 229) pf("hvc%-4d", p->tty & 255); else pf("%-7s", "?"); }
+static void ttyname(struct proc *p) { if (p->tty >> 8 == 229) pf("hvc%-4d", p->tty & 255); else if (p->tty >> 8 == 3) pf("ttyp%-3d", p->tty & 255); else pf("%-7s", "?"); }
 static void belongs(int pid, char *b) { char f[32]; struct stat64 st; u32 i; pathof(pid, f); if (sys(NR_stat64, f, &st) < 0) st.uid = 0; ownername(st.uid, 0, b); for (i = 0; b[i]; i++) if (i == 8) b[i] = 0; }
 struct psopt { int style; u32 now, total, wall, width; const char *rule; };
 static int ps1(struct proc *p, void *a)
@@ -102,8 +102,9 @@ int top_main(int c, char **v)
 	return 0;
 }
 static const char signames[] = "\1HUP\0\2INT\0\3QUIT\0\6ABRT\0\11KILL\0\12USR1\0\13SEGV\0\14USR2\0\15PIPE\0\16ALRM\0\17TERM\0\21CHLD\0\22CONT\0\23STOP\0\24TSTP\0";
-static int signum(const char *s)
-{ const char *q; if (*s >= '0' && *s <= '9') return num(s, NULL); if (!strncmp(s, "SIG", 3)) s += 3; for (q = signames; *q; q += strlen(q) + 1) if (!strcmp(q + 1, s)) return *q; return -1; }
+const char *signame(int n) { const char *q; for (q = signames; *q; q += strlen(q) + 1) if (*q == n) return q + 1; return "EXIT"; }
+int signum(const char *s)
+{ const char *q; if (*s >= '0' && *s <= '9') return num(s, NULL); if (!strncmp(s, "SIG", 3)) s += 3; if (!strcmp(s, "EXIT")) return 0; for (q = signames; *q; q += strlen(q) + 1) if (!strcmp(q + 1, s)) return *q; return -1; }
 static int sigarg(int *c, char ***v)	/* -9, -KILL, -s KILL */
 { int s = 15; char *a = *c > 1 ? (*v)[1] : ""; if (a[0] == '-' && a[1]) { if (a[1] == 's' && !a[2] && *c > 2) { s = signum((*v)[2]); (*v)++; (*c)--; } else s = signum(a + 1); (*v)++; (*c)--; } return s; }
 int kill_main(int c, char **v)
@@ -147,7 +148,10 @@ static void uptime_line(void)
 	if (load("/proc/loadavg", FB, 40) > 0) { ps(",  load average: "); for (n = 0, p = FB; *p && n < 3; p++) { if (*p == ' ') { if (++n < 3) ps(", "); } else pc(*p); } }
 }
 int uptime_main(int c, char **v)
-{ struct ts t; u32 f = opts(&c, &v, "ps", NULL); (void)f; uptime_line(); pc('\n'); (void)t; return 0; }
+{ struct ts t; u32 f = opts(&c, &v, "ps", NULL), m, h; struct when w; char rb[80]; sys(NR_clock_gettime, 1, &t); m = (u32)t.s / 60; h = m / 60 % 24;
+  if (f & 1) { ps("up "); if (m >= 1440) pf("%u day%s, ", m / 1440, m < 2880 ? "" : "s"); if (h) pf("%u hour%s, ", h, h == 1 ? "" : "s"); pf("%u minute%s\n", m % 60, m % 60 == 1 ? "" : "s"); return 0; }
+  if (f & 2) { m = t.s; sys(NR_clock_gettime, 0, &t); when(t.s - m, tzrule(rb), &w); stamp("%F %T\n", t.s - m, &w); return 0; }
+  uptime_line(); pc('\n'); return 0; }
 static int who1(struct proc *p, void *a) { (void)a; if (p->sid == p->pid && p->tty) { pf("root     "); ttyname(p); pf(p->tty & 255 ? "  network\n" : "  USB\n"); } return 0; }
 int who_main(int c, char **v) { (void)c; (void)v; return procs(who1, NULL); }
 /* ---- memory, names ---- */
@@ -198,11 +202,11 @@ int env_main(int c, char **v)
 }
 int which_main(int c, char **v)
 {
-	int i, ret = 0; struct stat64 st; opts(&c, &v, "a", NULL); if (!c) return usage();
+	int i, ret = 0; struct stat64 st; u32 all = opts(&c, &v, "ab", NULL), where = me[2] == 'e'; if (!c) return usage();
 	for (i = 0; i < c; i++) {
 		const char *d = env("PATH"); int hit = 0; u32 l = strlen(v[i]), k;
-		for (; d && *d && !hit; d += k + (d[k] == ':')) { for (k = 0; d[k] && d[k] != ':'; k++) ; if (k + l > 100) continue; memcpy(FB, d, k); FB[k] = '/'; memcpy(FB + k + 1, v[i], l + 1); if (sys(NR_stat64, FB, &st) >= 0 && ISREG(st.mode)) { pf("%s\n", FB); hit = 1; } }
-		if (!hit) ret = 1;
+		if (where) pf("%s:", v[i]); for (; d && *d && (!hit || all); d += k + (d[k] == ':')) { for (k = 0; d[k] && d[k] != ':'; k++) ; if (k + l > 100) continue; memcpy(FB, d, k); FB[k] = '/'; memcpy(FB + k + 1, v[i], l + 1); if (sys(NR_stat64, FB, &st) >= 0 && ISREG(st.mode)) { pf(where ? " %s" : "%s\n", FB); hit = 1; } }
+		if (where) pc('\n'); if (!hit) ret = 1;
 	}
 	return ret;
 }
@@ -211,11 +215,17 @@ static const char shhelp[] = "\n\nScripts and lines work as in other shells:\n"
 	"    A | B   A && B   A || B   A ; B   A &   ! A   ( A )   { A; }   > >> < 2> 2>&1 &> <<END\n"
 	"    if A; then B; elif C; then D; else E; fi      while A; do B; done      until A; do B; done\n"
 	"    for X in A B *.txt; do C; done                case $X in a*|b) A ;; *) B ;; esac\n"
-	"    NAME() { A; }   break  continue  return  exit  shift  read  eval  exec  set -e -x  wait  type\n"
-	"    $X ${X:-default} ${#X} ${X%.txt} ${X#*/} $? $# $@ $! $$ $(A) $((1 + 2)) * ? [a-z] ~ '..' \"..\" #\n"
+	"    for ((I=0; I<9; I++)); do A; done             ((X += 1))   [[ $X == a* && $Y =~ ^[0-9]+$ ]]\n"
+	"    NAME() { A; }   break  continue  return  exit  shift  read  eval  exec  set -e -x  wait  type  let  getopts\n"
+	"    $X ${X:-default} ${#X} ${X%.txt} ${X#*/} ${X/a/b} ${X//a/b} ${X^^} $? $# $@ $! $$ $RANDOM $(A) $((1 + 2))\n"
+	"    * ? [a-z] {a,b} {1..5} ~ '..' \"..\" #\n"
+	"    trap 'rm -f $T' EXIT      when the shell ends, also by Ctrl-C or kill; trap 'A' INT TERM HUP USR1  instead of ending\n"
+	"    trap '' INT  ignores a signal, trap - INT  as at the beginning, trap  shows what is set\n"
+	"!! is the line before, !$ its last word.\n"
 	"Keys: Tab completes, the arrows go through the history, Ctrl-R searches it, Ctrl-A -E -U -K -W -L edit.\n"
 	"All variables are exported. There are no arrays.\n";
 int manual(const char *name);	/* pack.c */
+static int own_word(const char *n, const char *l) { const char *p = l; u32 k = strlen(n); while ((p = strstr(p, n))) { if (p > l && p[-1] == ' ' && p[k] == ' ') return 1; p++; } return 0; }
 int man_main(int c, char **v)
 {
 	const struct applet *a; const char *h, *w, *n; int p[2], pid = 0, st; if (c < 2) { ps("What manual page do you want?\nFor example, try 'man ls'; 'help' lists the commands, 'man -k WORD' searches.\n"); return 1; }
@@ -224,7 +234,7 @@ int man_main(int c, char **v)
 		if (!hits) pf("%s: nothing appropriate\n", x); return !hits;
 	}
 	if (c > 2 && v[1][0] >= '0' && v[1][0] <= '9') v++;
-	n = v[1]; if (!(a = command(n)) || n[0] == 2) { pf("No manual entry for %s\n", n); return 16; }
+	n = v[1]; if (!command(n) && own_word(n, " cd pwd exit export set unset wait source read shift break continue return eval exec type command history local umask logout alias unalias jobs fg bg trap let readonly declare getopts if for while case ")) n = "sh"; if (!(a = command(n)) || n[0] == 2) { pf("No manual entry for %s\n", n); return 16; }
 	if (width(1) && term(0, NULL) && sys(NR_pipe2, p, 02000000) >= 0) {	/* page by page */
 		const char *l[] = { "less", NULL }; if (!(pid = vfork())) { sys(NR_dup2, p[0], 0); sys(NR_execve, "/bin/less", l, environ); sys(NR_exit, 127); }
 		sys(NR_close, p[0]); ofd = p[1]; { u32 sa[5] = { 1 }; sys(NR_sigaction, 13, sa, 0, 8); }
@@ -295,7 +305,7 @@ int date_main(int c, char **v)
 int timedatectl_main(int c, char **v)
 {
 	char b[80]; const char *rule; struct ts t; struct when w; long r; char *q;
-	if (c > 1 && !strcmp(v[1], "list-timezones")) { int fd = sys(NR_open, "/usr/share/zones", 0, 0), name = 1; if (fd < 0) return 1; while ((r = sys(NR_read, fd, FB, 512)) > 0) for (q = FB; q < FB + r; q++) { if (*q == ' ') name = 0; else if (*q == '\n') name = 1; if (name) pc(*q); } return 0; }
+	if (c > 1 && !strcmp(v[1], "list-timezones")) { zone(NULL, NULL); return 0; }
 	if (c > 2 && !strcmp(v[1], "set-timezone")) {
 		if (!(rule = zone(v[2], b))) { pf("%s is not a time zone here; timedatectl list-timezones shows them\n", v[2]); return 1; }
 		r = strlen(v[2]); memcpy(FB, v[2], r); FB[r] = '\n'; return store("/etc/timezone", FB, r + 1) || (r = strlen(rule), b[r] = '\n', store("/etc/TZ", b, r + 1));
@@ -351,7 +361,7 @@ static int test1(int c, char **v)	/* 0 yes, 1 no, 2 wrong */
 	if (c == 2) {
 		if ((o = v[0])[0] != '-' || !o[1] || o[2]) return 2;
 		if (o[1] == 'n') return !v[1][0];
-		if (o[1] == 'z') return !!v[1][0];
+		if (o[1] == 'z') return !!v[1][0]; if (o[1] == 'v') return !env(v[1]);
 		return unary(o[1], v[1]);
 	}
 	if (c == 3) {
@@ -370,10 +380,19 @@ static int test1(int c, char **v)	/* 0 yes, 1 no, 2 wrong */
 	}
 	return 2;
 }
+int matches(const char *re, const char *s);
+static int test2(int c, char **v)	/* [[ .. ]]: && || ( ) and patterns; the shell leaves \1 \2 \3 for * ? [ in them */
+{
+	int i, d, r, k; for (k = 0; k < 2; k++) for (d = i = 0; i < c; i++) { if (!strcmp(v[i], "(")) d++; else if (!strcmp(v[i], ")")) d--; else if (!d && i && !strcmp(v[i], k ? "&&" : "||")) { r = test2(i, v); return r != !k ? r : test2(c - i - 1, v + i + 1); } }
+	if (c > 1 && !strcmp(v[0], "!")) { r = test2(c - 1, v + 1); return r > 1 ? r : !r; }
+	if (c > 2 && !strcmp(v[0], "(") && !strcmp(v[c - 1], ")")) return test2(c - 2, v + 1);
+	if (c == 3) { if (!strcmp(v[1], "=~")) return matches(v[2], v[0]); if (!strcmp(v[1], "==") || !strcmp(v[1], "=")) return !fits(v[2], v[0]); if (!strcmp(v[1], "!=")) return fits(v[2], v[0]); }
+	return test1(c, v);
+}
 int test_main(int c, char **v)
 {
-	int r; if (v[0][0] == '[') { if (strcmp(v[c - 1], v[0][1] ? "]]" : "]")) return bad("missing ]") + 1; c--; }
-	r = test1(c - 1, v + 1); return r == 2 ? bad("cannot understand this condition") + 1 : r;
+	int r, two = v[0][0] == '[' && v[0][1]; if (v[0][0] == '[') { if (strcmp(v[c - 1], two ? "]]" : "]")) return bad("missing ]") + 1; c--; }
+	r = (two ? test2 : test1)(c - 1, v + 1); return r == 2 ? bad("cannot understand this condition") + 1 : r;
 }
 /* ---- about ---- */
 int about_main(int c, char **v)
