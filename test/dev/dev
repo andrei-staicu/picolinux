@@ -6,7 +6,7 @@
 #   pc                   makes the programs for this computer in $T/pc: $T/pc/run.sh -c 'CMD' (fast, for programs and languages)
 #   lang                 PicoLyne's tests, random programs against python3, random C against gcc
 #   release              everything from clean sources into build/, with the md5
-#   check [UF2]          the whole set before a release, 45 minutes: selftest, power cuts, both halves of the suite, 100 transfers, 12 restarts
+#   check [UF2]          the whole set before a release, 45 minutes: selftest, power cuts, the suite with six people at once, 100 transfers, 12 restarts
 #   shot CMD OUT.png     a picture of a session: runs CMD over ssh in a terminal of 100 x 40
 D=$(cd "$(dirname "$0")/../.." && pwd); T=${PICO_TMP:-/tmp/picodev}; mkdir -p "$T"; cd "$D"; U=${2:-$D/build/picolinux.uf2}
 O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20"; IP=10.7.0.57
@@ -42,10 +42,10 @@ lang) [ -x $T/pc/r/bin/picolyne ] || "$0" pc; mountpoint -q $T/pc/r/proc || moun
 release) L=../src/linux; git -C $L checkout -q .; git -C $L clean -fdq mm drivers fs kernel arch; rm -f $L/drivers/misc/rp2350.c $L/drivers/misc/shm.h $L/mm/pico_heap.c
 	./apply.sh "$(cd $L && pwd)" > $T/release.log 2>&1 && ./build.sh >> $T/release.log 2>&1 || { tail -20 $T/release.log; exit 1; }; ls -l build/picolinux.uf2; md5sum build/picolinux.uf2 ;;
 check) flock 9; bad=0
-	printf 'selftest\nfree\n' > $T/st; TMPDIR=$T RADIO=1 timeout 140 test/run.sh "$U" $T/st 120 2>&1 | tr -d '\r' | grep -a "works\|FAIL\|Mem:"
+	printf 'selftest\nfree\n' > $T/st; TMPDIR=$T RADIO=1 timeout 140 test/run.sh "$U" $T/st 120 2>&1 | tr -d '\r' > $T/st.log; grep -a "works\|FAIL\|Mem:" $T/st.log; grep -aq "everything works" $T/st.log && ! grep -aq FAIL $T/st.log || { bad=1; echo "selftest: FAIL, see $T/st.log"; }
 	test/power-cut.sh "$U" 12 > $T/cuts.log 2>&1; r=$?; echo "power cuts: exit $r"; [ $r = 0 ] || bad=1
-	for P in 1 2; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 900 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, half $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
-	boot "$U" 3000 9>&-; transfers 25 9>&- || bad=1
+	for P in 1 2 3; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 900 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, part $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
+	boot "$U" 3000 9>&- || { stop; echo "SOMETHING FAILED, see $T"; exit 1; }; transfers 25 9>&- || bad=1
 	for i in $(seq 12); do LIMIT=20 on reboot > /dev/null 2>&1; ok=no; for k in $(seq 15); do sleep 2; LIMIT=20 on true 2> /dev/null && { ok=yes; break; }; done; echo "restart $i: back=$ok"; [ $ok = yes ] || bad=1; done
 	stop; [ $bad = 0 ] && echo "ALL GOOD" || { echo "SOMETHING FAILED, see $T"; exit 1; } ;;
 shot) python3 - "$2" "$T/shot.raw" <<'P'
