@@ -2,7 +2,7 @@
 # Rebuilds everything. Needs: LINUX (6.12 tree with apply.sh run) and PICO_SDK_PATH.
 set -e
 cd "$(dirname "$0")"; P=$PWD; : "${LINUX:=$P/../src/linux}" "${PICO_SDK_PATH:=$P/../src/pico-sdk}"; export PICO_SDK_PATH
-export VERSION=1.10
+export VERSION=1.11
 RAM=0x77000 ROOT=0x10155000	# the window for it below is 1 MB: physmap takes powers of two only; the image has room for 0xab000
 mkdir -p build
 export LOCALVERSION= KBUILD_BUILD_USER=andrei-staicu KBUILD_BUILD_HOST=picolinux

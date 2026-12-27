@@ -137,6 +137,11 @@ int cmain(int argc, char **argv, char **envp)
 		if (!strcmp(argv[1] + 2, "help")) { describe(); flush(); return 0; }
 		if (!strcmp(argv[1] + 2, "version")) { pf("%s (PicoLinux %s)\n", me, VERSION); flush(); return 0; }
 	}
+	if (sys(201)) {	/* say it before the kernel does with a fault */
+		static const char pins[] = "gpio\0adc\0pwm\0i2c\0oled\0uart\0temp\0peek\0poke\0scope\0"; const char *q; u32 g[8]; long i, k;
+		for (q = pins; *q && strcmp(q, me); q += strlen(q) + 1) ;
+		if (*q) { for (k = sys(205, 8, g), i = 0; i < k && g[i] != 997; i++) ; if (i >= k) return bad("only root and members of the group gpio may use the pins"); }
+	}
 	r = APP_RUN(a)(argc, argv); flush();
 	/* let the terminal take the last bytes before it is closed */
 	if (sys(NR_ioctl, 1, 0x540f, &fg) >= 0 && fg == sys(NR_getpgid, 0)) sys(NR_ioctl, 1, 0x5409, 1);

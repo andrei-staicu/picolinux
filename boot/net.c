@@ -37,6 +37,7 @@ static uint8_t web_salt[16], web_want[16], web_seen[16];	/* the page's password;
 static bool have_key, have_pw, have_web, listening, lwip_up, radio, want_wifi, services;
 static char wifi_ssid[33], wifi_pass[64];
 static uint32_t country = CYW43_COUNTRY_WORLDWIDE;
+static bool own;				/* the network is ours: the board is the access point */
 static bool sae;				/* WPA3; tried in turn with WPA2, so either kind of router will do */
 static uint8_t failures;		/* since the last connection */
 static uint32_t next_try;		/* when to join again unless the link is up by then */
@@ -256,11 +257,12 @@ static bool local_name(const char *h)
 static int b64(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
 static const char *web_refusal(struct web *w, int end)	/* NULL: the request may pass */
 {
-	static const char foreign[] = "HTTP/1.0 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthis request comes from the page of another site, or under a name that is not of this network\n",
+	static const char home[] = "HTTP/1.0 302 Found\r\nLocation: http://192.168.4.1/\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",	/* in our own network every name leads here: a phone that tries whether there is internet shows the page */
+		foreign[] = "HTTP/1.0 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthis request comes from the page of another site, or under a name that is not of this network\n",
 		ask[] = "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"PicoLinux\", charset=\"UTF-8\"\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthe board wants its web password; any user name will do\n",
 		later[] = "HTTP/1.0 429 Too Many Requests\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntoo many wrong passwords, wait a little\n";
 	char b[200], o[96], *p; uint8_t h[32]; struct sha256 c; uint32_t ip = addr_of(w->pcb), a = 0; int n, i, v, bits = 0; bool same;
-	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && (n > 78 || !local_name(b))) return foreign;	/* 79: it was cut, and what is missing may matter */
+	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && (n > 78 || !local_name(b))) return own ? home : foreign;	/* 79: it was cut, and what is missing may matter */
 	if (header(w->q, end, "origin:", o, sizeof o) >= 0 && (n < 0 || !(p = strstr(o, "//")) || strcasecmp(p + 2, b))) return foreign;
 	if (!have_web) return NULL;
 	if (locked(ip)) return later;
@@ -374,7 +376,7 @@ static void out_service(struct conn *c, struct port *p)
 	while (c->q && c->ready && (n = MIN(c->q->len, ch_room(c->s)))) { ch_put(c->s, c->q->payload, n); if (c->pcb) tcp_recved(c->pcb, n); c->q = pbuf_free_header(c->q, n); }
 	if (c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
 	if (c->s->started) while (c->pcb && (n = MIN(ssh_room(c->s), sizeof b)) && (n = ch_get(c->s, b, n))) ssh_out(c->s, b, n);
-	if (came && c->peer_gone && !c->q && !p->eof) { p->eof = 1; __dmb(); net_bell(); }	/* the program reads an end */
+	if ((came || c->ready) && c->peer_gone && !c->q && !c->held && !p->eof) { p->eof = 1; __dmb(); net_bell(); }	/* the program reads an end */
 	if (came && !c->pcb && p->used && !c->s->dead) { c->s->dead = true; p->gone = 1; __dmb(); net_bell(); }
 	if (c->peer_gone && c->pcb && !c->q && !came) { tcp_arg(c->pcb, NULL); tcp_err(c->pcb, NULL); if (tcp_close(c->pcb) != ERR_OK) tcp_abort(c->pcb); c->pcb = NULL; }
 	if (!c->pcb && c->s->started && p->out_r != p->out_w) { p->out_r = p->out_w; __dmb(); net_bell(); }	/* nobody is there to read it */
@@ -485,13 +487,22 @@ static int radio_on(void)
 	return 0;
 }
 static void radio_poll(void) { cyw43_arch_poll(); }
-static int link_state(void) { return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA); }
-static int join(void) { return cyw43_arch_wifi_connect_async(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, !wifi_pass[0] ? CYW43_AUTH_OPEN : sae ? CYW43_AUTH_WPA3_WPA2_AES_PSK : CYW43_AUTH_WPA2_MIXED_PSK); }
-static void leave(void) { cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); netif_set_link_down(nif); }	/* at once, not when the chip says so */
+static int link_state(void) { return !own ? cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) : netif_is_link_up(&cyw43_state.netif[CYW43_ITF_AP]) ? CYW43_LINK_UP : CYW43_LINK_DOWN; }
+static int join(void)
+{
+	nif = &cyw43_state.netif[own ? CYW43_ITF_AP : CYW43_ITF_STA];
+	if (own) { cyw43_arch_enable_ap_mode(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, wifi_pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN); netif_set_hostname(nif, host); netif_set_default(nif); ap_serve(nif); return 0; }
+	netif_set_default(nif); return cyw43_arch_wifi_connect_async(wifi_ssid, wifi_pass[0] ? wifi_pass : NULL, !wifi_pass[0] ? CYW43_AUTH_OPEN : sae ? CYW43_AUTH_WPA3_WPA2_AES_PSK : CYW43_AUTH_WPA2_MIXED_PSK);
+}
+static void leave(void)
+{
+	if (nif == &cyw43_state.netif[CYW43_ITF_AP]) { if (services) mdns_resp_remove_netif(nif), services = false; ap_stop(); cyw43_arch_disable_ap_mode(); nif = &cyw43_state.netif[CYW43_ITF_STA]; return; }
+	cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); netif_set_link_down(nif);
+}	/* at once, not when the chip says so */
 void net_off(void) { if (radio) leave(), gpio_put(CYW43_PIN_WL_REG_ON, 0); }
 static int rssi(void) { int32_t r = 0; cyw43_wifi_get_rssi(&cyw43_state, &r); return r; }
 static int led(bool on) { return cyw43_gpio_set(&cyw43_state, CYW43_WL_GPIO_LED_PIN, on); }
-#define NSCAN 12
+#define NSCAN 10
 static struct { int8_t rssi; uint8_t auth; char ssid[33]; } found[NSCAN];
 static int nfound;
 static int on_scan(void *env, const cyw43_ev_scan_result_t *r)
@@ -530,10 +541,12 @@ void net_poll(void)
 	if (!want_wifi) return;
 	st = link_state();
 	if (st == CYW43_LINK_UP && !services) {
+		static bool once;
 		services = true;
-		mdns_resp_init(); mdns_resp_add_netif(nif, host);
+		if (!once) mdns_resp_init();
+		once = true; mdns_resp_add_netif(nif, host);
 		mdns_resp_add_service(nif, host, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
-		sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init();
+		if (!own) { sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init(); }
 	}
 	if (due) {
 		if ((int32_t)(now - next_try) >= 0) { due = false; next_try = now + 15000; refusal = join() ? CYW43_LINK_FAIL : 0; }
@@ -621,9 +634,11 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strncmp(q, "led ", 4)) { static bool lit; lit = q[4] == 't' ? !lit : q[4] == '1'; return (ret = radio_on()) ? ret : led(lit); }
 	if (!strncmp(q, "join\n", 5)) {		/* join \n ssid \n password */
 		const char *s = q + 5, *p = strchr(s, '\n');
-		if (!p || p == s || p - s > 32 || strlen(p + 1) > 63) return -22;
+		if (!p || p == s || p - s > 32 + (*s == 1) || strlen(p + 1) > 63) return -22;
 		if ((ret = radio_on())) return ret;
 		attempt(want_wifi);
+		if (services && (*s == 1) != own) mdns_resp_remove_netif(nif), services = false;
+		if ((own = *s == 1)) s++;	/* a name that begins so is that of a network to make */
 		memset(wifi_ssid, 0, sizeof wifi_ssid); memcpy(wifi_ssid, s, p - s); strcpy(wifi_pass, p + 1);
 		want_wifi = true; sae = false; failures = refusal = 0; ssh_listen(); return 0;
 	}
@@ -636,8 +651,9 @@ int net_request(const char *q, char *r, unsigned max)
 		int s = want_wifi && radio ? link_state() : 9, n = 0;
 		if (s <= CYW43_LINK_JOIN) s = due || refused() ? CYW43_LINK_JOIN : refusal ? refusal : s;
 		if (s == 9) { snprintf(r, max, "Wi-Fi: off\n"); return 0; }
-		r += snprintf(r, max, "Wi-Fi: %s, %s\n", wifi_ssid, s >= -3 && s <= 3 ? st[s + 3] : "?");
-		if (s == CYW43_LINK_UP) {
+		if (own && s == CYW43_LINK_UP) { r += snprintf(r, max, "Wi-Fi: %s, the board's own network, connected\naddress: %s\n", wifi_ssid, ip4addr_ntoa(netif_ip4_addr(nif))); }
+		else r += snprintf(r, max, "Wi-Fi: %s, %s\n", wifi_ssid, s >= -3 && s <= 3 ? st[s + 3] : "?");
+		if (s == CYW43_LINK_UP && !own) {
 			r += sprintf(r, "signal: %d dBm\n", rssi());
 			r += sprintf(r, "address: %s\n", ip4addr_ntoa(netif_ip4_addr(nif)));
 			r += sprintf(r, "gateway: %s\n", ip4addr_ntoa(netif_ip4_gw(nif)));
@@ -653,7 +669,7 @@ int net_request(const char *q, char *r, unsigned max)
 		if (!radio) { strcpy(r, "off"); return 0; }
 		r += sprintf(r, "%s %s", up ? "up" : "down", ip4addr_ntoa(netif_ip4_addr(nif))); r += sprintf(r, " %s", ip4addr_ntoa(netif_ip4_netmask(nif)));
 		r += sprintf(r, " %s", ip4addr_ntoa(netif_ip4_gw(nif))); r += sprintf(r, " %s", ipaddr_ntoa(dns_getserver(0))); m = nif->hwaddr;
-		sprintf(r, " %02x:%02x:%02x:%02x:%02x:%02x %d %s", m[0], m[1], m[2], m[3], m[4], m[5], up ? rssi() : 0, wifi_ssid); return 0;
+		sprintf(r, " %02x:%02x:%02x:%02x:%02x:%02x %d %s", m[0], m[1], m[2], m[3], m[4], m[5], up && !own ? rssi() : 0, wifi_ssid); return 0;
 	}
 	if (!strncmp(q, "host ", 5)) {
 		if (strlen(q + 5) >= sizeof host) return -22;

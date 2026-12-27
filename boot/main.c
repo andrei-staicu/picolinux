@@ -20,6 +20,7 @@
 #include "hardware/structs/sio.h"
 #include "shm.h"
 #include "net.h"
+#include "update.h"
 
 #define KERNEL	0x10080000u
 #define DTB	0x1007f000u
@@ -62,7 +63,7 @@ static int flash_job(uint32_t cmd)
 	static uint8_t page[FLASH_PAGE_SIZE];
 	uint32_t off = mbx->a0, irq, i, base = off & ~(FLASH_PAGE_SIZE - 1);
 
-	if (off < 0x200000u || off >= 0x400000u)
+	if ((off < 0x200000u || off >= 0x400000u) && (off < STAGE || off >= STAGE + sizeof(struct stage)))
 		return -22;		/* never touch the system itself */
 	while (!mbx->parked) tight_loop_contents();
 	if (cmd == CMD_PROG) {
@@ -283,6 +284,7 @@ static void __attribute__((noreturn, naked)) enter(uint32_t dtb, uint32_t pc)
 
 static void __attribute__((noreturn, noinline, used)) start(void)
 {
+	renew();
 	memset(mbx, 0, sizeof *mbx);
 	usb->out = mbx->out0; usb->osz = sizeof mbx->out0;
 	usb->in = mbx->in0; usb->isz = sizeof mbx->in0;

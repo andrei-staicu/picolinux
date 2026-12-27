@@ -91,17 +91,19 @@ static void resume(void)
 	r = load(DIR "move", n, 40);
 	if (r > 0) { pf("Finishing the installation of %s\n", n); flush(); moves(n); } else if (there(DIR "new") || there(DIR "new.tgz") || there(DIR "db.new")) sweep();
 }
+static const char *edition(void) { return there("/bin/desktop") ? "picolinux-desktop" : "picolinux"; }	/* under this name a repository offers the system itself */
 static const char *version(const char *name, char *to)	/* of what is installed */
-{ char *q; if (load(cat3(DB, DIR "db/", name, ""), to, 64) <= 0) return NULL; q = strchr(to, '\n'); if (q) *q = 0; return to; }
-static int hashed(const char *f, const char *want)	/* is this its SHA-256? */
+{ char *q; if (!strcmp(name, edition())) return memcpy(to, VERSION, sizeof VERSION); if (load(cat3(DB, DIR "db/", name, ""), to, 64) <= 0) return NULL; q = strchr(to, '\n'); if (q) *q = 0; return to; }
+static int hashed_from(int fd, const char *want)	/* is this the SHA-256 of what follows? */
 {
-	u32 h[8], n = 0, len = 0, i; u8 b[64]; char *d = L1; long r; int fd = sys(NR_open, f, 0, 0); if (fd < 0) return 0;
+	u32 h[8], n = 0, len = 0, i; u8 b[64]; char *d = L1; long r; if (fd < 0) return 0;
 	memcpy(h, shak + 64, 32);
 	while ((r = sys(NR_read, fd, d, 512)) > 0) for (len += r, i = 0; i < (u32)r; i++) { b[n++] = d[i]; if (n == 64) sha256(h, b), n = 0; }
 	sys(NR_close, fd); b[n++] = 0x80; if (n > 56) { memset(b + n, 0, 64 - n); sha256(h, b); n = 0; }
 	memset(b + n, 0, 64 - n); for (i = 0; i < 4; i++) b[63 - i] = len << 3 >> 8 * i; b[59] = len >> 29; sha256(h, b);
 	for (i = 0; i < 32; i++) { u8 x; if (unhex(&x, want + 2 * i, 1) || x != (u8)(h[i / 4] >> (24 - i % 4 * 8))) return 0; } return 1;
 }
+static int hashed(const char *f, const char *want) { return hashed_from(sys(NR_open, f, 0, 0), want); }
 /* Lines of the list: NAME|VERSION|SIZE|SHA256|OLDEST SYSTEM|NEEDS|TEXT */
 static char *entry(char *p, char **f)	/* the seven fields of the next line, copied to L1; NULL at the end */
 {
@@ -120,6 +122,7 @@ static int install(const char *name, int force, int quiet)
 	lists(); for (p = idx; (best = p, p = entry(p, f)); ) if (!strcmp(f[0], name)) { found = 1; break; }
 	if (!found) return say2(name, "no such package; pkg search shows them all");
 	if (version(name, v) && !newer(f[1], v)) { if (!quiet) pf("%s %s is already installed\n", name, v); return 0; }
+	if (!strncmp(name, "picolinux", 9)) return bad("the system itself comes with: pkg upgrade");
 	if (newer(f[4], VERSION)) { flush(); ofd = 2; pf("pkg: %s needs PicoLinux %s or later\n", name, f[4]); flush(); ofd = 1; return 1; }
 	if (strlen(f[5]) > 99 || ++depth > 5) return say2(name, "it needs too many others");
 	memcpy(need, f[5], strlen(f[5]) + 1);
@@ -178,13 +181,29 @@ static int update(void)
 	if (now < was) return bad("this list is older than the one that is here; nothing was changed");
 	if (store(DIR "index.new", b, strlen(b))) return 1;
 	sys(NR_rename, DIR "index.new", DIR "index"); { char *f[7]; for (p = b; (p = entry(p, f)); ) hits++; }
+	{ char *f[7]; for (p = b; (p = entry(p, f)); ) if (!strncmp(f[0], "picolinux", 9)) { hits--; if (!strcmp(f[0], edition()) && newer(f[1], VERSION)) pf("PicoLinux %s is out, this is %s: pkg upgrade\n", f[1], VERSION); } }
 	pf("%d packages\n", hits); return 0;
+}
+int ask(const char *q, char *b, u32 max, int hide);
+static int system_(int yes)	/* the system itself, when the list has a newer one: the file goes to /data, `update` does the rest */
+{
+	static const char to[] = "/data/.update"; char *f[7], *p, a[4], sum[65], ver[24]; const char *me_ = edition(); struct stat64 st; u32 n, l, size;
+	for (p = idx; (p = entry(p, f)); ) if (!strcmp(f[0], me_)) break;
+	if (!p || !newer(f[1], VERSION) || strlen(f[1]) > 23 || strlen(f[3]) != 64) return 0;
+	memcpy(ver, f[1], strlen(f[1]) + 1); memcpy(sum, f[3], 65); size = num(f[2], NULL);
+	pf("PicoLinux %s is out, this is %s. It is %u KB, needs that much room in /data for a while, and the board restarts.\n", ver, VERSION, size / 1024); flush();
+	if (!yes) { struct termios t; if (!term(0, &t)) { ps("pkg upgrade -y installs it without a question\n"); return 0; } ask("Install it now? [y/N] ", a, 4, 0); if ((a[0] | 32) != 'y') return 0; }
+	if (!setting("repo", URL, 200)) return bad("no repository in /etc/pkg.conf"); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; l = strlen(me_); memcpy(URL + n, me_, l); n += l; URL[n++] = '-'; l = strlen(ver); memcpy(URL + n, ver, l); memcpy(URL + n + l, ".up", 4);
+	if (call("wget", "-O", to, URL, NULL)) { sys(NR_unlink, to); return bad("the new version could not be fetched; is there enough room in /data?"); }
+	if (sys(NR_stat64, to, &st) < 0 || (u32)st.size != size || !hashed(to, sum)) { sys(NR_unlink, to); return bad("the new version is not what the list says; nothing was changed"); }
+	return call("update", to, NULL);
 }
 static int within(const char *a, const char *b)	/* capital letters or not */
 { for (; *a; a++) { u32 i; for (i = 0; b[i] && (a[i] | 32) == (b[i] | 32); i++) ; if (!b[i]) return 1; } return !*b; }
 int pkg_main(int c, char **v)
 {
-	const char *k; char *p, *f[7], ver[64], n[NAMELEN] = ""; int i, r = 0, force = 0;
+	const char *k; char *p, *f[7], ver[64], n[NAMELEN] = ""; int i, r = 0, force = 0, yes = 0;
+	for (i = 1; i < c; i++) if (!strcmp(v[i], "-y")) { yes = 1; memmove(v + i, v + i + 1, (c - i) * sizeof *v); c--; i--; }
 	for (i = 1; i < c && v[i][0] == '-'; i++) force |= !strcmp(v[i], "--force") || !strcmp(v[i], "-f");
 	v += i - 1; c -= i - 1; if (c < 2) return usage();
 	k = v[1]; sys(NR_mkdir, "/data/pkg", 0755); sys(NR_mkdir, DIR "db", 0755); resume();
@@ -192,9 +211,10 @@ int pkg_main(int c, char **v)
 	if (!strcmp(k, "update")) return update();
 	if ((!strcmp(k, "install") || !strcmp(k, "add")) && c > 2) { for (i = 2; i < c; i++) { u32 l = strlen(v[i]); depth = 0; r |= l > 4 && !strcmp(v[i] + l - 4, ".tgz") ? unpack(v[i], NULL, force) : install(v[i], force, 0); } return r; }
 	if ((!strcmp(k, "remove") || !strcmp(k, "del")) && c > 2) { for (i = 2; i < c; i++) r |= remove_(v[i]); return r; }
-	if (!strcmp(k, "upgrade")) { lists(); while (nextname(DIR "db", NULL, n, n) > 0) for (p = idx; (p = entry(p, f)); ) if (!strcmp(f[0], n)) { depth = 0; r |= install(n, force, 1); break; } return r; }
+	if (!strcmp(k, "upgrade")) { lists(); while (nextname(DIR "db", NULL, n, n) > 0) for (p = idx; (p = entry(p, f)); ) if (!strcmp(f[0], n)) { depth = 0; r |= install(n, force, 1); break; } return r | system_(yes); }
 	if (!strcmp(k, "search")) { for (lists(), p = idx; (p = entry(p, f)); ) if (c < 3 || within(f[0], v[2]) || within(f[6], v[2])) { pf("%-16s %-8s %s%s\n", f[0], f[1], f[6], version(f[0], ver) ? newer(f[1], ver) ? " [older one installed]" : " [installed]" : ""); r++; } return !r; }
 	if (!strcmp(k, "list")) { while (nextname(DIR "db", NULL, n, n) > 0) { char *q; if (load(cat3(DB, DIR "db/", n, ""), L1, 512) <= 0) continue; q = line(line(L1)); line(q); pf("%-16s %-8s %s\n", n, L1, q); } return 0; }
 	if (!strcmp(k, "files") && c > 2) { if (!good(v[2]) || !(p = whole(cat3(DB, DIR "db/", v[2], "")))) return say2(v[2], "not installed"); for (i = 0; *p; i++, p = f[0]) { f[0] = line(p); if (i > 2) pf("/usr/local/%s\n", p); } return 0; }
 	return usage();
 }
+#include "update.c"
