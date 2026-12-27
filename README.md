@@ -161,6 +161,8 @@ There is no public repository yet. `tools/mkrepo.py` makes one, out of programs 
 
 ![A station in the browser](docs/station.png)
 
+(Made-up numbers.)
+
 [What to build with it](docs/ideas.md) has more: an MQTT broker, a store that speaks the protocol of Redis, a chat room.
 
 ## Programming on the board

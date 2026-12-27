@@ -12,6 +12,8 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
 
 ![The station in a browser](station.png)
 
+(The curve is made up, to show the page; the board had no sensor.)
+
     station on 5 temp                                # every 5 minutes, the temperature of the chip
     station on 1 'picolyne /root/outside.lyne'       # or whatever a program prints: a sensor, a price, a distance
     mqttd -u me -P secret &                          # then: mqtt pub -h pico.local -t garden/soil -m 41
