@@ -214,6 +214,8 @@ Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-co
     (cd ../src/pico-sdk && git submodule update --init lib/tinyusb lib/cyw43-driver lib/lwip)
     ./apply.sh ../src/linux && ./build.sh        # result: build/picolinux.uf2
 
+A new Ubuntu machine is made ready with `test/dev/setup.sh`; `test/dev/dev` does the daily work: starts a simulated board and talks to it, runs the languages on the PC, makes a release, runs all tests.
+
 Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.patch` applied:
 
     test/run.sh build/picolinux.uf2 commands.txt
