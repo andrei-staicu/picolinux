@@ -15,7 +15,6 @@ struct form { struct form *next; const char *action; u8 post; };
 struct state { u8 bold, in, pre, head; u16 item; };
 struct line { u32 at; struct state s; };
 struct place { u32 hash, at; };	/* where an id stands, for addresses with # */
-struct old { char *url; u32 top; };
 static struct page {
 	char *txt[NPAGE], *str; u32 n, nstr, npages, nl, title_n;
 	struct item *items, *last; struct form *forms, *lastf; u16 nitem, nform;
@@ -27,7 +26,7 @@ static struct page {
 	char tag[TAGLEN + 4], ent[12], title[100], url[URLLEN + 4], base[URLLEN + 4], type[40], note[100];
 } *P;
 char scratch[1920];
-static int W = 80, H = 24, cur = -1, top, tty_, fd_ = -1, pid_; static struct termios was; static struct old past[16]; static int npast;
+static int W = 80, H = 24, cur = -1, top, tty_, fd_ = -1, pid_; static struct termios was; static int past[16]; static int npast;
 static void *get(u32 n) { long r = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); return BADPTR(r) ? NULL : (void *)r; }
 static void *more(void)	/* a page of 4 KB, as long as others still find some, too */
 { u32 i[16] = { 0 }; return sys(NR_sysinfo, i) >= 0 && i[5] < 60000 ? NULL : get(4096); }
@@ -361,7 +360,9 @@ static int place(const char *u)	/* to the part of this page that u names: 0 when
 	const char *f = strchr(u, '#'), *g = P->url; u32 n = f ? f - u : 0, i, h; if (!f || strncmp(u, g, n) || (g[n] && g[n] != '#')) return 0;
 	h = hash(f + 1); for (i = 0; i < P->nids && P->ids[i].hash != h; i++) ; if (i < P->nids) { u32 a = P->ids[i].at; while (a < P->n && at(a) <= ' ') a += at(a) == IN ? 2 : at(a) == ITEM || at(a) == FIELD ? 3 : 1; top = row_of(a < P->n ? a : P->n - 1); } else if (!f[1] || !strcmp(f, "#top")) top = 0; else copy(P->note, "there is no such place in this page", 90); return 1;
 }
-static void push(void) { u32 l = strlen(P->url) + 1; char *q; if (npast == 16) { sys(NR_munmap, past[0].url, 4096); memmove(past, past + 1, 15 * sizeof *past); npast--; } if ((q = get(4096))) memcpy(q, P->url, l), past[npast].url = q, past[npast++].top = top; }
+static char *trail;	/* the addresses of the pages before, 16 of them */
+static void forget(int first) { if (first) memmove(trail, trail + 512, 15 * 512), memmove(past, past + 1, 15 * sizeof *past); npast--; if (!npast) sys(NR_munmap, trail, 8192), trail = NULL; }
+static void push(void) { if (!trail && !(trail = get(8192))) return; if (npast == 16) forget(1); copy(trail + npast * 512, P->url, URLLEN); past[npast++] = top; }
 static void visit(const char *url, const char *post, int remember)
 {
 	char u[URLLEN + 4]; copy(u, url, URLLEN);
@@ -376,7 +377,7 @@ static void send_form(struct item *by)
 	if (f->post) visit(u, o, 1); else if (strlen(u) + n + 2 > URLLEN) copy(P->note, "that is too much for an address", 90); else { u32 l = strlen(u); u[l] = '?'; memcpy(u + l + 1, o, n + 1); visit(u, NULL, 1); }
 	sys(NR_munmap, o, 4096);
 }
-static int place_(const char *u) { u32 t = top; int r; push(); r = place(u); if (!r) { npast--; sys(NR_munmap, past[npast].url, 4096); top = t; } else cur = -1; return r; }
+static int place_(const char *u) { u32 t = top; int r; push(); r = place(u); if (!r) { if (npast) forget(0); top = t; } else cur = -1; return r; }
 static void follow(int n)
 {
 	struct item *t = item(n), *q; char b[204]; if (!t) return;
@@ -437,7 +438,7 @@ int weblyne_main(int c, char **v)
 		case 9: case 'n': step(1); break; case BACK: case 'p': step(-1); break;
 		case '\r': case '\n': case RIGHT: if (cur >= 0) follow(cur); else step(1); break;
 		case CLICK: if (!my) address(memcpy(b, "about:start", 12)); else if (my <= page && top + my - 1 < (int)P->nrow) { struct state s = ROW(top + my - 1)->s; r = -1; line(ROW(top + my - 1)->at, &s, 0, mx, &r); if (r >= 0) cur = r, draw(), follow(r); } break;
-		case 'b': case LEFT: case 127: case 8: if (npast) { u32 t; npast--; copy(b, past[npast].url, URLLEN); t = past[npast].top; sys(NR_munmap, past[npast].url, 4096); if (strcmp(b, P->url)) visit(b, NULL, 0); cur = -1; top = t; } else copy(P->note, "this was the first page", 90); break;
+		case 'b': case LEFT: case 127: case 8: if (npast) { u32 t; copy(b, trail + (npast - 1) * 512, URLLEN); t = past[npast - 1]; forget(0); if (strcmp(b, P->url)) visit(b, NULL, 0); cur = -1; top = t; } else copy(P->note, "this was the first page", 90); break;
 		case 'g': case 12: b[0] = 0; if (ask("Address or words:", b, 300, 0)) address(b); break;
 		case '/': find[0] = 0; if (!ask("Find:", find, 60, 0)) break;	/* fall through */
 		case '.': if (find[0]) { r = seek(find, top + (k == '.') < (int)P->nrow ? ROW(top + (k == '.'))->at : 0); if (r < 0) r = seek(find, 0); if (r < 0) copy(P->note, "not found", 90); else top = r; } break;
