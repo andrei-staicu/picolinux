@@ -108,6 +108,49 @@ index f90be3124..bbf207b9d 100644
  #define INLINE_COPY_TO_USER
  #define INLINE_COPY_FROM_USER
  
+diff --git a/arch/arm/kernel/entry-header.S b/arch/arm/kernel/entry-header.S
+index 99411fa91..c7285d30f 100644
+--- a/arch/arm/kernel/entry-header.S
++++ b/arch/arm/kernel/entry-header.S
+@@ -82,6 +82,17 @@
+ 	tst	lr, #EXC_RET_STACK_MASK
+ 	mrsne	r12, psp
+ 	moveq	r12, sp
++#ifdef CONFIG_PICOLINUX_RP2350
++	@ A program can point its stack anywhere. The core refuses to save the
++	@ registers there and kills it later, but we must not follow it either.
++	beq	9001f
++	ldr	r0, =picolinux_stack_end
++	ldr	r0, [r0]
++	cmp	r12, r0
++	movhi	r12, r0
++	msrhi	psp, r12
++9001:
++#endif
+ 
+ 	@ we cannot rely on r0-r3 and r12 matching the value saved in the
+ 	@ exception frame because of tail-chaining. So these have to be
+@@ -146,6 +157,20 @@
+ 	@ unpredictable
+ 	bic	r4, #1
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++	@ the same on the way back: a frame is only written into its own stack
++	.arch_extension sec
++	ldr	r6, =picolinux_stack_end
++	ldr	r6, [r6]
++	mrs	r7, psplim
++	sub	r8, r2, #32
++	cmp	r8, r6
++	it	ls
++	cmpls	r7, r8
++	itt	hi
++	addhi	r2, r6, #32
++	movhi	r4, #0			@ nowhere: it ends there
++#endif
+ 	@ write basic exception frame
+ 	stmdb	r2!, {r1, r3-r5}
+ 	ldmia	sp, {r1, r3-r5}
 diff --git a/arch/arm/kernel/entry-v7m.S b/arch/arm/kernel/entry-v7m.S
 index 52bacf07b..79d3f5533 100644
 --- a/arch/arm/kernel/entry-v7m.S

@@ -1,5 +1,5 @@
 diff --git a/src/cortex-m33/core.ts b/src/cortex-m33/core.ts
-index 0a503fc..c9a2b72 100644
+index 0a503fc..ba2c279 100644
 --- a/src/cortex-m33/core.ts
 +++ b/src/cortex-m33/core.ts
 @@ -126,6 +126,12 @@ export class CortexM33Core implements ICpuCore {
@@ -99,7 +99,7 @@ index 0a503fc..c9a2b72 100644
  
 -    if (usePsp) regs.psp = frameSp;
 -    else regs.msp = frameSp;
-+    if (usePsp) regs.psp = overflow ? limit : frameSp;
++    if (usePsp) regs.psp = overflow && !(denied && frameSp >= limit) ? limit : frameSp;
 +    else regs.msp = overflow ? limit : frameSp;
 +    this.excDepth++;
  

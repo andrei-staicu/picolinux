@@ -533,6 +533,7 @@ static void fpu_forget(struct thread_info *t)
 static struct mm_struct *mpu_mm;	/* whose regions are loaded */
 static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];
 static u8 mpu_turn;
+unsigned long picolinux_stack_end = ~0ul;	/* the highest place where the registers of the running program may be saved */
 
 static void mpu_set(int i, u32 from, u32 to, u32 ap, u32 attr)	/* ap 1: read and write, 3: read only; from == to: none */
 {
@@ -576,8 +577,10 @@ static void mpu_stack(struct mm_struct *mm)	/* a program without memory: nothing
 	for (i = MPU_STACK; i <= MPU_LAST; i++)
 		if (mpu_has[i - MPU_STACK].to)
 			mpu_set(i, 0, 0, 0, 0);
-	if (mm && mpu_vma(mm, mm->start_stack, &from, &to))
+	if (mm && mpu_vma(mm, mm->start_stack, &from, &to)) {
 		mpu_set(MPU_STACK, from, to, 1, 0);
+		picolinux_stack_end = to - 32;
+	}
 	dsb();
 	isb();
 }
