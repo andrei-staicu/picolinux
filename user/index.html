@@ -62,7 +62,7 @@ details{margin-top:12px;font-size:13px;color:var(--dim)}td,th{text-align:right;p
 const $=i=>document.getElementById(i);
 let queue=Promise.resolve();
 // the board answers two sessions at a time, so requests go one by one
-const ask=(u,body)=>queue=queue.catch(()=>{}).then(async()=>{const r=await fetch(u,body?{method:'POST',body}:{});if(!r.ok)throw Error(await r.text()||r.status);return new Uint8Array(await r.arrayBuffer())});
+const ask=(u,body)=>queue=queue.catch(()=>{}).then(async()=>{const r=await fetch(u,body!==undefined?{method:'POST',body}:{});if(!r.ok)throw Error(await r.text()||r.status);return new Uint8Array(await r.arrayBuffer())});
 const text=b=>new TextDecoder().decode(b);
 
 // three graphs of the last ten minutes: temperature, processor, memory
@@ -85,7 +85,7 @@ $('tab').ontoggle=()=>graphs();
 let made='';
 function pins(s){
   const key=s.may+' '+s.out;if(made!=key){made=key;$('pins').innerHTML='';for(let p=0;p<29;p++){if(p>22&&p<26)continue;const can=s.may>>p&1,e=document.createElement(can?'button':'div');e.id='p'+p;e.innerHTML=`GP${p}<i></i>`;
-      if(can)e.onclick=async()=>{try{await ask(`/pin?${p},${e.classList.contains('hi')?0:1}`);pins(JSON.parse(text(await ask('/status'))))}catch(x){$('pmsg').textContent=x.message}};$('pins').append(e)}
+      if(can)e.onclick=async()=>{try{await ask(`/pin?${p},${e.classList.contains('hi')?0:1}`,'');pins(JSON.parse(text(await ask('/status'))))}catch(x){$('pmsg').textContent=x.message}};$('pins').append(e)}
     $('pmsg').textContent=s.may?'What every pin reads now. The buttons switch the pins that this board allows.':'What every pin reads now. "web on 15 16" on the board makes buttons of the pins 15 and 16.'}
   for(let p=0;p<29;p++){const e=$('p'+p);if(!e)continue;const hi=s.in>>p&1;e.classList.toggle('hi',!!hi);e.lastChild.textContent=(s.out>>p&1?'out ':'')+(hi?'high':'low')}
 }
@@ -98,7 +98,7 @@ async function status(){
   }catch(e){$('stat').textContent='no answer from the board'}
   setTimeout(status,document.hidden?30000:hist.length<3?1000:3000);
 }
-$('led').onclick=async()=>{const on=$('led').getAttribute('aria-pressed')!='true';try{await ask('/led?'+(on?1:0));$('led').setAttribute('aria-pressed',on)}catch(e){$('imsg').textContent='LED: '+e.message}};
+$('led').onclick=async()=>{const on=$('led').getAttribute('aria-pressed')!='true';try{await ask('/led?'+(on?1:0),'');$('led').setAttribute('aria-pressed',on)}catch(e){$('imsg').textContent='LED: '+e.message}};
 
 let gray=null,W=0,H=0,chosen=[];
 const pgm=(w,h,g)=>{const t=new TextEncoder().encode(`P5\n${w} ${h}\n255\n`),b=new Uint8Array(t.length+g.length);b.set(t);b.set(g,t.length);return b};
@@ -154,7 +154,7 @@ async function sweep(){
   setTimeout(sweep,60);
 }
 $('live').onclick=()=>{live=!live;$('live').setAttribute('aria-pressed',live);sweep()};
-$('tone').onclick=async()=>{const on=$('tone').getAttribute('aria-pressed')!='true';try{await ask('/tone?'+(on?1000:0));$('tone').setAttribute('aria-pressed',on)}catch(e){$('smsg').textContent=e.message}};
+$('tone').onclick=async()=>{const on=$('tone').getAttribute('aria-pressed')!='true';try{await ask('/tone?'+(on?1000:0),'');$('tone').setAttribute('aria-pressed',on)}catch(e){$('smsg').textContent=e.message}};
 grid();$('clear').onclick=wipe;wipe();status();$('moon').click();
 </script>
 </html>

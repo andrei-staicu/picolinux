@@ -44,6 +44,8 @@ int ch_exit(struct ssh *s);			/* exit status, or -1 while running */
 bool ssh_check_pw(const uint8_t *pw, size_t n);
 bool ssh_check_key(const uint8_t key[32]);	/* may this ed25519 key log in? */
 int ssh_only(const uint8_t key[32]);		/* 0, or the number of a key that is tied to a command */
+void ssh_login(struct ssh *s, bool good);	/* somebody has tried */
+bool ssh_wait(struct ssh *s);			/* too many wrong ones from there */
 const char *ssh_methods(void);			/* ways to log in, for the client */
 void ssh_rand(void *d, size_t n);
 uint32_t ssh_ms(void);

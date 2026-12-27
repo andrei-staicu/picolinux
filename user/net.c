@@ -1,14 +1,13 @@
 /* network commands: wifi, ip, ping, wget, curl, nc, passwd, sshkey */
 #include "pico.h"
 #include "tls.h"
-static int ask(const char *q, char *b, u32 max, int hide)
+int ask(const char *q, char *b, u32 max, int hide)
 {
 	struct termios t; int tty = term(0, &t); long r;
 	ps(q); flush();
 	if (tty && hide) { t.l &= ~8; sys(NR_ioctl, 0, 0x5402, &t); }
-	r = sys(NR_read, 0, b, max - 1);
+	for (r = 0; r < (long)max - 1 && sys(NR_read, 0, b + r, 1) == 1 && b[r++] != '\n'; ) ;	/* one line, so that a script can answer several questions */
 	if (tty && hide) { t.l |= 8; sys(NR_ioctl, 0, 0x5402, &t); ps("\n"); }
-	if (r < 0) r = 0;
 	while (r && (b[r - 1] == '\n' || b[r - 1] == '\r')) r--;
 	b[r] = 0; return r;
 }

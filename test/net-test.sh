@@ -60,7 +60,7 @@ ok "a page of one's own" "$($U/a.html -i | tr -d '\r' | sed -n '1p;2p;$p' | tr '
 $U/d/my%20moon.pgm | cmp - "$D/../user/share/moon.pgm"; ok "a file with a blank in its name" $? 0
 ok "a script as a page" "$($U'/run?q=1%202&b' -d 'sent text')" $'plain q=1%202&b\nsent text'; ok "a script with a header" "$($U/st -i | tr -d '\r' | sed -n '1p;/^X-A/p;$p' | tr '\n' '|')" "HTTP/1.0 404 Gone|X-A: b|body|"
 ok "hidden files and .. refused" "$(for p in .x d/../.x ..%2f..%2fetc/passwd %2e%2e/%2e%2e/etc/passwd; do $U/$p --path-as-is -o /dev/null -w '%{http_code} '; done)" "404 404 404 404 "
-ok "pins need permission" "$($U/pin?14,1 -o /dev/null -w '%{http_code} '; $S 'web on 14 > /dev/null'; $U/pin?14,1 -o /dev/null -w '%{http_code} '; $S 'peek 0xd0000010 | cut -c15; rm -r www; web on > /dev/null')" "403 200 4"
+ok "pins need permission" "$($U/pin?14,1 -d '' -o /dev/null -w '%{http_code} '; $S 'web on 14 > /dev/null'; $U/pin?14,1 -d '' -o /dev/null -w '%{http_code} '; $S 'peek 0xd0000010 | cut -c15; rm -r www; web on > /dev/null')" "403 200 4"
 for i in 1 2 3 4 5; do $U/status > $W/p$i & P="$P $!"; done; wait $P; ok "five at once" "$(cat $W/p? | grep -c free)" 5
 $S 'sleep 15' & A=$!; $S 'sleep 15' & B=$!; sleep 4; ok "the page while two are logged in" "$($U/status | grep -c free)" 1; wait $A $B
 [ -z "$SEVEN" ] || $U/digit --data-binary @$SEVEN

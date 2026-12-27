@@ -31,7 +31,8 @@ static char host[24] = "pico";		/* also NAME.local */
 
 uint8_t ssh_host_key[64], ssh_host_pub[32];
 static uint8_t pw_salt[16], pw_want[32];
-static bool have_key, have_pw, listening, lwip_up, radio, want_wifi, services;
+static uint8_t web_salt[16], web_want[16], web_seen[16];	/* the page's password; web_seen: what a browser sent when it was right, so that the slow hash runs once */
+static bool have_key, have_pw, have_web, listening, lwip_up, radio, want_wifi, services;
 static char wifi_ssid[33], wifi_pass[64];
 static uint32_t country = CYW43_COUNTRY_WORLDWIDE;
 static bool sae;				/* WPA3; tried in turn with WPA2, so either kind of router will do */
@@ -140,6 +141,27 @@ const char *ssh_methods(void) { return !login_keys ? "password" : have_pw ? "pub
 void ssh_rand(void *d, size_t n) { uint8_t *p = d; while (n) { uint32_t r = get_rand_32(); size_t k = MIN(n, 4u); memcpy(p, &r, k); p += k; n -= k; } }
 uint32_t ssh_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
+/* ---- who guesses passwords has to wait: an address with five wrong ones is refused for 5 s, then 10, 20.. up to 320 ---- */
+static struct { uint32_t ip, when; } strike[6];		/* when: end of the wait in ms, how many wrong ones in the low 8 bits */
+static uint32_t addr_of(const struct tcp_pcb *pcb) { return pcb ? ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip)) : 0; }
+static uint32_t locked(uint32_t ip)	/* for how many seconds more */
+{
+	for (unsigned i = 0; i < count_of(strike); i++) if (strike[i].ip == ip && ip) { int32_t left = strike[i].when - ssh_ms(); return left > 0 && left < 330000 ? left / 1000 + 1 : 0; }
+	return 0;
+}
+static void wrong(uint32_t ip)
+{
+	unsigned i, k = 0, n; uint32_t now = ssh_ms(), age, old = 0;
+	for (i = 0; i < count_of(strike); i++) { if (strike[i].ip == ip) break; age = strike[i].ip ? now - strike[i].when + 330000 : ~0u; if (age >= old) old = age, k = i; }
+	if (i == count_of(strike)) strike[i = k].ip = ip, strike[i].when = 0;	/* in place of the one that has been quiet for longest */
+	n = strike[i].when & 255; if ((int32_t)(now - strike[i].when) > 600000) n = 0;	/* ten quiet minutes and all is forgotten */
+	if (n < 255) n++;
+	strike[i].when = ((now + (n < 5 ? 0 : 5000u << MIN(n - 5, 6u))) & ~255u) | n;
+}
+static void right(uint32_t ip) { for (unsigned i = 0; i < count_of(strike); i++) if (strike[i].ip == ip) strike[i].ip = 0; }
+void ssh_login(struct ssh *s, bool good) { (good ? right : wrong)(addr_of(conn[s->slot].pcb)); }
+bool ssh_wait(struct ssh *s) { return locked(addr_of(conn[s->slot].pcb)); }
+
 /* ---- TCP glue ---- */
 static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
 {
@@ -150,15 +172,23 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
 	return ERR_OK;
 }
 static void on_err(void *arg, err_t err) { struct conn *c = arg; if (c) c->pcb = NULL, c->peer_gone = true; }
+static bool crowd(uint32_t ip)	/* somebody who has been wrong there, and is trying again already: six at once would leave no place to others */
+{
+	unsigned i; for (i = 0; i < count_of(strike) && !(strike[i].ip == ip && (strike[i].when & 255) > 2 && (int32_t)(ssh_ms() - strike[i].when) < 600000); i++) ;
+	if (i < count_of(strike)) for (i = 0; i < NSLOT; i++) if (conn[i].s && conn[i].kind == SSH && !conn[i].s->authed && addr_of(conn[i].pcb) == ip) return true;
+	return false;
+}
 static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 {
-	int n = 0; struct conn *c = NULL; const uint8_t *p; size_t k; char why[48];
+	int n = 0; struct conn *c = NULL; const uint8_t *p; size_t k; char why[64]; uint32_t wait;
 	if (err != ERR_OK || !pcb) return ERR_VAL;
 	for (int i = 0; i < NSLOT; i++) n += conn[i].s && conn[i].kind == SSH;
-	if (n < NSSH) c = take(SSH);
+	if ((wait = locked(addr_of(pcb)))) ;	/* before the key exchange, which is what costs time */
+	else if (n < NSSH && !crowd(addr_of(pcb))) c = take(SSH);
+	else for (int i = 0; i < NSLOT; i++) if (conn[i].s && conn[i].kind == SSH && !conn[i].s->authed && ssh_ms() - conn[i].s->born > 20000) conn[i].s->dead = true;	/* full: who does not log in makes room */
 	tcp_recv(pcb, on_recv); tcp_nagle_disable(pcb);
 	if (!c) {		/* the client shows the reason */
-		if (n == NSSH) sprintf(why, "all %d sessions are in use", NSSH); else strcpy(why, "not enough memory for another session");
+		if (wait) sprintf(why, "too many wrong passwords, wait %lu seconds", (unsigned long)wait); else if (crowd(addr_of(pcb))) strcpy(why, "one login at a time after a wrong password"); else if (n == NSSH) sprintf(why, "all %d sessions are in use", NSSH); else strcpy(why, "not enough memory for another session");
 		k = ssh_refusal(why, &p); tcp_write(pcb, p, k, TCP_WRITE_FLAG_COPY);
 		if (tcp_close(pcb) == ERR_OK) return ERR_OK;
 		tcp_abort(pcb); return ERR_ABRT;
@@ -196,10 +226,54 @@ static void web_drop(struct web *w, const char *why)
 	if (w->q) pbuf_free(w->q);
 	memset(w, 0, sizeof *w);
 }
+static int header(struct pbuf *q, int end, const char *name, char *o, int max)	/* NAME: in small letters, with the colon; -1 when it is not there */
+{
+	int i = pbuf_memfind(q, "\r\n", 2, 0), k, c;
+	for (; i < end; i = pbuf_memfind(q, "\r\n", 2, i)) {
+		i += 2; for (k = 0; name[k] && (pbuf_get_at(q, i + k) | 32) == name[k]; k++) ;
+		if (name[k]) continue;
+		for (i += k; pbuf_get_at(q, i) == ' '; i++) ;
+		for (k = 0; i < end && (c = pbuf_get_at(q, i)) != '\r' && k < max - 1; i++) o[k++] = c;
+		o[k] = 0; return k;
+	}
+	return -1;
+}
+/* A page from elsewhere, open in somebody's browser, must not reach the board through it. It cannot do so under the
+ * board's name (Origin says where it comes from), nor with a name of its own that leads to this address (Host). */
+static bool local_name(const char *h)
+{
+	static const char *const end[] = { ".local", ".lan", ".home", ".internal", ".arpa" }; size_t n = strcspn(h, ":"), k;
+	if (h[0] == '[' || strspn(h, "0123456789.") == n || !memchr(h, '.', n)) return true;
+	for (unsigned i = 0; i < count_of(end); i++) if ((k = strlen(end[i])) < n && !strncasecmp(h + n - k, end[i], k)) return true;
+	return false;
+}
+static int b64(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
+static const char *web_refusal(struct web *w, int end)	/* NULL: the request may pass */
+{
+	static const char foreign[] = "HTTP/1.0 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthis request comes from the page of another site, or under a name that is not of this network\n",
+		ask[] = "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"PicoLinux\", charset=\"UTF-8\"\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthe board wants its web password; any user name will do\n",
+		later[] = "HTTP/1.0 429 Too Many Requests\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntoo many wrong passwords, wait a little\n";
+	char b[200], o[96], *p; uint8_t h[32]; struct sha256 c; uint32_t ip = addr_of(w->pcb), a = 0; int n, i, v, bits = 0; bool same;
+	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && !local_name(b)) return foreign;
+	if (header(w->q, end, "origin:", o, sizeof o) >= 0 && (n < 0 || !(p = strstr(o, "//")) || strcasecmp(p + 2, b))) return foreign;
+	if (!have_web) return NULL;
+	if (locked(ip)) return later;
+	if (header(w->q, end, "authorization:", b, sizeof b) < 7 || strncasecmp(b, "basic ", 6)) return ask;
+	sha256_init(&c); sha256_add(&c, web_salt, 16); sha256_add(&c, b + 6, strlen(b + 6)); sha256_end(&c, h);
+	if (crypto_verify16(h, web_seen)) {
+		uint8_t seen[16]; memcpy(seen, h, 16);
+		for (n = 0, i = 6; (v = b64(b[i])) >= 0; i++) { a = a << 6 | v; if ((bits += 6) >= 8) bits -= 8, b[n++] = a >> bits; }	/* in place: it gets shorter */
+		b[n] = 0; p = strchr(b, ':'); same = false;
+		if (p && p[1]) pw_hash(h, p + 1, strlen(p + 1), web_salt), same = !crypto_verify16(h, web_want);
+		crypto_wipe(b, sizeof b); if (!same) { wrong(ip); return ask; }
+		memcpy(web_seen, seen, 16); right(ip);
+	}
+	return NULL;
+}
 static void web_poll(struct web *w)
 {
 	static const char bad[] = "HTTP/1.0 400 Bad Request\r\n\r\n", busy[] = "HTTP/1.0 503 Busy\r\n\r\nall connections are in use\n";
-	uint32_t age = ssh_ms() - w->t0; uint16_t end, k; char b[300], *p; size_t n; int i;
+	uint32_t age = ssh_ms() - w->t0; uint16_t end; char b[300], *p; const char *no; size_t n;
 	if (!w->pcb && !w->q) return;
 	if (w->gone) { web_drop(w, NULL); return; }
 	if (!w->q || (end = pbuf_memfind(w->q, "\r\n\r\n", 4, 0)) == 0xffff) {
@@ -213,8 +287,9 @@ static void web_poll(struct web *w)
 	if (!p || (strncmp(b + 4, "GET /", 5) && strncmp(b + 4, "POST /", 6))) { web_drop(w, bad); return; }
 	*p = 0; p = strchr(b, '/'); memmove(p + 1, p, strlen(p) + 1); *p = '\'';
 	for (p++; *p; p++) if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("/?,=._-%&+:~@", *p))) { web_drop(w, bad); return; }
-	struct conn *c = take(WEB); char len[8] = ""; if (!c) { if (age > 8000) web_drop(w, busy); return; }
-	if ((k = pbuf_memfind(w->q, "ength: ", 7, 0)) < end) pbuf_copy_partial(w->q, len, sizeof len - 1, k + 7);
+	if ((no = web_refusal(w, end))) { web_drop(w, no); return; }
+	struct conn *c = take(WEB); char len[12] = ""; if (!c) { if (age > 8000) web_drop(w, busy); return; }
+	header(w->q, end, "content-length:", len, 8);
 	c->left = strtoul(len, NULL, 10); p += sprintf(p, "' %lu", (unsigned long)c->left);
 	if ((c->pcb = w->pcb)) tcp_backlog_accepted(c->pcb);
 	tcp_recved(c->pcb, end + 4); c->q = pbuf_free_header(w->q, end + 4);
@@ -515,7 +590,7 @@ int net_request(const char *q, char *r, unsigned max)
 		}
 		for (int i = 0; i < NSLOT; i++) n += conn[i].s && conn[i].kind == SSH;
 		r += sprintf(r, listening ? "ssh: ssh root@%s.local\n" : have_pw || login_keys ? "ssh: waiting\n" : "ssh: off, set a password with passwd\n", host);
-		r += sprintf(r, web_pcb ? "web: http://%s.local\n" : "web: off, web on starts it\n", host);
+		r += sprintf(r, web_pcb ? have_web ? "web: http://%s.local, with a password\n" : "web: http://%s.local\n" : "web: off, web on starts it\n", host);
 		sprintf(r, "sessions: %d of %d\n", n, NSSH);
 		return 0;
 	}
@@ -564,6 +639,13 @@ int net_request(const char *q, char *r, unsigned max)
 		if (strlen(q) < 103 || !unhex(pw_salt, q + 7, 16) || !unhex(pw_want, q + 39, 32)) return -22;
 		have_pw = true; ssh_listen(); return 0;
 	}
+	if (!strncmp(q, "webpw ", 6)) {
+		if (strlen(q + 6) < 6) return -22;
+		uint8_t h[32]; ssh_rand(web_salt, 16); pw_hash(h, q + 6, strlen(q + 6), web_salt); memcpy(web_want, h, 16); ssh_rand(web_seen, 16); have_web = true;
+		hex(r, web_salt, 16); hex(r + 32, web_want, 16); return 0;
+	}
+	if (!strncmp(q, "webhash ", 8)) { if (strlen(q) < 72 || !unhex(web_salt, q + 8, 16) || !unhex(web_want, q + 40, 16)) return -22; ssh_rand(web_seen, 16); have_web = true; return 0; }
+	if (!strcmp(q, "webopen")) { have_web = false; return 0; }
 	if (!strcmp(q, "nopw")) { if (!login_keys) return -1; have_pw = false; crypto_wipe(pw_want, 32); return 0; }
 	if (!strncmp(q, "sshkey ", 7)) {		/* sshkey SLOT [64 hex digits] */
 		int i = q[7] - '0'; if (i < 0 || i > 3) return -22;

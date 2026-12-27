@@ -3,6 +3,7 @@
  * prints is the whole answer. Off until `web on`. Files of your own go to /root/www:
  * they are sent as they are, and those that are executable run and their output is sent. */
 #define WWW "/root/www"
+int ask(const char *q, char *b, u32 max, int hide);
 int img_main(int, char **), digit_main(int, char **); extern int img_raw;
 static void head(const char *status, const char *type)
 { pf("HTTP/1.0 %s\r\nContent-Type: %s\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", status, type); flush(); }
@@ -73,8 +74,16 @@ int web_main(int c, char **v)
 	if (c > 1 && (!strcmp(v[1], "on") || !strcmp(v[1], "off"))) {
 		char *w = scratch; n = v[1][1] == 'n'; *w++ = '1'; for (r = 2; r < c && r < 28; r++) { if (v[r][0] < '0' || v[r][0] > '9' || strlen(v[r]) > 2) return usage(); *w++ = ' '; memcpy(w, v[r], strlen(v[r])); w += strlen(v[r]); }
 		if ((r = pico(n ? "web 1" : "web 0", NULL, 0)) < 0) return fail("web", r);
-		if (n) { ps("http://pico.local, open to everybody on this network\n"); if (c > 2) ps("everybody there can also switch the pins you have named\n"); return store("/etc/web", scratch, w - scratch); }
+		if (n) { { char x[2]; ps(load("/etc/web_password", x, 2) > 0 ? "http://pico.local, with a password\n" : "http://pico.local, open to everybody on this network; web password sets a password\n"); } if (c > 2) ps("whoever opens it can also switch the pins you have named\n"); return store("/etc/web", scratch, w - scratch); }
 		sys(NR_unlink, "/etc/web"); return 0;
+	}
+	if (c > 1 && !strcmp(v[1], "password")) {
+		char *const w = scratch, *const again = scratch + 200, *const h = scratch + 400;
+		if (c > 2) { if (strcmp(v[2], "off")) return usage(); pico("webopen", NULL, 0); sys(NR_unlink, "/etc/web_password"); ps("the page has no password now\n"); return 0; }
+		memcpy(w, "webpw ", 7); if (ask("New password for the web page (6 or more characters, not the one for SSH): ", w + 6, 100, 1) < 6) { ps("too short, nothing changed\n"); return 1; }
+		ask("Retype new password: ", again, 100, 1); if (strcmp(w + 6, again)) { ps("they differ, nothing changed\n"); return 1; }
+		r = pico(w, h, 65); memset(w, 0, 400); if (r < 0) return fail("web", r); if (strlen(h) != 64 || store("/etc/web_password", h, 64)) return 1;
+		ps("The page asks for it from now on; any user name will do. It travels unencrypted, as the page does.\n"); return 0;
 	}
 	if (c < 4) return usage();
 	p = v[2]; if ((q = strchr(p, '?'))) *q++ = 0; else q = p + strlen(p);
@@ -92,6 +101,7 @@ system:	if (!strcmp(p, "/") || !strcmp(p, "/board")) { head("200 OK", "text/html
 		{ struct { u32 type, bs; u64 blocks, bfree, x[4]; u32 y[16]; } f; if (sys(NR_statfs64, "/data", 88, &f) >= 0) pf(",\"disk\":%u,\"disks\":%u", (u32)(f.blocks - f.bfree) * (f.bs / 1024), (u32)f.blocks * (f.bs / 1024)); }
 		{ char (*u)[65] = (void *)buf; sys(NR_uname, u); pf(",\"name\":\"%s\",\"version\":\"" VERSION "\"}\n", u[1]); } return 0;
 	}
+	if ((!strcmp(p, "/pin") || !strcmp(p, "/led") || !strcmp(p, "/tone")) && v[1][0] != 'P') { head("405 Method Not Allowed\r\nAllow: POST", "text/plain"); pf("this changes something, so it has to be sent: curl -d '' 'http://..%s?%s'\n", p, q); return 1; }	/* a link or a picture in a foreign page can only ask */
 	if (!strcmp(p, "/pin")) {	/* /pin?15,1 for the pins that `web on 15` has named */
 		u32 pin = num(q, (const char **)&q); if (*q != ',' || !(allowed() >> (pin & 31) & 1) || pin > 28) { head("403 Forbidden", "text/plain"); ps("only pins that were named with `web on PIN..`\n"); return 1; }
 		a[0] = "gpio"; a[1] = v[2] + 5; *q++ = 0; a[2] = *q == '1' ? "1" : "0"; head("200 OK", "text/plain"); return gpio_main(3, a);

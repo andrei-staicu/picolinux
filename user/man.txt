@@ -219,8 +219,9 @@ passwd sets the password for SSH, which is off until then. sshkey add < id_ed255
 then turns the password off. sshkey lists the keys, sshkey del N removes one.
 sshkey add --only "mcp --read-only" < key.pub   a key that can do this one thing and nothing else
 = web
-on           http://NAME.local for everybody on the network, without a password
-on 15 16     and lets the page switch the pins 15 and 16
+on           http://NAME.local for everybody on the network
+password     asks for a password, which the page wants from then on; any user name will do. password off removes it
+on 15 16     and lets the page switch the pins 15 and 16; from a program: curl -d '' http://NAME.local/pin?15,1
 off
 /root/www has pages of your own: files are sent, programs (chmod +x) run and what they print is sent. They find
 $QUERY_STRING, $REQUEST_METHOD and the body on standard input, and may begin with lines like

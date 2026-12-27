@@ -69,6 +69,7 @@ static void network(void)
 	}
 	memcpy(b, "country ", 9); if (load("/etc/country", b + 8, 3) == 2) pico(b, NULL, 0);
 	memcpy(b, "join\n", 6); if ((n = load("/etc/wifi", b + 5, 100)) > 0) pico(b, NULL, 0);
+	memcpy(b, "webhash ", 9); if (load("/etc/web_password", b + 8, 65) == 64) pico(b, NULL, 0);
 	if (spare("/etc/web")) pico("web 1", NULL, 0);
 	memset(b, 0, sizeof b);
 }

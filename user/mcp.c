@@ -176,7 +176,7 @@ static void put(char *path, const char *d, u32 n, int add, int run)
 /* With --read-only, these stay secret: a model that may only look has no use for them. */
 static int secret(int fd)
 {
-	static const char f[] = "/etc/wifi\0/etc/ssh_host_key\0/etc/ssh_password\0/root/.ssh/id_ed25519\0"; const char *p; struct stat64 a, b;
+	static const char f[] = "/etc/wifi\0/etc/ssh_host_key\0/etc/ssh_password\0/etc/web_password\0/root/.ssh/id_ed25519\0"; const char *p; struct stat64 a, b;
 	if (sys(197, fd, &a) < 0 || !ISREG(a.mode)) return 1;
 	if (sys(NR_stat64, "/proc/uptime", &b) >= 0 && a.dev == b.dev && !(a.mode & 044)) return 1;	/* memory of processes */
 	for (p = f; *p; p += strlen(p) + 1) if (sys(NR_stat64, p, &b) >= 0 && a.dev == b.dev && a.ino == b.ino) return 1;
