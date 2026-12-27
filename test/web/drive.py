@@ -28,6 +28,7 @@ if __name__ == '__main__':
         global bad; bad += not v; print('ok   ' if v else 'FAIL ', n, flush=True); 
         if not v: t.show()
     open(root + 'page.html', 'w').write(open(here + '/page.html').read()); open(root + 'other.html', 'w').write('<title>Other</title>' + ''.join('<p>paragraph %d <a href=page.html>back to it</a>' % i for i in range(300)))
+    open(root + 'toc.html', 'w').write('<title>Toc</title><a href=#c40>Chapter 40</a> <a href=#c1>Chapter 1</a>' + ''.join('<h2 id=c%d>About %d</h2>%s' % (i, i, 'words ' * 90) for i in range(80)))
     t = T([run, '-c', 'cd /root; rm -f .bookmarks; weblyne page.html']); t.wait(1); ok('title and text', t.has('A test & more') and t.has('First heading'))
     ok('no command of the page reaches the terminal', b'\x1b[31m' not in t.raw and b'\xc2\x9b' not in t.raw and '\u202e'.encode() not in t.raw)
     t.key('\t'); ok('Tab chooses a link, the address is below', 'other.html?a=1&b=2' in t.scr.display[-1]); t.key('\t'); ok('the next one', '/root' in t.scr.display[-1]); t.key('\x1b[Z'); ok('and back', 'other.html' in t.scr.display[-1])
@@ -35,5 +36,6 @@ if __name__ == '__main__':
     t.click('( ) first'); ok('a round button', t.has('(*) first') and t.has('( ) second')); t.click('abc'); ok('a field asks', t.has('Text:')); t.key('\x15h\xe9llo w\r'); ok('it keeps what was typed', t.has('h\xe9llo w'))
     t.key('g'); t.key('other.html\r'); ok('an address', t.has('paragraph 0')); t.key(' '); ok('a page further', not t.has('paragraph 0 ')); t.key('G'); ok('its end', t.has('paragraph 299')); t.click('back to it'); ok('a click follows', t.has('First heading')); t.key('b'); ok('back, to the same place', t.has('paragraph 299'))
     t.size(40, 12); t.wait(1.2); ok('another size, the same place', t.has('paragraph 29')); t.size(120, 40); t.wait(1.2); ok('and larger', t.has('paragraph 299')); t.size(80, 24); t.wait(1)
+    t.key('g'); t.key('toc.html\r'); t.click('Chapter 40'); ok('a place in the page', t.scr.display[1].startswith('About 40')); t.key('b'); ok('and back up', t.has('Chapter 1')); t.key('g'); t.key('toc.html#c55\r'); ok('an address with a place', t.scr.display[1].startswith('About 55')); t.key('g'); t.key('other.html\r')
     t.key('m'); t.key('~'); ok('the start page has it', t.has('Other') and t.has('Wikipedia')); t.key('h'); ok('help', t.has('Keys')); t.key('b'); t.key('g'); t.key('nothing.html\r', 2); t.key('q', 1); ok('leaves the terminal as it was', b'\x1b[?1049l' in t.raw and b'\x1b[?1000l' in t.raw)
     sys.exit(bad > 0)

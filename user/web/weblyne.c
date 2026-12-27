@@ -14,10 +14,12 @@ struct item { struct item *next; u8 kind, form, on; const char *a, *b; u32 at; }
 struct form { struct form *next; const char *action; u8 post; };
 struct state { u8 bold, in, pre, head; u16 item; };
 struct line { u32 at; struct state s; };
+struct place { u32 hash, at; };	/* where an id stands, for addresses with # */
 struct old { char *url; u32 top; };
 static struct page {
 	char *txt[NPAGE], *str; u32 n, nstr, npages, nl, title_n;
 	struct item *items, *last; struct form *forms, *lastf; u16 nitem, nform;
+	struct place *ids; u32 nids;
 	struct line *rows[16]; u32 nrow, wide;	/* 512 lines in each */
 	u8 full, html, latin;
 	/* the reader */
@@ -27,6 +29,9 @@ static struct page {
 char scratch[1920];
 static int W = 80, H = 24, cur = -1, top, tty_, fd_ = -1, pid_; static struct termios was; static struct old past[16]; static int npast;
 static void *get(u32 n) { long r = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); return BADPTR(r) ? NULL : (void *)r; }
+static void *more(void)	/* a page of 4 KB, as long as others still find some, too */
+{ u32 i[16] = { 0 }; return sys(NR_sysinfo, i) >= 0 && i[5] < 60000 ? NULL : get(4096); }
+static void *more2(void) { void *p = more(); if (p) sys(NR_munmap, p, 4096), p = get(8192); return p; }
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c | 32 : c; }
 static int same(const char *a, const char *b) { while (*a && low(*a) == low(*b)) a++, b++; return !*a && !*b; }
 static int begins(const char *s, const char *w) { while (*w && low(*s) == *w) s++, w++; return !*w; }
@@ -36,14 +41,14 @@ static void copy(char *d, const char *s, u32 max) { while (*s && --max) *d++ = *
 static char *keep(const char *s)	/* a text that lives as long as the page */
 {
 	u32 n = strlen(s) + 1; char *q; if (n > 2000) n = 2000;
-	if (!P->str || P->nstr + n > 4096) { if (P->npages >= NPAGE || !(q = get(4096))) { P->full = 1; return NULL; } P->npages++; *(char **)q = P->str; P->str = q; P->nstr = 4; }
+	if (!P->str || P->nstr + n > 4096) { if (P->npages >= NPAGE || !(q = more())) { P->full = 1; return NULL; } P->npages++; *(char **)q = P->str; P->str = q; P->nstr = 4; }
 	q = P->str + P->nstr; memcpy(q, s, n); q[n - 1] = 0; P->nstr += n; return q;
 }
 static void *room(u32 n) { char *q; P->nstr = (P->nstr + 3) & ~3u; if (!P->str || P->nstr + n > 4096) { if (!keep("")) return NULL; if (P->nstr + n + 4 > 4096) { P->nstr = 4096; if (!keep("")) return NULL; } P->nstr = (P->nstr + 3) & ~3u; } q = P->str + P->nstr; P->nstr += n; memset(q, 0, n); return q; }
 static void add(int c)
 {
 	u32 k = P->n >> 12; if (P->full) return;
-	if (k >= NPAGE || (!P->txt[k] && (P->npages >= NPAGE || !(P->txt[k] = get(4096))))) { P->full = 1; return; }
+	if (k >= NPAGE || (!P->txt[k] && (P->npages >= NPAGE || !(P->txt[k] = more())))) { P->full = 1; return; }
 	if (!(P->n & 4095)) P->npages++;
 	P->txt[k][P->n++ & 4095] = c;
 }
@@ -51,6 +56,7 @@ static u8 at(u32 i) { return i < P->n ? P->txt[i >> 12][i & 4095] : '\n'; }
 static void drop(void)
 {
 	int i; char *q; if (!P) return; for (i = 0; i < NPAGE && P->txt[i]; i++) sys(NR_munmap, P->txt[i], 4096); while ((q = P->str)) P->str = *(char **)q, sys(NR_munmap, q, 4096);
+	if (P->ids) sys(NR_munmap, P->ids, 8192);
 	for (i = 0; i < 16 && P->rows[i]; i++) sys(NR_munmap, P->rows[i], 512 * sizeof(struct line)); sys(NR_munmap, P, sizeof *P); P = NULL;
 }
 static struct item *item(int n) { struct item *t = P->items; while (t && n--) t = t->next; return t; }
@@ -61,10 +67,11 @@ static void resolve(char *o, const char *base, const char *r)	/* what the addres
 	char *const end = o + URLLEN, *root, *p, *q; const char *s; while (*r == ' ') r++;
 	if (scheme(r)) { copy(o, r, URLLEN); goto clean; }
 	copy(o, base, URLLEN); if ((p = strchr(o, '#'))) *p = 0;
+	if (r[0] == '#') { q = o + strlen(o); copy(q, r, end - q); goto clean; }
 	if (!(root = strstr(o, "://"))) { if (r[0] == '/') { copy(o, r, URLLEN); return; } root = o; for (p = q = o; *p; p++) if (*p == '/') q = p + 1; copy(q, r, end - q); goto clean; }	/* a file */
 	if (r[0] == '/' && r[1] == '/') { copy(root + 1, r, end - root - 1); goto clean; }
 	root += 3; if (!(p = strchr(root, '/'))) { p = root; while (*p && *p != '?') p++; if (p + 2 < end) *p++ = '/', *p-- = 0; } root = p;
-	if (r[0] == '#' || !r[0]) return;
+	if (!r[0]) return;
 	if ((q = strchr(root, '?'))) *q = 0;
 	if (r[0] == '?') { q = root + strlen(root); copy(q, r, end - q); goto clean; }
 	if (r[0] == '/') { copy(root, r, end - root); } else { for (q = p = root; *p && *p != '?'; p++) if (*p == '/') q = p + 1; copy(q, r, end - q); }
@@ -136,12 +143,14 @@ static struct item *fresh(int kind, const char *a, const char *b)
 static void unlink_(void) { if (P->link) mark(OFF), P->link = 0; }
 static void field(int kind, const char *n, const char *v, int on)
 { struct item *t; if (kind != 'h' && P->space) { P->space = 0; if (P->any && !P->nl) out(' '); } if (!(t = fresh(kind, n, v))) return; t->on = on; if (kind == 'h') return; code2(FIELD, P->nitem - 1); P->nl = 0; P->any = 1; P->space = 1; }
+static u32 hash(const char *s) { u32 h = 5381; while (*s) h = h * 33 + (u8)*s++; return h; }
 static void indent(void) { add(IN); add(0x40 + (P->depth > 6 ? 6 : P->depth) * 2 + P->quote * 2); }
 static void tag(void)
 {
 	char *t = P->tag, n[12], *const v = scratch, *const w = scratch + 600; int end = 0, i; u32 k; const char *q;
 	for (i = 0; t[i]; i++) if (t[i] == '\n' || t[i] == '\r' || t[i] == 9) t[i] = ' ';
 	if (*t == '/') end = 1, t++; for (k = 0; t[k] && t[k] != ' ' && t[k] != '/' && k < 11; k++) n[k] = low(t[k]); n[k] = 0; if (!k) return;
+	if (!end && (attr("id", v, 200) || (n[0] == 'a' && !n[1] && attr("name", v, 200))) && (P->ids || (P->ids = more2()))) { if (P->nids < 1024) P->ids[P->nids].hash = hash(v), P->ids[P->nids++].at = P->n; }
 	if (!end && among("script style template svg math iframe object audio video canvas noembed", n)) { if (P->ntag && P->tag[P->ntag - 1] == '/' && (n[0] == 's' || n[0] == 'm')) return; copy((char *)P->skip, n, 9); P->st = 3; P->amp = 0; return; }
 	if (!strcmp(n, "title")) { P->title_on = !end && !P->title_n; return; }
 	if (!strcmp(n, "body")) { P->title_on = 0; return; }
@@ -150,7 +159,7 @@ static void tag(void)
 	if (!strcmp(n, "br")) { P->space = 0; if (P->any) out('\n'); return; }
 	if (!strcmp(n, "hr")) { block(1); add(RULE); P->nl = 0; P->any = 1; block(1); return; }
 	if (!strcmp(n, "a")) {
-		unlink_(); if (end || !attr("href", v, URLLEN) || v[0] == '#' || begins(v, "javascript:")) return;
+		unlink_(); if (end || !attr("href", v, URLLEN) || begins(v, "javascript:")) return;
 		resolve(w, P->base, v); if (P->space && P->any && !P->nl) out(' '); P->space = 0; if (!fresh('a', w, NULL)) return; code2(ITEM, P->nitem - 1); P->link = 1; return;
 	}
 	if (among("b strong th", n)) { if (n[0] == 't') { if (!end) { if (P->ncell++) P->space = 1, ch(0x2502), P->space = 1; } } mark(end ? THIN : BOLD); return; }
@@ -293,6 +302,7 @@ again:	begin(url); if (!P) { bad("not enough memory"); return -1; }
 	if (!strcmp(url, "about:start")) { inside(start); marks(); goto done; } if (!strcmp(url, "about:help")) { inside(help); goto done; }
 	if (!begins(url, "http://") && !begins(url, "https://")) {
 		if (scheme(url)) { copy(P->title, "This kind of address is not known here", 80); inside("<p>WebLyne knows http, https and files. The address was: "); str(url); goto done; }
+		if ((p = strchr(url, '#'))) *p = 0;
 		fd_ = url[0] == '-' && !url[1] ? 0 : sys(NR_open, url, 0, 0); if (fd_ < 0) { copy(P->title, "No such file", 80); inside("<p>There is no file "); str(url); goto done; }
 		n = strlen(url); P->html = !(n > 4 && (same(url + n - 4, ".txt") || same(url + n - 3, ".md") || same(url + n - 5, ".lyne") || same(url + n - 2, ".c") || same(url + n - 3, ".sh") || same(url + n - 5, ".json") || same(url + n - 4, ".csv"))); state = 1;
 	} else { char m[90] = "Connecting to "; copy(m + 14, url, 70); bottom(m); if (fetch(url, post)) { inside("<p>curl did not start"); goto done; } state = 0; }
@@ -345,11 +355,17 @@ static int ask(const char *q, char *b, u32 max, int secret)	/* a line at the bot
 	}
 }
 static int push_enc(char *o, u32 *n, u32 max, const char *s) { static const char hex[] = "0123456789ABCDEF"; for (; *s; s++) { u8 c = *s; if (*n + 4 > max) return -1; if ((c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || c == '-' || c == '_' || c == '.') o[(*n)++] = c; else if (c == ' ') o[(*n)++] = '+'; else o[(*n)++] = '%', o[(*n)++] = hex[c >> 4], o[(*n)++] = hex[c & 15]; } o[*n] = 0; return 0; }
+static int place(const char *u)	/* to the part of this page that u names: 0 when it names another page */
+{
+	const char *f = strchr(u, '#'), *g = P->url; u32 n = f ? f - u : 0, i, h; if (!f || strncmp(u, g, n) || (g[n] && g[n] != '#')) return 0;
+	h = hash(f + 1); for (i = 0; i < P->nids && P->ids[i].hash != h; i++) ; if (i < P->nids) top = row_of(P->ids[i].at), top += top + 1 < (int)P->nrow && at(ROW(top)->at) == '\n'; else if (!f[1] || !strcmp(f, "#top")) top = 0; else copy(P->note, "there is no such place in this page", 90); return 1;
+}
+static void push(void) { u32 l = strlen(P->url) + 1; char *q; if (npast == 16) { sys(NR_munmap, past[0].url, 4096); memmove(past, past + 1, 15 * sizeof *past); npast--; } if ((q = get(4096))) memcpy(q, P->url, l), past[npast].url = q, past[npast++].top = top; }
 static void visit(const char *url, const char *post, int remember)
 {
 	char u[URLLEN + 4]; copy(u, url, URLLEN);
-	if (remember && P) { u32 l = strlen(P->url) + 1; char *q; if (npast == 16) { sys(NR_munmap, past[0].url, 4096); memmove(past, past + 1, 15 * sizeof *past); npast--; } if ((q = get(4096))) memcpy(q, P->url, l), past[npast].url = q, past[npast++].top = top; }
-	load_page(u, post);
+	if (remember && P) push();
+	load_page(u, post); if (P && !post && strchr(u, '#')) { char note[100]; copy(note, P->note, 100); place(P->url); if (note[0]) copy(P->note, note, 100); }
 }
 static void send_form(struct item *by)
 {
@@ -359,10 +375,11 @@ static void send_form(struct item *by)
 	if (f->post) visit(u, o, 1); else if (strlen(u) + n + 2 > URLLEN) copy(P->note, "that is too much for an address", 90); else { u32 l = strlen(u); u[l] = '?'; memcpy(u + l + 1, o, n + 1); visit(u, NULL, 1); }
 	sys(NR_munmap, o, 4096);
 }
+static int place_(const char *u) { u32 t = top; int r; push(); r = place(u); if (!r) { npast--; sys(NR_munmap, past[npast].url, 4096); top = t; } else cur = -1; return r; }
 static void follow(int n)
 {
 	struct item *t = item(n), *q; char b[204]; if (!t) return;
-	if (t->kind == 'a') { if (scheme(t->a) && !begins(t->a, "http")) { copy(P->note, "only http and https lead anywhere from here", 90); return; } visit(t->a, NULL, 1); return; }
+	if (t->kind == 'a') { if (scheme(t->a) && !begins(t->a, "http")) { copy(P->note, "only http and https lead anywhere from here", 90); return; } if (strchr(t->a, '#') && place_(t->a)) return; visit(t->a, NULL, 1); return; }
 	if (t->kind == 's') { send_form(t); return; } if (t->kind == 'c') { t->on = !t->on; return; }
 	if (t->kind == 'r') { for (q = P->items; q; q = q->next) if (q->kind == 'r' && q->form == t->form && !strcmp(q->a, t->a)) q->on = 0; t->on = 1; return; }
 	copy(b, t->b, 200); if (ask("Text:", b, 200, t->kind == 'p')) { const char *s = keep(b); int i; if (!s) return; t->b = s; for (q = t->next, i = n + 1; q && (q->kind == 'h' || q->form != t->form); q = q->next) i++; if (q) cur = i; else if (t->form) send_form(t); }	/* on to the next field; the last one sends */
@@ -378,7 +395,7 @@ static int seek(const char *s, u32 from) { u32 i, j, k; for (i = from; i < P->n;
 static void address(char *b)	/* what was typed: an address, a file, or words to look for */
 {
 	char u[URLLEN + 4]; u32 n; struct stat64 st; if (!b[0]) return; if (begins(b, "http://") || begins(b, "https://") || begins(b, "about:") || !strcmp(b, "-")) { visit(b, NULL, 1); return; }
-	if (sys(NR_stat64, b, &st) >= 0 && ISREG(st.mode)) { visit(b, NULL, 1); return; }
+	{ char *f = strchr(b, '#'); int ok; if (f) *f = 0; ok = sys(NR_stat64, b, &st) >= 0 && ISREG(st.mode); if (f) *f = '#'; if (ok) { visit(b, NULL, 1); return; } }
 	if (strchr(b, ' ') || !strchr(b, '.')) { n = 36; memcpy(u, "https://lite.duckduckgo.com/lite/?q=", 37); push_enc(u, &n, URLLEN, b); visit(u, NULL, 1); return; }
 	n = strlen(b); { const char *e = b; while (*e && *e != '/' && *e != ':') e++; int here = e - b > 6 && !strncmp(e - 6, ".local", 6); const char *d = b; while ((*d >= '0' && *d <= '9') || *d == '.') d++; if (d == e) here = 1; copy(u, here ? "http://" : "https://", 9); }	/* the boards of this network have no https */
 	copy(u + strlen(u), b, URLLEN - 10); visit(u, NULL, 1);
@@ -419,7 +436,7 @@ int weblyne_main(int c, char **v)
 		case 9: case 'n': step(1); break; case BACK: case 'p': step(-1); break;
 		case '\r': case '\n': case RIGHT: if (cur >= 0) follow(cur); else step(1); break;
 		case CLICK: if (!my) address(memcpy(b, "about:start", 12)); else if (my <= page && top + my - 1 < (int)P->nrow) { struct state s = ROW(top + my - 1)->s; r = -1; line(ROW(top + my - 1)->at, &s, 0, mx, &r); if (r >= 0) cur = r, draw(), follow(r); } break;
-		case 'b': case LEFT: case 127: case 8: if (npast) { u32 t; npast--; copy(b, past[npast].url, URLLEN); t = past[npast].top; sys(NR_munmap, past[npast].url, 4096); visit(b, NULL, 0); top = t; } else copy(P->note, "this was the first page", 90); break;
+		case 'b': case LEFT: case 127: case 8: if (npast) { u32 t; npast--; copy(b, past[npast].url, URLLEN); t = past[npast].top; sys(NR_munmap, past[npast].url, 4096); if (strcmp(b, P->url)) visit(b, NULL, 0); cur = -1; top = t; } else copy(P->note, "this was the first page", 90); break;
 		case 'g': case 12: b[0] = 0; if (ask("Address or words:", b, 300, 0)) address(b); break;
 		case '/': find[0] = 0; if (!ask("Find:", find, 60, 0)) break;	/* fall through */
 		case '.': if (find[0]) { r = seek(find, top + (k == '.') < (int)P->nrow ? ROW(top + (k == '.'))->at : 0); if (r < 0) r = seek(find, 0); if (r < 0) copy(P->note, "not found", 90); else top = r; } break;
