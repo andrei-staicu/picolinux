@@ -27,9 +27,9 @@ static void insert(node *a, node ***q, node *n) { a->next = n; **q = a; *q = &a-
 static int lifted; static node *lift_[24]; static sym *liftv[24];
 static void lift(node *n, int before)
 {
-	int i; node *nx, *f; if (!before || !n->t || n->op >= S_EXPR) return; if (n->op == N_NUM ? !isfl(n) || !(n->v << 1) : n->op == N_VAR || !same_value(n) || (n->op == N_CAST && !isfl(n) && !isfl(n->a))) return;
+	int i; node *nx, *f; if (!before || !n->t || n->op >= S_EXPR) return; if (n->op == N_NUM ? !isfl(n) || !(n->v << 1) || n->v == 0x40000000 : n->op == N_VAR || !same_value(n) || (n->op == N_CAST && !isfl(n) && !isfl(n->a))) return;
 	for (i = 0; i < lifted && !alike(lift_[i], n); i++) ; if (i == 24) return;
-	if (i == lifted) { f = tmp_(sizeof *f); *f = *n; f->next = NULL; lift_[i] = f; liftv[i] = local(NULL, n->t); liftv[i]->from = f; liftv[i]->par_next = hoists; hoists = liftv[i]; lifted++; }
+	if (i == lifted) { f = tmp_(sizeof *f); *f = *n; f->next = NULL; lift_[i] = f; liftv[i] = local(NULL, n->t); liftv[i]->from = f; { i64 a, b; range(f, &a, &b); if (a >= 0 && f->t->k == T_INT) liftv[i]->sure = 1, liftv[i]->lo = a, liftv[i]->hi = b; } liftv[i]->par_next = hoists; hoists = liftv[i]; lifted++; }
 	nx = n->next; f = var(liftv[i]); f->t = n->t; f->line = n->line; f->next = nx; *n = *f;
 }
 static void lift_out(node *n, node ***q)
@@ -151,7 +151,7 @@ static void quick(node **q, node *n, node *prev)
 {
 	node *step, *body, **tail, *ask = NULL, *fast = NULL, **fq = &fast, *limit, *r, *old = n->next; int by = 0, i, known_ = 0, from = 0, rounds = -1, times = 1, line = n->line;
 	if (talk_ || spoiled || (n->v == DONE && !n->s) || !n->c || n->c->op != N_LT || n->c->v || n->c->a->op != N_VAR || !(turn = n->c->a->s) || turn->glob || turn->taken || turn->ix != 1 || !same_value(n->c->b)) return;
-	look_in(n); if (knots || inside || size_ > 200) return;
+	look_in(n); if (knots || inside || size_ > (long_ ? 28 : 200)) return;
 	body = n->a; while (body && !body->next && body->op == S_BLOCK) body = body->a; if (!body) return;
 	step = n->b; if (!step) { if (leaves & 2) return; for (step = body; step->next; step = step->next) ; if (step == body) return; } else if (step->next) return;
 	if (step->op != S_EXPR || step->a->op != N_ASSIGN || step->a->a->op != N_VAR || step->a->a->s != turn || step->a->b->op != N_ADD || step->a->b->a->op != N_VAR || step->a->b->a->s != turn || !same_value(step->a->b->b)) return;
@@ -161,11 +161,12 @@ static void quick(node **q, node *n, node *prev)
 	if (known_ && by && limit->op == N_NUM) rounds = limit->v <= from ? 0 : (limit->v - from + by - 1) / by; if (!rounds) return;
 	body = copies(body); if (!n->b) { for (tail = &body; (*tail)->next; tail = &(*tail)->next) ; *tail = NULL; }
 	nsure = nptr = 0; for (r = body; r; r = r->next) each(r, drop_checks); if (!nsure && size_ > 60) return;
-	if (!leaves) times = rounds > 0 && rounds <= 8 && size_ * rounds <= 220 ? rounds : by ? size_ <= 48 ? 4 : size_ <= 90 ? 2 : 1 : size_ <= 26 ? 4 : 1; if (rounds > 0 && rounds < times) times = 1;
+	if (!leaves) times = rounds > 0 && rounds <= 8 && size_ * rounds <= 300 ? rounds : by ? size_ <= 64 ? 4 : size_ <= 90 ? 2 : 1 : size_ <= 26 ? 4 : 1; if (rounds > 0 && rounds < times) times = 1;
+	if (long_ && times > 2) times = 2;	/* a long program needs the memory for itself */
 	/* small numbers only, so that nothing wraps round on the way */
-	if (!known_ || from > 1 << 20) ask = both(ask, binary(N_LT, cast(twin(start_), &t_uint), number(1 << 20, &t_uint))); if (limit->op != N_NUM || limit->v > 1 << 20) ask = both(ask, binary(N_LT, cast(twin(limit), &t_uint), number(1 << 20, &t_uint)));
+	if (known_ ? from > 1 << 20 : !between(start_, 0, (1 << 20) - 1)) ask = both(ask, binary(N_LT, cast(twin(start_), &t_uint), number(1 << 20, &t_uint))); if (!between(limit, 0, 1 << 20)) ask = both(ask, binary(N_LT, cast(twin(limit), &t_uint), number(1 << 20, &t_uint)));
 	if (!by) ask = both(ask, binary(N_LT, binary(N_ADD, cast(twin(step->a->b->b), &t_uint), number(-1, &t_uint)), number(1 << 20, &t_uint)));
-	for (i = 0; i < nsure; i++) if (sure_[i].l.b) { int k; for (k = 0; k < i && !(sure_[k].l.b && alike(sure_[k].l.b, sure_[i].l.b)); k++) ; if (k == i) ask = both(ask, binary(N_LT, cast(twin(sure_[i].l.b), &t_uint), number(1 << 28, &t_uint))); }
+	for (i = 0; i < nsure; i++) if (sure_[i].l.b) { int k; for (k = 0; k < i && !(sure_[k].l.b && alike(sure_[k].l.b, sure_[i].l.b)); k++) ; if (k == i && !between(sure_[i].l.b, 0, (1 << 28) - 1)) ask = both(ask, binary(N_LT, cast(twin(sure_[i].l.b), &t_uint), number(1 << 28, &t_uint))); }
 	ask = both(ask, question()); if (ask && ask->op == N_NUM) { if (!ask->v) return; ask = NULL; }
 	if (times == 1 && !nsure && !by) return;
 	if (by) { moved = by; rounds_ = times; for (r = body; r; r = r->next) each(r, point); }
