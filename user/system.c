@@ -374,15 +374,23 @@ int test_main(int c, char **v)
 	int r; if (v[0][0] == '[') { if (strcmp(v[c - 1], v[0][1] ? "]]" : "]")) return bad("missing ]") + 1; c--; }
 	r = test1(c - 1, v + 1); return r == 2 ? bad("cannot understand this condition") + 1 : r;
 }
+/* ---- about ---- */
+int about_main(int c, char **v)
+{
+	(void)c; (void)v;
+	ps("PicoLinux " VERSION " and PicoLyne, created by Andrei-Alexandru Staicu\nhttps://github.com/andrei-staicu/picolinux\n\n"
+	   "Built on the Linux kernel by Linus Torvalds and its many authors (GPL-2.0), and on\npico-sdk, TinyUSB, lwIP, the CYW43 driver and Monocypher; their licenses are in the README.\n");
+	return 0;
+}
 /* ---- neofetch ---- */
 int neofetch_main(int c, char **v)
 {
 	static const char art[] =
 		"      _________       \0" "   __|   (o)   |__    \0" "  o__|  _____  |__o   \0" "  o__| |     | |__o   \0" "  o__| |RP235| |__o   \0"
-		"  o__| |0____| |__o   \0" "  o__|         |__o   \0" "  o__|  [###]  |__o   \0" "  o__|  [###]  |__o   \0" "  o__|_________|__o   \0" "                      \0";
+		"  o__| |0____| |__o   \0" "  o__|         |__o   \0" "  o__|  [###]  |__o   \0" "  o__|  [###]  |__o   \0" "  o__|_________|__o   \0" "                      \0" "                      \0";
 	const char *a = art; char (*u)[65] = (void *)(scratch + 1024); struct ts t; u32 tot, fr; int i; struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 f[2], nl, frs, fl, sp[4]; } s; const struct applet *p; (void)c; (void)v;
 	sys(NR_uname, u); load("/proc/meminfo", FB, 1024); tot = mem("MemTotal"); fr = mem("MemFree"); sys(NR_clock_gettime, 1, &t);
-	for (i = 0; i < 11; i++, a += strlen(a) + 1) {
+	for (i = 0; i < 12; i++, a += strlen(a) + 1) {
 		pf("\033[1;32m%s\033[0m", a);
 		#define L(k) "\033[1;32m" k "\033[0m: "
 		if (i == 0) pf("\033[1;32mroot\033[0m@\033[1;32m%s\033[0m", u[1]);
@@ -395,7 +403,7 @@ int neofetch_main(int c, char **v)
 		if (i == 7) ps(L("CPU") "RP2350, Cortex-M33 @ 150 MHz");
 		if (i == 8) pf(L("Memory") "%uKiB / %uKiB", tot - fr, tot);
 		if (i == 9 && sys(NR_statfs64, "/data", 88, &s) >= 0) pf(L("Disk") "%uKiB / %uKiB", (u32)(s.blocks - s.bfree) * (s.bs / 1024), (u32)s.blocks * (s.bs / 1024));
-		if (i == 10) for (tot = 0; tot < 8; tot++) pf("\033[4%um   ", tot);
+		if (i == 10) ps(L("Author") "Andrei-Alexandru Staicu"); if (i == 11) for (tot = 0; tot < 8; tot++) pf("\033[4%um   ", tot);
 		ps("\033[0m\n");
 	}
 	return 0;

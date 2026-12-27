@@ -224,6 +224,9 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
 
 The digit network has 11,274 weights of 8 bits. It gets 99.3% of the 10,000 MNIST test images right, and 99.1% when they are redrawn at another size and go through the cropping and centering that real pictures need (95.6% for a very thin pen).
 
+## Author
+PicoLinux and [PicoLyne](picolyne/README.md) are created by [Andrei-Alexandru Staicu](https://github.com/andrei-staicu). `about` says so on the board.
+
 ## Related work
 - [pi-pico2-linux](https://github.com/Mr-Bossman/pi-pico2-linux) by Jesse Taube: the first native Linux on the RP2350 (RISC-V cores, 2024), needs external PSRAM
 - [rp2350-native-linux](https://github.com/jvanderberg/rp2350-native-linux): Linux 6.12 on the Cortex-M33 with Wi-Fi and SSH, needs 8 MB of PSRAM and 16 MB of flash

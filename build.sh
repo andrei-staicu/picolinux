@@ -5,7 +5,7 @@ cd "$(dirname "$0")"; P=$PWD; : "${LINUX:=$P/../src/linux}" "${PICO_SDK_PATH:=$P
 export VERSION=1.8
 RAM=0x77000 ROOT=0x10180000
 mkdir -p build
-export LOCALVERSION= KBUILD_BUILD_USER=picolinux KBUILD_BUILD_HOST=pico
+export LOCALVERSION= KBUILD_BUILD_USER=andrei-staicu KBUILD_BUILD_HOST=picolinux
 export ARCH=arm CROSS_COMPILE=arm-none-eabi-
 fresh() { cmp -s "$1" "$2" || cp --remove-destination "$1" "$2"; }	# the driver may have changed since apply.sh
 fresh kernel/rp2350.c "$LINUX/drivers/misc/rp2350.c"; fresh kernel/shm.h "$LINUX/drivers/misc/shm.h"; fresh kernel/heap.c "$LINUX/mm/pico_heap.c"

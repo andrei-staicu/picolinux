@@ -785,6 +785,7 @@ static int __init rp2350_init(void)
 				 rp2350_restart, NULL);
 	register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_DEFAULT,
 				 rp2350_power_off, NULL);
+	pr_info("PicoLinux, created by Andrei-Alexandru Staicu\n");
 	last_restart();
 	writel_relaxed(readl_relaxed(FPCCR) & ~(BIT(31) | BIT(30) | BIT(0)), FPCCR);
 	fpu_switch(false);
