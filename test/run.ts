@@ -33,6 +33,17 @@ if (mcu.adc) mcu.adc.onADCRead = (ch: number) => { const t = mcu.clock.nanos / 1
   b.onStart = () => b.completeStart(); b.onConnect = (a: number, m: number) => { first = true; who = a; args = 0; b.completeConnect(a === 0x50 || a === 0x3c); };
   b.onWriteByte = (v: number) => { if (who === 0x3c) { if (first) ctl = v; else if (ctl & 0x40) { ram[page * 128 + col] = v; col = (col + 1) % 128; } else command(v); } else if (first) reg = v; first = false; b.completeWrite(true); }; b.onReadByte = () => b.completeRead((0xa0 + reg++) & 255); b.onStop = () => b.completeStop();
   mcu.uart[0].onByte = (v: number) => mcu.uart[0].feedByte(v ^ (v >= 97 && v <= 122 ? 32 : 0)); }
+// ROBOT=1500: two motors with a driver (PWM, IN1, IN2 on 6 7 8 and 9 10 11) and their encoders (12 13 and 14 15), so many counts a second at full
+// speed, 100 ms to get there; says when a motor is driven differently. ROBOT=1500,800: also, when pin 22 goes up, 10007 steps forward and 1234 back
+// on pins 2 and 3, 800 ns each.
+if (process.env.ROBOT) { const [top, ns] = process.env.ROBOT.split(',').map(Number), g = mcu.gpio, on = (p: number) => g[p].value === 1, tell = (s: string) => process.stderr.write(`[robot ${(mcu.clock.nanos / 1e9).toFixed(3)} ${s}]\n`);
+  const phase = (p: number, n: number) => { g[p].setInputValue(((n + 1) & 2) === 2); g[p + 1].setInputValue((n & 2) === 2); }, alarm = (f: () => void) => { const a = mcu.clock.createAlarm({ fire: f }); return a; };
+  const wheels = [[6, 7, 8, 12, 1], [9, 10, 11, 14, 1]].map(([pwm, a, b, enc]) => { const w = { since: 0, high: 0, speed: 0, at: 0, n: 0, said: '', pwm, a, b, enc }; phase(enc, 0); g[pwm].addListener((v: number, was: number) => { const t = mcu.clock.nanos; if (was === 1) w.high += t - w.since; w.since = t; }); return w; });
+  let ticks = 0, told = 0; const step = 250000, a = alarm(() => { a.schedule(step); const t = mcu.clock.nanos, say = ++ticks % 40 === 0;
+    for (const w of wheels) { w.speed += ((((w as any).duty ?? 0) * top) - w.speed) * step / 1e8; w.at += w.speed * step / 1e9; while (w.n < Math.floor(w.at)) phase(w.enc, ++w.n); while (w.n > Math.floor(w.at)) phase(w.enc, --w.n);
+      if (say) { if (on(w.pwm)) w.high += t - w.since, w.since = t; const d = Math.min(1, w.high / (40 * step)) * (+on(w.a) - +on(w.b)); w.high = 0; (w as any).duty = d; } }
+    if (say) { const s = wheels.map((w) => Math.round((w as any).duty * 100)).join(' '); const rests = s === '0 0' && wheels.every((w) => Math.abs(w.speed) < 1) && told !== wheels[0].n + wheels[1].n; if (rests || s !== wheels[0].said) { told = wheels[0].n + wheels[1].n; wheels[0].said = s; tell(`${s} at ${wheels[0].n} ${wheels[1].n}`); } } }); a.schedule(step);
+  if (ns) { phase(2, 0); let n = 0, k = 0; const q = alarm(() => { phase(2, k < 10007 ? ++n : --n); if (++k < 11241) q.schedule(ns); else tell(`${n} steps`); }); g[22].addListener((v: number) => { if (v === 1) k = 0, n = 0, q.schedule(1e6); }); } }
 // STRICT=1: report any use of the flash by a core or by DMA while it is being erased or programmed (the chip faults, the emulator does not)
 const STRICT = !!process.env.STRICT, qmi = mcu.xipQmi; const bad = new Map<string, number>(); let writes = 0, wasDirect = false;
 const away = () => qmi.directCsrEn || (mcu.qspi[1].ctrl >>> 14 & 3) === 2 || mcu.clock.nanos < qmi.flashBusyUntilNanos;

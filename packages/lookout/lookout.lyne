@@ -1,0 +1,62 @@
+#!/bin/picolyne
+# lookout: looks whether servers and pages are there, and tells when that changes.   lookout [FILE]      nc pico.local 7200 shows all of them
+# FILE (else /data/lookout.txt), one on each line:
+#     tell mqtt BROKER TOPIC          or: tell web https://ntfy.sh/my-topic      (the text is sent as a POST)
+#     every 60                        seconds
+#     router 192.168.1.1 80           somebody has to answer at this port
+#     shop https://example.com Buy    the page has to contain this word
+record Place:
+    name = ""
+    where = ""
+    what = ""                     # a port, or a word on the page
+    good = true
+    since = "the beginning"
+
+places = []
+news = []                         # who wants to know: "mqtt BROKER TOPIC" or "web URL"
+pause = 60
+turn = 0                          # whose turn it is
+
+for l in read(arg(1) if args() else "/data/lookout.txt").splitlines():
+    w = l.split("#")[0].split()
+    if len(w) < 2: continue
+    if w[0] == "tell": news.append(" ".join(w[1:]))
+    elif w[0] == "every": pause = max(1, int(w[1]))
+    else: places.append(Place(w[0], w[1], " ".join(w[2:])))
+
+def quoted(t): return "'" + t.replace("'", "'\\''") + "'"
+
+def is_good(place):
+    try:
+        if place.where.startswith("http"): return place.what in fetch(place.where)
+        close connect(place.where, int(place.what or "80"))
+        return true
+    except: return false
+
+def tell(text):
+    print time("%H:%M:%S"), text
+    print text to clients
+    for n in news:
+        w = n.split()
+        try:
+            if w[0] == "web": fetch(w[1], text)
+            elif run("mqtt pub -h {quoted(w[1])} -t {quoted(w[2])} -m {quoted(text)}"): print "no broker at", w[1]
+        except e: print e
+
+def look(place):
+    good = is_good(place) or is_good(place)        # one lost packet is no news
+    if good != place.good:
+        place.good = good
+        place.since = time("%d.%m. %H:%M")
+        tell("{place.name} is {'back' if good else 'gone'}")
+
+if not places: raise "there is nothing to watch in this file"
+print "watching", len(places), "places"
+
+every pause * 1000 // len(places) ms:
+    turn = (turn + 1) % len(places)
+    look(places[turn])
+
+when client on 7200:
+    for p in places: print "{p.name:12} {'here' if p.good else 'GONE'} since {p.since}" to client
+    print "(what changes comes here, too)" to client

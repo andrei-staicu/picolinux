@@ -1,0 +1,7 @@
+version 1.0
+text A base with two driven wheels: a page with a joystick at http://pico.local:7300, lines for nc and ROS
+needs robot-parts
+system 1.11
+bin rover.lyne
+file rover.txt share/rover/rover.txt
+file rover.html share/rover/rover.html

@@ -1,0 +1,5 @@
+version 1.0
+text The board in the browser: live values, a curve and buttons
+system 1.11
+bin panel.lyne
+file panel.html share/panel/panel.html

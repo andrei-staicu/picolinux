@@ -1,0 +1,29 @@
+# Quadrature encoders, up to four: the second PIO counts every edge, the program only looks. Not tried with a real one yet.
+#   left = encoder.start(12)             # A on pin 12, B on pin 13: always the next one
+#   print encoder.count(left)            # goes on below 0 and past 2147483647; encoder.start(12) again begins at 0
+# Ten steps of the PIO for one of the encoder, so it can be as fast as you like: a motor makes some thousand a second.
+# After the example quadrature_encoder of Raspberry Pi's pico-examples (BSD-3-Clause), with the count in a register.
+PIO = 0x50300000
+pins = []
+# 0 to 15: where to go for the old and the new A, B; 14: jmp y-- 15; 15: mov isr y; mov rxfifo[0] isr; 17: out isr 2; in pins 2; mov osr isr; mov pc isr; 21: mov y ~y; jmp y-- 23; mov y ~y
+code = [15, 14, 21, 15, 21, 15, 15, 14, 14, 15, 15, 21, 15, 21, 0x8f, 0xa0c2, 0x8018, 0x60c2, 0x4002, 0xa0e6, 0xa0a6, 0xa04a, 0x97, 0xa04a]
+def start(a):
+    n = 0
+    while n < len(pins) and pins[n] != a: n += 1
+    if n == 4: raise "four encoders at most"
+    if n == len(pins): pins.append(a)
+    pin a pullup
+    pin a + 1 pullup
+    poke(0x40023000, 1 << 12)
+    while not peek(0x40020008) >> 12 & 1: pass
+    for i in range(24): poke(PIO + 0x48 + i * 4, code[i])
+    s = PIO + 0xc8 + n * 24
+    poke(PIO + 0x3000, 1 << n)
+    poke(s, 1 << 16)
+    poke(s + 4, 23 << 12 | 15 << 7)
+    poke(s + 8, 1 << 19 | 1 << 15)
+    poke(s + 20, a << 15)
+    for x in [0xe040, 0xa0c3, 0x4002, 0xa0e6, 15]: poke(s + 16, x)     # y is 0, the pins as they are now
+    poke(PIO + 0x2000, 1 << n)
+    return n
+def count(n): return 0 - peek(PIO + 0x128 + n * 16)

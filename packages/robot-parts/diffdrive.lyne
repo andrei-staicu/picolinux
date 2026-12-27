@@ -1,0 +1,29 @@
+# Two wheels side by side: speeds for them, and where the robot is. Metres, seconds, radians; left is positive, x is ahead.
+#   b = diffdrive.Base(0.16, 0.000136)            # between the wheels; the way for one count: pi * diameter / counts of a turn
+#   l, r = diffdrive.wheels(b, 0.2, 0.5)          # m/s for each from ahead and turning
+#   diffdrive.odometry(b, count(left), count(right)); print b.x, b.y, b.heading
+record Base:
+    track = 0.16
+    metres = 0.0001
+    x = 0.0
+    y = 0.0
+    heading = 0.0                        # -pi to pi
+    left = 0
+    right = 0
+    first = true
+def wheels(b, v, w): return v - w * b.track / 2, v + w * b.track / 2
+def both(b, left, right): return (left + right) / 2, (right - left) / b.track     # and back: v, w
+def move(b, left, right):                # both wheels went so far, on an arc
+    d, turn = both(b, left, right)
+    half = turn / 2
+    if abs(half) > 0.001: d *= sin(half) / half
+    b.x += d * cos(b.heading + half)
+    b.y += d * sin(b.heading + half)
+    b.heading += turn
+    while b.heading > pi: b.heading -= 2 * pi
+    while b.heading < 0 - pi: b.heading += 2 * pi
+def odometry(b, left, right):            # counts of the encoders; the first ones are where it begins
+    if not b.first: move(b, (left - b.left) * b.metres, (right - b.right) * b.metres)
+    b.left = left
+    b.right = right
+    b.first = false

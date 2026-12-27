@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Pico</title>
+<style>
+body { font: 16px system-ui, sans-serif; background: #10151c; color: #dde5ee; max-width: 34em; margin: 2em auto; padding: 0 1em }
+b { font-size: 3em; font-weight: 300 } svg { width: 100%; height: 8em; background: #18202a; border-radius: 8px } polyline { fill: none; stroke: #ffb454; stroke-width: 2; vector-effect: non-scaling-stroke }
+button { font: inherit; color: inherit; background: #263140; border: 0; border-radius: 8px; padding: .8em 1.2em; margin: 1em .5em 0 0 } .on { background: #ffb454; color: #10151c } small { color: #8fa0b3 }
+</style>
+<p><b id=t>..</b> &deg;C <small id=s></small></p><svg viewBox="0 0 59 20" preserveAspectRatio=none><polyline id=c /></svg><div id=l></div>
+<script>
+let key = '', $ = i => document.getElementById(i)
+async function now(name) {
+	let r, q = name ? `?switch=${name}&key=${encodeURIComponent(key)}` : ''
+	try { r = await (await fetch('/panel.json' + q)).json() } catch { $('s').textContent = 'no answer'; return }
+	if (r.error) { key = prompt('Password') || ''; if (key) now(name); return }
+	let w = r.warm, low = Math.min(...w) - .5, high = Math.max(...w) + .5
+	$('t').textContent = w[w.length - 1].toFixed(1); $('c').setAttribute('points', w.map((t, i) => `${60 - w.length + i},${20 - 20 * (t - low) / (high - low)}`).join(' '))
+	$('s').textContent = `${r.free} KB free, on for ${Math.floor(r.up / 60)} min, ${r.visits} visits`
+	$('l').innerHTML = ''; for (let n in r.lamps) { let b = document.createElement('button'); b.textContent = n; b.className = r.lamps[n] ? 'on' : ''; b.onclick = () => now(n); $('l').append(b) }
+}
+now(); setInterval(now, 2000)
+</script>

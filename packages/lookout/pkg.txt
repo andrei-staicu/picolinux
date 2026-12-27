@@ -1,0 +1,4 @@
+version 1.0
+text Watches servers and web pages, tells MQTT or a web hook when one is gone
+system 1.11
+bin lookout.lyne

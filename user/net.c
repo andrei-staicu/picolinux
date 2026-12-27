@@ -207,6 +207,7 @@ int wget_main(int c, char **v)
 {
 	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
 	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet, typed = 0; long r, n; u32 got, want, t0, last, f;
+	if (c > 2 && v[1][0] != '-') { char *u = v[1]; memmove(v + 1, v + 2, (c - 2) * sizeof *v); v[c - 1] = u; }	/* the address may come first */
 	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kvu:", a) : opts(&c, &v, "qO:k", a);
 	if (c != 1) return usage();
 	if (strlen(v[0]) > 500) return fail(v[0], 36);
