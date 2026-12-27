@@ -7,7 +7,7 @@
 #   lang                 PicoLyne's tests, random programs against python3, random C against gcc
 #   web                  WebLyne with keys, mouse and broken pages
 #   release              everything from clean sources into build/, with the md5
-#   check [UF2]          the whole set before a release, 45 minutes: selftest, power cuts, the suite with six people at once, 100 transfers, 12 restarts
+#   check [UF2]          the whole set before a release, an hour: selftest, power cuts, the suite with six people at once, 100 transfers, 12 restarts
 #   shot CMD OUT.png     a picture of a session: runs CMD over ssh in a terminal of 100 x 40
 D=$(cd "$(dirname "$0")/../.." && pwd); T=${PICO_TMP:-/tmp/picodev}; mkdir -p "$T"; cd "$D"; U=${2:-$D/build/picolinux.uf2}
 O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20"; IP=10.7.0.57
@@ -49,6 +49,7 @@ check) flock 9; bad=0
 	for P in 1 2 3; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 900 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, part $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
 	boot "$U" 4000 9>&- || { stop; echo "SOMETHING FAILED, see $T"; exit 1; }; transfers 25 9>&- || bad=1
 	for X in login fill; do test/$X.sh $IP > $T/$X.log 2>&1; r=$?; echo "$X: exit $r, $(grep -ac '^ok' $T/$X.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/$X.log; }; done
+	python3 test/crowd.py $IP 6 > $T/crowd.log 2>&1; r=$?; echo "crowd: exit $r, $(grep -ac '^ok' $T/crowd.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/crowd.log; }
 	for i in $(seq 12); do LIMIT=20 on reboot > /dev/null 2>&1; ok=no; for k in $(seq 15); do sleep 2; LIMIT=20 on true 2> /dev/null && { ok=yes; break; }; done; echo "restart $i: back=$ok"; [ $ok = yes ] || bad=1; done
 	stop; [ $bad = 0 ] && echo "ALL GOOD" || { echo "SOMETHING FAILED, see $T"; exit 1; } ;;
 shot) python3 - "$2" "$T/shot.raw" <<'P'
