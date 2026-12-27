@@ -1,0 +1,71 @@
+#!/bin/bash
+# test/dev/dev COMMAND: the daily work on a computer without a board. Only one simulated board can run at a time (it is locked).
+#   boot [UF2]           starts one that stays, on a simulated Wi-Fi: 10.7.0.57, user root, password moonlight
+#   ssh [CMD..]          a command on it                        stop      ends it
+#   script UF2 FILE SEC  boots, types the lines of FILE at the USB console, prints what comes back
+#   pc                   makes the programs for this computer in $T/pc: $T/pc/run.sh -c 'CMD' (fast, for programs and languages)
+#   lang                 PicoLyne's tests, random programs against python3, random C against gcc
+#   release              everything from clean sources into build/, with the md5
+#   check [UF2]          the whole set before a release, 45 minutes: selftest, power cuts, both halves of the suite, 100 transfers, 12 restarts
+#   shot CMD OUT.png     a picture of a session: runs CMD over ssh in a terminal of 100 x 40
+D=$(cd "$(dirname "$0")/../.." && pwd); T=${PICO_TMP:-/tmp/picodev}; mkdir -p "$T"; cd "$D"; U=${2:-$D/build/picolinux.uf2}
+O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20"; IP=10.7.0.57
+on() { timeout ${LIMIT:-60} sshpass -p moonlight ssh $O root@$IP "$@"; }
+stop() { pkill -f '[r]un_t.cjs'; pkill -x tapd; sleep 1; }
+boot() {
+	stop; test/net-up.sh; printf 'wifi join "Test Network" secret123\npasswd\\x0d\\xfemoonlight\\x0d\\xfemoonlight\\x0d\nweb on\nwifi\n' > $T/join
+	RADIO=tap STAY=1 setsid nohup test/run.sh "$1" $T/join ${2:-1500} > $T/board.log 2>&1 &
+	for i in $(seq 90); do sleep 1; grep -aq "web: http" $T/board.log && { tr -d '\r' < $T/board.log | sed -n 's/^address: //p' | tail -1; return 0; }; done; echo "it did not start, see $T/board.log"; return 1
+}
+transfers() (	# COUNT: random bytes through ssh and http, two sessions at once
+	W=$(mktemp -d $T/moveXXXX); cd $W; GW=10.7.0.1; python3 -m http.server 8088 --bind $GW > /dev/null 2>&1 & SRV=$!; good=0; bad=0
+	is() { cmp -s r$1 $2 && good=$((good + 1)) || { bad=$((bad + 1)); echo "round $1: $2 differs"; }; }
+	for i in $(seq $1); do
+		head -c 20000 /dev/urandom > r$i; on 'cat > /tmp/a; cat /tmp/a' < r$i > o1; is $i o1; on "wget -q -O /tmp/b http://$GW:8088/r$i; cat /tmp/b; rm /tmp/b" > o2; is $i o2
+		on cat < r$i > o3 & A=$!; on 'cat | cat' < r$i > o4; wait $A; is $i o3; is $i o4
+	done
+	kill $SRV; cd "$D"; echo "transfers: good $good bad $bad"; [ $bad = 0 ]
+)
+exec 9> $T/lock
+case $1 in
+boot) flock 9; boot "$U" 9>&- ;;
+stop) stop ;;
+ssh) shift; on "$@" ;;
+script) flock 9; TMPDIR=$T timeout $(($4 + 20)) test/run.sh "$2" "$3" "$4" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r//g' ;;
+pc) mountpoint -q $T/pc/r/proc && umount $T/pc/r/proc; test/pc.sh $T/pc > $T/pc.log 2>&1; tail -1 $T/pc.log
+	libc/build.sh 2>&1 | grep -i "error"; R=$T/pc/r; mkdir -p $R/lib $R/usr/include $R/usr/lib $R/root/{p,t,fz,fp}; cp build/libc.bin $R/lib/; cp build/libc.names $R/usr/lib/; cp -r libc/include/* $R/usr/include/
+	F="-march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -w -ffunction-sections -Wl,--gc-sections"
+	arm-none-eabi-gcc $F -Ttext=0x10000 -o $R/bin/cc $T/pc/start.S $T/pc/exec.c -Iuser -DONPC -DVERSION='"pc"' user/lib.c user/ctl.c user/text.c -Ipicolyne/src cc/*.c picolyne/src/gen.c picolyne/src/picolyne.c -lgcc
+	ln -f $R/bin/cc $R/bin/picolyne; ln -f $R/bin/cc $R/bin/awk; arm-none-eabi-gcc $F -Ttext=0x20000 -o $R/lib/flat $T/pc/start.S -Iuser test/flat.c $T/pc/exec.c -lgcc ;;
+lang) [ -x $T/pc/r/bin/picolyne ] || "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; ulimit -f 200000
+	picolyne/test/all.sh $T/pc/r $T/pc/run.sh; python3 picolyne/test/fuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 test/ccfuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1 ;;
+release) L=../src/linux; git -C $L checkout -q .; git -C $L clean -fdq mm drivers fs kernel arch; rm -f $L/drivers/misc/rp2350.c $L/drivers/misc/shm.h $L/mm/pico_heap.c
+	./apply.sh "$(cd $L && pwd)" > $T/release.log 2>&1 && ./build.sh >> $T/release.log 2>&1 || { tail -20 $T/release.log; exit 1; }; ls -l build/picolinux.uf2; md5sum build/picolinux.uf2 ;;
+check) flock 9; bad=0
+	printf 'selftest\nfree\n' > $T/st; TMPDIR=$T RADIO=1 timeout 140 test/run.sh "$U" $T/st 120 2>&1 | tr -d '\r' | grep -a "works\|FAIL\|Mem:"
+	test/power-cut.sh "$U" 12 > $T/cuts.log 2>&1; r=$?; echo "power cuts: exit $r"; [ $r = 0 ] || bad=1
+	for P in 1 2; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 900 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, half $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
+	boot "$U" 3000 9>&-; transfers 25 9>&- || bad=1
+	for i in $(seq 12); do LIMIT=20 on reboot > /dev/null 2>&1; ok=no; for k in $(seq 15); do sleep 2; LIMIT=20 on true 2> /dev/null && { ok=yes; break; }; done; echo "restart $i: back=$ok"; [ $ok = yes ] || bad=1; done
+	stop; [ $bad = 0 ] && echo "ALL GOOD" || { echo "SOMETHING FAILED, see $T"; exit 1; } ;;
+shot) python3 - "$2" "$T/shot.raw" <<'P'
+import os, pty, sys, time, select, struct, fcntl, termios
+pid, fd = pty.fork()
+if not pid: os.environ['TERM'] = 'xterm-256color'; os.execvp('sshpass', 'sshpass -p moonlight ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@10.7.0.57'.split())
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 100, 0, 0)); raw = b''
+def read(t):
+    global raw
+    e = time.time() + t
+    while time.time() < e:
+        if select.select([fd], [], [], .1)[0]:
+            try: raw += os.read(fd, 65536)
+            except OSError: return
+read(7); raw = b''
+for line in sys.argv[1].split('\n'):
+    for c in line + '\r': os.write(fd, c.encode()); read(.04)
+    read(3)
+open(sys.argv[2], 'wb').write(raw)
+P
+	python3 test/shot.py $T/shot.raw "$3" 100 40 ;;
+*) sed -n '2,/^D=/p' "$0" | sed '$d; s/^# \?//' ;;
+esac
