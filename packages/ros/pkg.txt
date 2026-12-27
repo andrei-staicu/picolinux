@@ -1,0 +1,5 @@
+version 1.0
+text Topics of ROS 2 as lines of text, through the micro-ROS agent
+system 1.11
+bin ros.c
+file ros.h share/ros/ros.h

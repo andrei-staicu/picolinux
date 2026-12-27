@@ -6,7 +6,7 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: 1.10, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.11, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -153,6 +153,17 @@ New boards all start as `pico.local`, so name them one after another.
     pkg update; pkg search game; pkg install life; pkg upgrade; pkg remove life
 
 There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (`packages/` has two recipes): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
+
+### Servers and applications
+    serve 7000 ./program                  # everyone who connects to port 7000 talks to the program
+    nc -l 7000                            # waits for one caller
+    pkg install station                   # writes a measurement down every few minutes, with a graph in the browser
+
+![A station in the browser](docs/station.png)
+
+(Made-up numbers.)
+
+[What to build with it](docs/ideas.md) has more: an MQTT broker, a store that speaks the protocol of Redis, a chat room.
 
 ## A desktop in the terminal
 Experimental, on the branch `desktop`. Type `desktop` on the USB console or over SSH (`ssh -t` when it is given as a command): windows, a dock and a mouse, made of characters in 256 colours, or in all colours when `COLORTERM` says so. No other cable and no program on the computer is needed.

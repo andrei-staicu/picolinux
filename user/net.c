@@ -27,12 +27,12 @@ int wifi_main(int c, char **v)
 		}
 		return 0;
 	}
-	if (!strcmp(v[1], "join") && c > 2) {
-		u32 n = strlen(v[2]);
+	if ((!strcmp(v[1], "join") || !strcmp(v[1], "own")) && c > 2) {	/* own: a network that the board makes itself; its name is marked with a 1 in front */
+		u32 n = strlen(v[2]); int own = v[1][0] == 'o';
 		if (n > 32) return fail(v[2], 22);
-		memcpy(q, "join\n", 5); memcpy(q + 5, v[2], n); q[5 + n] = '\n'; p = q + 6 + n; *p = 0;
+		memcpy(q, "join\n\1", 6); memcpy(q + 5 + own, v[2], n); n += own; q[5 + n] = '\n'; p = q + 6 + n; *p = 0;
 		if (c > 3) { if (strlen(v[3]) > 63) return fail("password", 22); memcpy(p, v[3], strlen(v[3]) + 1); }
-		else ask("Wi-Fi password (empty if none): ", p, 64, 1);
+		else ask(own ? "Password for the guests (8 or more characters, empty: open to everybody): " : "Wi-Fi password (empty if none): ", p, 64, 1);
 		if (*p && strlen(p) < 8) { ps("Wi-Fi passwords have at least 8 characters\n"); return 1; }
 		if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r);
 		if (store("/etc/wifi", q + 5, strlen(q + 5))) return 1;
@@ -47,7 +47,7 @@ int wifi_main(int c, char **v)
 	else if (!strcmp(v[1], "forget")) { sys(NR_unlink, "/etc/wifi"); return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0; }
 	else return usage();
 	for (i = 0; i < 100; i++) { nap(250); if (pico("net", b, 768) < 0 || strstr(b, ", connected") || strstr(b, ", wrong") || (i > 60 && strstr(b, "not found"))) break; }
-	ps(b); return strstr(b, ", connected") ? 0 : 1;
+	ps(b); if (strstr(b, "own network")) ps("Whoever joins it finds the page at http://192.168.4.1; there is no internet behind it.\n"); return strstr(b, ", connected") ? 0 : 1;
 }
 int passwd_main(int c, char **v)
 {
@@ -114,15 +114,46 @@ static const char *hosts(const char *name, char *ip)
 	sys(NR_close, fd); return name;
 }
 /* A TCP connection as a file descriptor, or a negative error. */
+static int attach(char slot, char *line)	/* the terminal of a call, without anything a terminal does */
+{
+	char tty[] = "/dev/hvc0"; struct termios t; int fd;
+	memcpy(line, "line ", 5); line[5] = slot; line[6] = 0; tty[8] = slot;
+	if ((fd = sys(NR_open, tty, 2 | 0400, 0)) < 0) return fd;
+	sys(NR_ioctl, fd, 0x5401, &t); t.i = t.o = t.l = 0; t.cc[6] = 0; t.cc[5] = 2; sys(NR_ioctl, fd, 0x5402, &t); return fd;
+}
+/* Sleeps until somebody calls this port; who: his address and port, 24 bytes. The port stays open for 5 s after the last call of this. */
+int welcome(const char *port, char *who)
+{
+	char q[24] = "accept ", r[40], line[8]; struct termios t; int fd; long e; u32 l = strlen(port); if (l > 5) return -22; memcpy(q + 7, port, l + 1);
+	do { if ((e = pico(q, r, sizeof r)) < 0) return e; } while (!r[0]);
+	for (l = 0; r[2 + l] && l < 23; l++) who[l] = r[2 + l]; who[l] = 0;
+	if ((fd = attach(r[0], line)) < 0) return fd;
+	sys(NR_ioctl, fd, 0x5401, &t); t.cc[6] = 1; t.cc[5] = 0; sys(NR_ioctl, fd, 0x5402, &t);	/* a read waits for something, or for the end */
+	pico(line, r, sizeof r); return fd;
+}
+/* serve [-v] PORT COMMAND..: a server out of any program: it runs once for each caller, who is its input and output */
+int serve_main(int c, char **v)
+{
+	char who[24], peer[48], *e[24], *a[1]; int fd, pid, n, loud; u32 sa[5] = { 1 }, i; char path[120]; const char *w; volatile long err = 0; (void)a;
+	loud = opts(&c, &v, "v", NULL) & 1; if (c < 2) return usage(); w = whereis(v[1], path);
+	sys(NR_sigaction, 17, sa, 0, 8);	/* who has ended is forgotten at once */
+	for (n = 0; environ[n] && n < 21; n++) e[n] = environ[n]; e[n++] = peer; e[n] = NULL;
+	for (;;) {
+		if ((fd = welcome(v[0], who)) < 0) { if (fd == -4) continue; return fail(v[0], fd); }
+		memcpy(peer, "REMOTE_ADDR=", 12); for (i = 0; who[i] && who[i] != ' '; i++) peer[12 + i] = who[i]; peer[12 + i] = 0;
+		if (loud) pf("%s\n", who), flush();
+		if (!(pid = vfork())) { sa[0] = 0; sys(NR_sigaction, 17, sa, 0, 8); sys(NR_sigaction, 1, sa, 0, 8); sys(NR_setsid); sys(NR_dup2, fd, 0); sys(NR_dup2, fd, 1); sys(NR_close, fd); sys(NR_ioctl, 0, 0x540e, 0);	/* its terminal: when the caller vanishes, the program ends, too */
+			 err = sys(NR_execve, w, v + 1, e); sys(NR_exit, 127); }
+		sys(NR_close, fd); if (err) return fail(v[1], err); if (pid < 0) nap(500);
+	}
+}
 int dial(const char *host, const char *port, char *line)
 {
-	char q[96], r[16], ip[16]; struct termios t; int i, fd; long e; u32 n, m = strlen(port); char tty[] = "/dev/hvc0"; host = hosts(host, ip); n = strlen(host);
+	char q[96], r[16], ip[16]; int i, fd; long e; u32 n, m = strlen(port); host = hosts(host, ip); n = strlen(host);
 	if (n + m > 70) return -36;
 	memcpy(q, "dial ", 5); memcpy(q + 5, host, n); q[5 + n] = ' '; memcpy(q + 6 + n, port, m + 1);
 	if ((e = pico(q, r, sizeof r)) < 0) return e;
-	memcpy(line, "line ", 5); line[5] = r[0]; line[6] = 0; tty[8] = r[0];
-	if ((fd = sys(NR_open, tty, 2 | 0400, 0)) < 0) return fd;
-	sys(NR_ioctl, fd, 0x5401, &t); t.i = t.o = t.l = 0; t.cc[6] = 0; t.cc[5] = 2; sys(NR_ioctl, fd, 0x5402, &t);
+	if ((fd = attach(r[0], line)) < 0) return fd;
 	for (i = 0; i < 100; i++) {
 		if ((e = pico(line, r, sizeof r)) < 0) break;
 		if (r[0] == 'o' || !strcmp(r, "closed")) return fd;
@@ -144,6 +175,11 @@ int say(int fd, const char *b, u32 n)
 int nc_main(int c, char **v)
 {
 	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0;
+	if (c == 3 && !strcmp(v[1], "-l")) {	/* one caller */
+		char who[24]; if ((fd = welcome(v[2], who)) < 0) return fail(v[2], fd); n = 2; p[0].fd = fd;
+		while (sys(NR_poll, p, n, -1) > 0) { if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; } if (p[0].re) { if ((r = sys(NR_read, fd, scratch, 1024)) <= 0) break; sys(NR_write, 1, scratch, r); } }
+		sys(NR_close, fd); return 0;
+	}
 	if (c != 3 && !(c == 2 && me[0] == 't')) return usage();
 	if ((fd = dial(v[1], c == 3 ? v[2] : "23", line)) < 0) return fail(v[1], fd);
 	for (p[0].fd = fd; quiet < 15; ) {	/* after the input ends, stay until it is silent for 3 s */

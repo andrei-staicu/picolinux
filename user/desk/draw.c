@@ -99,19 +99,6 @@ void begin(void) { os("\033[?1049h\033[?1002h\033[?1006h\033[?2004h\033[0m\033[2
 /* ---- the wallpaper: flat shapes, so that a whole screen costs few bytes ---- */
 static int sine(int a)	/* a: 1024 is once around; -256..256 */
 { static const u16 q[] = { 0, 50, 98, 142, 181, 213, 237, 251, 256 }; int s = 1, i; a &= 1023; if (a >= 512) a -= 512, s = -1; if (a > 256) a = 512 - a; i = a >> 5; return s * (i == 8 ? 256 : q[i] + ((q[i + 1] - q[i]) * (a & 31) >> 5)); }
-static const short drops[] = { 946, 667, 548, 817, 661, 1070, 900, 1070, 972, 962, 614, 667, 1013, 817, 596, 967, 781, 1136, 781, 660, 680, 830, 881, 830, 781, 1001 };	/* our logo, 0..1300 */
-int faces;	/* there is room for them */
-int berry(int x, int y)	/* the colour of the logo at a point, or -1 */
-{
-	int i, dx, dy, d; for (i = 24; i >= 0; i -= 2) { dx = x - drops[i]; dy = y - drops[i + 1]; d = dx * dx + dy * dy; if (d > 112 * 112) continue; if (d > 90 * 90) return BERRY + 4;
-		if (faces) { int ex = dx - (drops[i] - 781) / 6, ey = dy - (drops[i + 1] - 830) / 9; if ((ey > 4 && ey < 28 && ((ex > -48 && ex < -22) || (ex > 22 && ex < 48))) || (ey > 42 && ey < 62 && ex > -20 && ex < 20)) return BERRY + 6; }
-		dx += 40; dy += 44; if (dx * dx + dy * dy < 30 * 30) return BERRY + 5; return BERRY + (i < 18 ? i & 4 ? 2 : 1 : 0); }
-	if (y > 640 && y < 1140 && x > 600 && x < 960 && (x - 781) * (x - 781) + (y - 860) * (y - 860) < 240 * 240) return BERRY + 4;
-	/* two leaves and the stem: lenses between two circles */
-	dx = x - 640; dy = y - 360; if (dx * dx + (dy - 150) * (dy - 150) < 230 * 230 && (dx - 60) * (dx - 60) + (dy + 60) * (dy + 60) < 190 * 190 && x < 790) return dx - dy > 40 ? WALL + 10 : WALL + 11;
-	dx = x - 905; if (dx * dx + (dy - 170) * (dy - 170) < 210 * 210 && (dx + 40) * (dx + 40) + (dy + 30) * (dy + 30) < 170 * 170 && x >= 780) return WALL + 10;
-	return -1;
-}
 #include "raspberry.h"
 static int size;	/* how high it was drawn the last time */
 int raspberry(int x, int y, int w, int h)	/* its colour at a point, seen from the middle of a place of w by h, as large as there is room; 0 beside it, and in a place that is too small */
@@ -123,8 +110,7 @@ static int fruit(int x, int y)	/* it stands before a faint disc, between the bar
 { int h = 2 * (H - 1 - dock_h()), c; x -= W / 2; y -= 2 + h / 2; if ((c = raspberry(x, y, W, h))) return c; h = size * 5 / 8; return WALL + (x * x + y * y < h * h); }
 static int behind_all(int x, int y, int pw, int ph)	/* one half cell of the wallpaper */
 {
-	int c, u, v, k = ph, h0, h1, h2; if (!wallpaper) return fruit(x, y); if (wallpaper == 3) return WALL + 1;
-	{ int size = ph * 5 / 8; faces = size > 43; int cx = pw * 73 / 100, cy = ph * 41 / 100; u = (x - cx) * 1000 / size + 781; v = (y - cy) * 1000 / size + 780; if (wallpaper == 1 && u > 380 && u < 1180 && v > 200 && v < 1260 && (c = berry(u, v)) >= 0) return c; }
+	int c, v, k = ph, h0, h1, h2; if (!wallpaper) return fruit(x, y); if (wallpaper == 2) return WALL + 1;
 	h0 = k * 62 / 100 + (sine(x * 700 / pw + 300) * k / 1900) + (sine(x * 1500 / pw) * k / 5200); h1 = k * 74 / 100 + (sine(x * 900 / pw + 800) * k / 2100); h2 = k * 87 / 100 + (sine(x * 620 / pw + 80) * k / 2600);
 	if (y >= h2) return WALL + 8; if (y >= h1) return WALL + 7; if (y >= h0) return WALL + 6;
 	v = y + (x - pw / 2) * (x - pw / 2) / (pw * 3) ; c = v * 6 / (k * 70 / 100); return WALL + (c > 5 ? 5 : c);

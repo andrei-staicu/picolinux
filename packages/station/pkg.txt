@@ -1,0 +1,5 @@
+version 1.0
+text Writes a measurement down every few minutes and shows it as a graph in the browser
+system 1.11
+bin station.sh
+file index.html share/station/index.html

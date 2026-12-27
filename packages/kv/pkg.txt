@@ -1,0 +1,4 @@
+version 1.0
+text A key-value store on the network that speaks the protocol of Redis
+system 1.11
+bin kv.c

@@ -324,13 +324,13 @@ const struct app app_code = { CODE_NAME, 92, 28, copen, cdraw, ckey, cmouse, NUL
 /* ---- Settings ---- */
 static void sdraw(struct win *w, int x, int y, int cw, int ch)
 {
-	static const char *const wn[] = { "Raspberry", "Logo", "Hills", "Plain" }; char b[80]; int i, X = x + 16, Y = y + 1; (void)w; back(x, y, cw, ch);
-	text(x + 2, Y, "Appearance", TEXT | B, -1, 13); i = X; i += btn(1, i, Y, "Dark", !theme); btn(2, i, Y, "Light", theme); Y += 2; text(x + 2, Y, "Wallpaper", TEXT | B, -1, 13); { int k; for (i = X, k = 0; k < 4; k++) i += btn(3 + k, i, Y, wn[k], wallpaper == k); } Y += 2;
+	static const char *const wn[] = { "Raspberry", "Hills", "Plain" }; char b[80]; int i, X = x + 16, Y = y + 1; (void)w; back(x, y, cw, ch);
+	text(x + 2, Y, "Appearance", TEXT | B, -1, 13); i = X; i += btn(1, i, Y, "Dark", !theme); btn(2, i, Y, "Light", theme); Y += 2; text(x + 2, Y, "Wallpaper", TEXT | B, -1, 13); { int k; for (i = X, k = 0; k < 3; k++) i += btn(3 + k, i, Y, wn[k], wallpaper == k); } Y += 2;
 	text(x + 2, Y, "Wi-Fi", TEXT | B, -1, 13); text(X, Y, f.net[0] ? f.net : "not connected", TEXT, -1, cw - 18); Y++; text(X, Y, f.ip[0] ? f.ip : "no address", DIM, -1, cw - 18); Y++; btn(7, X, Y, "Look for networks", 0); Y += 2;
 	text(x + 2, Y, "Board", TEXT | B, -1, 13); fmt(b, "%d KB of %d KB in use", f.mem, f.total); text(X, Y, b, TEXT, -1, cw - 18); Y++; fmt(b, "%d \xc2\xb0""C, running for %d h %02d min", f.temp, f.up / 3600, f.up / 60 % 60); text(X, Y, b, DIM, -1, cw - 18); Y += 2;
 	text(x + 2, Y, "Desktop", TEXT | B, -1, 13); fmt(b, "%d x %d, %d KB sent", W, H, sent >> 10); text(X, Y, b, TEXT, -1, cw - 18); Y++; text(X, Y, "F1 or Ctrl-] is where the keys begin", DIM, -1, cw - 18);
 }
-static void sdo(int h) { if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 7) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects; press Enter to close'; read x", "Wi-Fi"); return; } if (h) keep_settings(); }
-static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 4); else if (k == 's') sdo(7); else nokey(w, k); }
+static void sdo(int h) { if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 6) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects; press Enter to close'; read x", "Wi-Fi"); return; } if (h) keep_settings(); }
+static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 3); else if (k == 's') sdo(7); else nokey(w, k); }
 static void smouse(struct win *w, int what, int x, int y) { if (what == DOWN) sdo(probe(w, x, y)); }
 const struct app app_set = { "Settings", 58, 17, NULL, sdraw, skey, smouse, redraw, NULL };

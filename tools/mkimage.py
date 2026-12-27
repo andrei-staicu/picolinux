@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lays boot stage, device tree, kernel, root filesystem and C library out in flash; writes .bin and .uf2."""
-import struct, sys, zlib
+import hashlib, os, struct, sys, zlib
 boot, dtb, kern, root, libc, out = sys.argv[1:]
 parts = [(0, boot, 0x7f000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0xc8000), (0x148000, libc, 0xd000), (0x155000, root, 0xab000)]
 img = bytearray()
@@ -22,4 +22,12 @@ with open(out + '.uf2', 'wb') as f:
     f.write(blk(0x10ffff00, b'\xef' * 256 + struct.pack('<I', 0x9957e304), 0, 2, 0xe48bff57, 0xa000))
     for i in range(n):
         f.write(blk(0x10000000 + i * 256, img[i*256:i*256+256], i, n, 0xe48bff59))
+# for `update`: blocks of 32 KB, each packed by itself (boot/update.c)
+B = 32768; whole = img + b'\xff' * (-len(img) % B); packed = []
+for i in range(0, len(whole), B):
+    z = zlib.compressobj(9, zlib.DEFLATED, -15); packed.append(z.compress(whole[i:i+B]) + z.flush())
+rest = struct.pack(f'<{len(packed)}I', *map(len, packed)) + b''.join(packed)
+with open(out + '.up', 'wb') as f:
+    f.write(struct.pack('<8s16sIIII', b'PICOUP01', os.environ.get('VERSION', '?').encode(), len(whole), len(packed), zlib.crc32(whole), 0) + hashlib.sha256(rest).digest() + rest)
+print(f'  update file: {72 + len(rest)} bytes')
 print(f'  flash used: {len(img)} bytes')

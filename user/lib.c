@@ -72,7 +72,7 @@ static const char errs[] =
 	"\025" "Is a directory\0" "\026" "Invalid argument\0" "\031" "Not a terminal\0"
 	"\034" "No space left on device\0" "\036" "Read-only file system\0" "\040" "Broken pipe\0"
 	"\044" "File name too long\0" "\046" "Function not implemented\0" "\047" "Directory not empty\0" "\050" "Too many levels of symbolic links\0"
-	"\107" "Not an HTTP answer\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
+	"\107" "Not an HTTP answer\0" "\142" "Address already in use\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
 	"\156" "Connection timed out\0" "\157" "Connection refused\0" "\161" "Name or service not known\0" "\177" "command not found\0";
 const char *me = "";
 static void to2(const char *what, const char *a, const char *b)	/* one line for standard error, in one piece: dmesg makes a line of each */
@@ -136,6 +136,11 @@ int cmain(int argc, char **argv, char **envp)
 	if (argc == 2 && argv[1][0] == '-' && argv[1][1] == '-' && strcmp(n, "echo") && strcmp(n, "test") && strcmp(n, "[")) {
 		if (!strcmp(argv[1] + 2, "help")) { describe(); flush(); return 0; }
 		if (!strcmp(argv[1] + 2, "version")) { pf("%s (PicoLinux %s)\n", me, VERSION); flush(); return 0; }
+	}
+	if (sys(201)) {	/* say it before the kernel does with a fault */
+		static const char pins[] = "gpio\0adc\0pwm\0i2c\0oled\0uart\0temp\0peek\0poke\0scope\0"; const char *q; u32 g[8]; long i, k;
+		for (q = pins; *q && strcmp(q, me); q += strlen(q) + 1) ;
+		if (*q) { for (k = sys(205, 8, g), i = 0; i < k && g[i] != 997; i++) ; if (i >= k) return bad("only root and members of the group gpio may use the pins"); }
 	}
 	r = APP_RUN(a)(argc, argv); flush();
 	/* let the terminal take the last bytes before it is closed */

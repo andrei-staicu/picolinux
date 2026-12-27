@@ -163,7 +163,7 @@ out:	if (n > nin) n = nin; memmove(in, in + n, nin - n); nin -= n; return 1;
 static void leave(int sig) { if (raw_) { restore(); sys(NR_ioctl, 0, 0x5402, &was); raw_ = 0; } if (sig) sys(NR_exit, 128 + sig); }
 int put_file(const char *p, const char *b, u32 n) { int fd = sys(NR_open, p, 01101, 0644); long r; if (fd < 0) return fd; r = sys(NR_write, fd, b, n); sys(NR_close, fd); return r == (long)n ? 0 : -1; }	/* a small file, without a word on the screen when it fails */
 static char *mine(char *p) { const char *h = env("HOME"); fmt(p, "%s/.desktop", h && strlen(h) < 80 ? h : "/root"); return p; }	/* what each person has chosen: dark or light, the wallpaper */
-static void settings(void) { char b[16], p[96]; long n = load(mine(p), b, 15); if (n < 2) return; if (b[0] == '1') theme = 1; if (b[1] >= '0' && b[1] <= '3') wallpaper = b[1] - '0'; }
+static void settings(void) { char b[16], p[96]; long n = load(mine(p), b, 15); if (n < 2) return; if (b[0] == '1') theme = 1; if (b[1] >= '0' && b[1] <= '2') wallpaper = b[1] - '0'; }
 void keep_settings(void) { char b[8], p[96]; fmt(b, "%d%d\n", theme, wallpaper); put_file(mine(p), b, 3); }
 int desktop_main(int c, char **v)
 {

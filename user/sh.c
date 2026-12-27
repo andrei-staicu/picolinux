@@ -26,8 +26,9 @@ static char *page(void) { char *b = (char *)sys(NR_mmap2, 0, PAGE, 3, 0x22, -1, 
 static int pending(void)		/* Ctrl-C, which is held back while the shell itself is at work */
 { u32 set[2] = { 6, 0 }; struct ts z = { 0, 0 }; if (interactive && sys(NR_sigtimedwait, set, 0, &z, 8) > 0) intr = 1, status = 130; return intr; }
 /* ---- variables (all exported) ---- */
+static char **sofar; static int nsofar;	/* A=1 B=$A: the first one counts already */
 static char *getvar(const char *n, u32 l)
-{ int i; for (i = 0; env_[i]; i++) if (!strncmp(env_[i], n, l) && env_[i][l] == '=') return env_[i] + l + 1; return NULL; }
+{ int i; for (i = nsofar; i--; ) if (!strncmp(sofar[i], n, l) && sofar[i][l] == '=') return sofar[i] + l + 1; for (i = 0; env_[i]; i++) if (!strncmp(env_[i], n, l) && env_[i][l] == '=') return env_[i] + l + 1; return NULL; }
 static void setvar(const char *kv)	/* NAME=VALUE, or NAME to remove it; the buffer is packed again */
 {
 	char *eq = strchr(kv, '='), *q = envbuf; u32 l = eq ? eq - kv : strlen(kv); int i, n = 0;
@@ -471,7 +472,7 @@ static int simple(struct cmd *c)
 	for (;;) {
 		if ((r = redir(&c->r)) < 0) return -1;
 		if (r) continue;
-		if (!(w = word())) break;
+		{ char **sa = sofar; int sn = nsofar; if (literal && c->argc && isassign((const char *)p)) sofar = c->argv, nsofar = c->argc; w = word(); sofar = sa; nsofar = sn; } if (!w) break;
 		if (t) return -1;
 		if (literal && isassign(w)) { plain(w); arg(c, w); continue; }
 		literal = 0;

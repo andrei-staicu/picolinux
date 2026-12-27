@@ -19,7 +19,7 @@ export class Cyw43 {
   private f0 = new Uint8Array(32); private f1 = new Uint8Array(0x20); private win = 0;
   private ram = new Uint8Array(512 * 1024); private core = new Map<number, number>();
   private queue: number[][] = []; private later: { t: number; f: () => void }[] = [];
-  private seq = 0; private hostSeq = 0; private pmk = ''; private sae = ''; private auth = 0; private mcast: number[] = []; private lastLine = false;
+  private seq = 0; private hostSeq = 0; private pmk = ''; private sae = ''; private auth = 0; private mcast: number[] = []; private lastLine = false; private own = { ssid: '', wsec: 0, up: false };
   readonly mac = [0x28, 0xcd, 0xc1, 0x0a, 0x0b, 0x0c];
 
   constructor(private mcu: any, aps: AP[], private send: (f: Buffer) => void, log?: (s: string) => void) {
@@ -40,7 +40,7 @@ export class Cyw43 {
     if (v === this.on) return;
     this.on = v; this.stats.resets += v ? 1 : 0; this.log(v ? 'power on' : 'power off');
     this.f0.fill(0); this.f0.set([0xad, 0xbe, 0xed, 0xfe], 0x14); this.f1.fill(0); this.win = 0; this.ram.fill(0); this.core.clear();
-    this.queue = []; this.later = []; this.seq = this.hostSeq = 0; this.joined = null; this.led = false; this.mcast = [];
+    this.queue = []; this.later = []; this.seq = this.hostSeq = 0; this.joined = null; this.led = false; this.mcast = []; this.own.up = false;
   }
   private get wide() { return (this.f0[0] & 1) !== 0; }
   private irq(force = false) {	// the line is shared with the data: set it again after every transfer
@@ -113,10 +113,10 @@ export class Cyw43 {
     this.queue.push([...le(n, 2), ...le(~n & 0xffff, 2), this.seq++ & 255, ch, 0, hl, 0, (this.hostSeq + this.credit) & 255, 0, 0, ...(ch ? [0, 0] : []), ...body]);
     this.f0[4] |= 0x20; this.irq();
   }
-  private event(type: number, status: number, o: { reason?: number; flags?: number; data?: number[] } = {}) {
+  private event(type: number, status: number, o: { reason?: number; flags?: number; data?: number[]; itf?: number } = {}) {
     const d = o.data ?? [];
     this.push(1, [0x20, 0, 0, 1, 0, 0, 0, 0, ...this.mac, ...this.mac, 0x88, 0x6c, 0x80, 1, ...be(d.length + 60, 2), 2, 0, 0x10, 0x18, 0, 1,
-      0, 2, ...be(o.flags ?? 0, 2), ...be(type, 4), ...be(status, 4), ...be(o.reason ?? 0, 4), ...be(0, 4), ...be(d.length, 4), ...this.mac, ...new Array(16).fill(0), 0, 0, ...d]);
+      0, 2, ...be(o.flags ?? 0, 2), ...be(type, 4), ...be(status, 4), ...be(o.reason ?? 0, 4), ...be(0, 4), ...be(d.length, 4), ...this.mac, ...new Array(16).fill(0), o.itf ?? 0, o.itf ?? 0, ...d]);
   }
   private packet(b: number[]) {
     const n = rd(b, 0, 2), hl = b[7], ch = b[5] & 15;
@@ -126,16 +126,16 @@ export class Cyw43 {
     if (ch === 0) { const h = b.slice(hl, hl + 16), p = b.slice(hl + 16, n); this.stats.ioctls++; this.after(this.delay, () => this.ioctl(h, p)); }
     else if (ch === 2) {
       const f = b.slice(hl + 4 + 4 * b[hl + 3], n); this.stats.tx++;
-      if (this.joined && Math.random() >= this.loss) this.send(Buffer.from(f));
+      if ((b[hl + 2] === 1 ? this.own.up : this.joined) && Math.random() >= this.loss) this.send(Buffer.from(f));
       if (this.credit < 5 || (this.hostSeq & 3) === 0) this.after(50, () => this.push(2, []));	// credit update without data
     }
   }
   receive(f: Buffer) {
-    if (!this.on || !this.joined || Math.random() < this.loss) return;
+    if (!this.on || !(this.joined || this.own.up) || Math.random() < this.loss) return;
     const mine = this.mac.every((x, i) => f[i] === x), group = f[0] & 1;
     if (!mine && !(group && (f[0] === 255 || this.mcast.join().includes([...f.subarray(0, 6)].join())))) return;
     if (this.queue.length > 24) return;		// the chip's buffers are full
-    this.stats.rx++; this.push(2, [0x20, 0, 0, 0, ...f]);
+    this.stats.rx++; this.push(2, [0x20, 0, this.own.up ? 1 : 0, 0, ...f]);
   }
   private ioctl(h: number[], p: number[]) {
     const cmd = rd(h, 0, 4), z = p.indexOf(0), name = cmd === 262 || cmd === 263 ? Buffer.from(p.slice(0, z)).toString('latin1') : '', arg = p.slice(z + 1);
@@ -151,6 +151,10 @@ export class Cyw43 {
     if (cmd === 263) {
       if (name === 'gpioout') { if (rd(arg, 0, 4) & 1) { this.led = !!(rd(arg, 4, 4) & 1); this.log('LED ' + (this.led ? 'on' : 'off')); } }
       else if (name === 'mcast_list') this.mcast = arg.slice(4, 4 + 6 * rd(arg, 0, 4));
+      // the board as an access point: whoever is on the air has joined it, and the password is only written down
+      else if (name === 'bsscfg:ssid') this.own.ssid = Buffer.from(arg.slice(8, 8 + rd(arg, 4, 4))).toString();
+      else if (name === 'bsscfg:wsec') this.own.wsec = rd(arg, 4, 4);
+      else if (name === 'bss') { this.own.up = rd(arg, 4, 4) === 1; this.after(30000, () => this.event(16, 0, { flags: this.own.up ? 1 : 0, itf: 1 })); this.log(`own network ${JSON.stringify(this.own.ssid)} ${this.own.up ? 'up' : 'down'}${this.own.wsec ? ', password ' + JSON.stringify(this.pmk) : ', open'}`); }
       else if (name === 'escan') this.scan();
       else if (name === 'country') this.log('country ' + Buffer.from(arg.slice(0, 2)).toString());
       else if (name === 'sae_password') this.sae = Buffer.from(arg.slice(2, 2 + rd(arg, 0, 2))).toString();

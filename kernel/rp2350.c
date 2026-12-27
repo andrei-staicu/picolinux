@@ -254,6 +254,8 @@ static int term_first(struct tty_port *t, struct tty_struct *tty)
 {
 	if (t != term_port)
 		tty_ldisc_flush(tty);	/* what the session before did not read */
+	if (!SHM->port[t - term_port].eof)	/* the end of an earlier connection: a program that had this terminal is still there */
+		clear_bit(TTY_OTHER_CLOSED, &tty->flags);
 	SHM->port[t - term_port].used = 1;
 	tty->winsize.ws_col = SHM->port[t - term_port].size;
 	tty->winsize.ws_row = SHM->port[t - term_port].size >> 16;
@@ -327,6 +329,8 @@ static void term_pull(int i)
 }
 
 /* Core 1 rings the inter-core doorbell for new input, drained output and init. */
+static DECLARE_WAIT_QUEUE_HEAD(heard_wq);	/* servers sleep here until somebody calls */
+static unsigned int heard;
 static irqreturn_t shm_irq(int irq, void *dev)
 {
 	int i;
@@ -340,10 +344,18 @@ static irqreturn_t shm_irq(int irq, void *dev)
 		struct port *p = &SHM->port[i];
 
 		term_pull(i);
+		if (p->gone) {
+			p->gone = 0;
+			tty_port_tty_hangup(&term_port[i], false);
+		}
 		if (p->stall && (!p->open || p->out_w - p->out_r < p->osz)) {
 			p->stall = 0;
 			tty_port_tty_wakeup(&term_port[i]);
 		}
+	}
+	if (SHM->heard != heard) {
+		heard = SHM->heard;
+		wake_up_interruptible(&heard_wq);
 	}
 	if (SHM->wake) {
 		SHM->wake = 0;
@@ -537,7 +549,9 @@ static void fpu_forget(struct thread_info *t)
 #define MPU_STACK	3		/* 0: flash, 1 and 2: devices */
 #define MPU_LAST	7
 #define FLASH_USER	0x10200000	/* /data begins here, with its keys and passwords */
-#define MMF_MAILBOX	MMF_HUGE_ZERO_PAGE	/* init and `service` asked for the mailbox; a new program does not inherit it */
+#define DATA_OFF	0x200000
+#define DATA_SIZE	0x200000
+#define MMF_MAILBOX	MMF_HUGE_ZERO_PAGE	/* init, `service` and `update` asked for the mailbox; a new program does not inherit it */
 static struct mm_struct *mpu_mm;	/* whose regions are loaded */
 static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];
 static u8 mpu_turn;
@@ -563,6 +577,11 @@ static bool mpu_vma(struct mm_struct *mm, u32 a, u32 *from, u32 *to)
 	if (test_bit(MMF_MAILBOX, &mm->flags)) {	/* the mailbox, and the pages of the connections with their commands */
 		int i;
 
+		if (a >= FLASH_USER && a < FLASH_USER + DATA_SIZE) {	/* `update` looks for its file there */
+			*from = FLASH_USER;
+			*to = FLASH_USER + DATA_SIZE;
+			return true;
+		}
 		*from = a & PAGE_MASK;
 		*to = *from + PAGE_SIZE;
 		if (*from == SHM_ADDR)
@@ -722,9 +741,9 @@ static struct notifier_block thread_nb = { .notifier_call = on_thread };
 static DEFINE_MUTEX(cmd_lock);
 
 /* ---- flash storage: core 1 does the work while Linux waits in RAM ---- */
-#define DATA_OFF	0x200000
-#define DATA_SIZE	0x200000
 #define SECTOR		4096
+#define STAGE		0x7c000	/* boot/update.h */
+#define STAGE_SIZE	0x2000
 static bool blank;	/* nothing was ever written: erasing can be skipped */
 
 static int flash_op(u32 cmd, u32 a0, u32 a1, u32 a2)
@@ -862,13 +881,67 @@ static int ctl_release(struct inode *i, struct file *f)
 /* What users other than root may ask for: the LED, the button, measuring, and calls to other computers */
 static bool ctl_harmless(const char *q)
 {
-	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0dial \0line \0scan\0newkey\0";
+	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0dial \0line \0accept \0scan\0newkey\0";
 	const char *p;
 
 	for (p = ok; *p; p += strlen(p) + 1)
 		if (!strncmp(q, p, strlen(p)))
 			return true;
 	return false;
+}
+
+/*
+ * "accept PORT [MS]": sleeps until somebody calls that port, or for so long; the answer is empty when nobody did. Others can use the device meanwhile. Both locks are held on
+ * the way in and out. A port belongs to the user who has asked for it in the last seconds.
+ */
+static int ctl_accept(struct shm *s, unsigned int port, unsigned long ms)
+{
+	static struct { u16 port, uid; unsigned long last; } own[3];
+	u16 uid = __kuid_val(current_euid());
+	int i, k = -1, ret;
+
+	if (!port || port > 65535 || (port < 1024 && !capable(CAP_NET_BIND_SERVICE)))
+		return port && port < 1024 ? -EACCES : -EINVAL;
+	for (i = 0; i < ARRAY_SIZE(own); i++) {
+		bool now = own[i].port && time_before(jiffies, own[i].last + 6 * HZ);
+
+		if (now && own[i].port == port && own[i].uid != uid && !capable(CAP_NET_ADMIN))
+			return -EADDRINUSE;
+		if (!now || own[i].port == port)
+			k = k < 0 || own[i].port == port ? i : k;
+	}
+	if (k < 0)
+		return -EMFILE;
+	own[k].port = port;
+	own[k].uid = uid;
+	for (;;) {
+		unsigned int seen = s->heard;
+		long e;
+
+		own[k].last = jiffies;
+		snprintf(s->req, sizeof(s->req), "accept %u", port);
+		s->reply[0] = 0;
+		ret = request(s);
+		if (ret || s->reply[0] || !ms)
+			return ret;
+		mutex_unlock(&cmd_lock);
+		mutex_unlock(&req_lock);
+		e = wait_event_interruptible_timeout(heard_wq, s->heard != seen,
+						     min(msecs_to_jiffies(ms), (unsigned long)HZ));
+		ms = ms == ULONG_MAX ? ms : ms > 1000 ? ms - 1000 : 0;
+		mutex_lock(&req_lock);
+		mutex_lock(&cmd_lock);
+		if (e < 0)
+			return -EINTR;
+	}
+}
+
+static int ctl_accept_req(struct shm *s)
+{
+	char *e;
+	unsigned int port = simple_strtoul(s->req + 7, &e, 10);
+
+	return ctl_accept(s, port, *e == ' ' ? simple_strtoul(e + 1, NULL, 10) : ULONG_MAX);
 }
 
 static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t *p)
@@ -902,6 +975,22 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		ret = data_erase(&data_mtd, &e);
 		return ret ? ret : n;
 	}
+	if (!strncmp(s->req, "stage ", 6)) {	/* where the pieces of a new version lie, for the boot stage; the word by which it knows the record comes last */
+		const char __user *from = (const char __user *)simple_strtoul(s->req + 6, NULL, 16);
+		u32 o = STAGE_SIZE;
+		u8 page[256] __aligned(4);
+
+		ret = flash_op(CMD_ERASE, STAGE, 0, 0) || flash_op(CMD_ERASE, STAGE + SECTOR, 0, 0) ? -EIO : 0;
+		while (o && !ret) {
+			o -= sizeof(page);
+			if (copy_from_user(page, from + o, sizeof(page)))
+				ret = -EFAULT;
+			else if (flash_op(CMD_PROG, STAGE + o, (u32)page, sizeof(page)))
+				ret = -EIO;
+		}
+		mutex_unlock(&cmd_lock);
+		return ret ? ret : n;
+	}
 	if (!strcmp(s->req, "button")) {	/* shares a wire with the flash chip */
 		s->reply[0] = '0' + flash_op(CMD_BUTTON, 0, 0, 0);
 		s->reply[1] = 0;
@@ -918,8 +1007,8 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		}
 		snprintf(s->req + n, 12, " %lu", (unsigned long)f->private_data);
 	}
-	ret = request(s);
-	if (!ret && !strncmp(s->req, "dial ", 5) && s->reply[0] > '0' && s->reply[0] < '0' + NPORT)
+	ret = strncmp(s->req, "accept ", 7) ? request(s) : ctl_accept_req(s);
+	if (!ret && (!strncmp(s->req, "dial ", 5) || !strncmp(s->req, "accept ", 7)) && s->reply[0] > '0' && s->reply[0] < '0' + NPORT)
 		term_owner[s->reply[0] - '0'] = __kuid_val(current_euid());
 	mutex_unlock(&cmd_lock);
 	f->f_pos = 0;

@@ -1,0 +1,4 @@
+version 1.0
+text An MQTT broker for sensors, scripts and Home Assistant
+system 1.11
+bin mqttd.c

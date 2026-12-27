@@ -34,6 +34,7 @@ int strncmp(const char *a, const char *b, size_t n) { while (n && *a && *a == *b
 int isupper(int c) { return c >= 'A' && c <= 'Z'; } int islower(int c) { return c >= 'a' && c <= 'z'; } int isalpha(int c) { return isupper(c) || islower(c); } int isdigit(int c) { return c >= '0' && c <= '9'; }
 int isalnum(int c) { return isalpha(c) || isdigit(c); } int isspace(int c) { return c == ' ' || (c >= 9 && c <= 13); } int isxdigit(int c) { return isdigit(c) || ((c | 32) >= 'a' && (c | 32) <= 'f'); } int isprint(int c) { return c >= 32 && c < 127; } int ispunct(int c) { return c > 32 && c < 127 && !isalnum(c); }
 int toupper(int c) { return islower(c) ? c - 32 : c; } int tolower(int c) { return isupper(c) ? c + 32 : c; }
+int strncasecmp(const char *a, const char *b, size_t n) { for (; n; n--, a++, b++) { int x = tolower((unsigned char)*a), y = tolower((unsigned char)*b); if (x != y || !x) return x - y; } return 0; }
 int strcasecmp(const char *a, const char *b) { while (*a && tolower((u8)*a) == tolower((u8)*b)) a++, b++; return tolower((u8)*a) - tolower((u8)*b); }
 char *strcpy(char *d, const char *s) { char *r = d; while ((*d++ = *s++)) ; return r; }
 char *strncpy(char *d, const char *s, size_t n) { char *r = d; while (n && *s) *d++ = *s++, n--; while (n--) *d++ = 0; return r; }
@@ -263,6 +264,20 @@ struct dirent *readdir(struct dir *d) { u8 *r; if (d->at >= d->n) { int n = SYS(
 int closedir(struct dir *d) { int r = close(d->fd); free(d); return r; }
 /* ---- the board ---- */
 int pico(const char *q, char *r, int max) { int fd = open("/dev/pico", 2, 0), n; if (fd < 0) return -1; n = write(fd, q, strlen(q)); if (n >= 0 && r) { n = read(fd, r, max - 1); r[n > 0 ? n : 0] = 0; } close(fd); return n; }
+/* calls to and from other computers: file descriptors as any other, for read, write, poll and close */
+static int call_(int slot, int wait)	/* the terminal that stands for the call, without what terminals do; wait: until it is through, or refused */
+{
+	char tty[] = "/dev/hvc0", line[] = "line 0", r[16]; unsigned int t[16]; int fd, i; tty[8] = line[5] = slot; if ((fd = open(tty, 2 | 0400, 0)) < 0) return -1;
+	ioctl(fd, 0x5401, t); t[0] = t[1] = t[3] = 0; ((unsigned char *)t)[17 + 5] = 0; ((unsigned char *)t)[17 + 6] = 1; ioctl(fd, 0x5402, t);
+	for (i = 0; i < 100; i++) { if (pico(line, r, 16) < 0 || r[0] == 'f') break; if (r[0] != 'c' || r[1] == 'l') return fd; if (!wait) return fd; usleep(100000); }
+	close(fd); return -1;
+}
+int net_connect(const char *host, int port) { char q[100], r[16]; if (snprintf32(q, 100, "dial %s %d", host, port) > 90 || pico(q, r, 16) < 0) return -1; return call_(r[0], 1); }
+int net_accept(int port, char *who, int room, int ms)
+{
+	char q[32], r[40]; int fd; snprintf32(q, 32, ms < 0 ? "accept %d" : "accept %d %d", port, ms); r[0] = 0; if (pico(q, r, 40) < 0) return -1; if (!r[0]) return -2;
+	if (who && room > 0) { int i; for (i = 0; i < room - 1 && r[2 + i]; i++) who[i] = r[2 + i]; who[i] = 0; } fd = call_(r[0], 0); return fd;
+}
 #define R(a) (*(volatile u32 *)(a))
 void gpio_mode(int p, int m)	/* 0 in, 1 out, 2 in with pull-up, 3 in with pull-down */
 { if (p < 0 || p > 28 || (p > 22 && p < 26)) return; R(m == 1 ? 0xd0000038 : 0xd0000040) = 1u << p; R(0x40038004 + p * 4) = 0x52 | (m == 2 ? 8 : m == 3 ? 4 : 0); R(0x40028004 + p * 8) = 5; }

@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Station</title>
+<style>:root{--bg:#fff8fb;--ink:#3a0d24;--line:#e8c9d8;--a:#b3124f;--dim:#8a6577}@media(prefers-color-scheme:dark){:root{--bg:#1d0a14;--ink:#ffe9f2;--line:#4a2135;--a:#ff5c9e;--dim:#c39aad}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:900px;padding:28px 20px;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}h1{font-size:18px;margin:0;font-weight:600}
+.now{font-size:64px;line-height:1.1;font-weight:700;color:var(--a);font-variant-numeric:tabular-nums}.row{display:flex;gap:28px;flex-wrap:wrap;color:var(--dim);margin:6px 0 18px}.row b{color:var(--ink);font-variant-numeric:tabular-nums}
+svg{width:100%;height:auto;display:block;touch-action:none}nav{margin:18px 0 0;display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}button[aria-pressed=true]{background:var(--a);border-color:var(--a);color:var(--bg)}
+text{fill:var(--dim);font:13px system-ui,sans-serif}a{color:inherit}</style>
+<h1 id="h">Station</h1><div class="now" id="now">…</div><div class="row"><span>lowest <b id="lo"></b></span><span>highest <b id="hi"></b></span><span>average <b id="av"></b></span><span id="at"></span></div>
+<svg id="g" viewBox="0 0 860 340" role="img" aria-label="Graph of the measurements"></svg><nav id="n"></nav><p style="color:var(--dim);margin-top:26px"><a href="data.csv">All numbers as text</a></p>
+<script>
+const $=i=>document.getElementById(i),R=[['6 hours',21600],['1 day',86400],['1 week',604800],['all',1e12]];let D=[],r=1,k=1;const f=(v,s)=>v.toFixed(s>=20?0:s>=2?1:2),two=n=>String(n).padStart(2,'0');
+function clock(t,long){const d=new Date(t*1e3);return (long?d.getDate()+'.'+(d.getMonth()+1)+'. ':'')+two(d.getHours())+':'+two(d.getMinutes())}
+function draw(m){if(!D.length){$('now').textContent='no data yet';return}const end=D[D.length-1][0],p=D.filter(d=>d[0]>=end-R[r][1]&&isFinite(d[k])),v=p.map(d=>d[k]);let lo=Math.min(...v),hi=Math.max(...v),s=hi-lo;
+$('now').textContent=f(v[v.length-1],s<1?1:s);$('lo').textContent=f(lo,s);$('hi').textContent=f(hi,s);$('av').textContent=f(v.reduce((a,b)=>a+b,0)/v.length,s);$('at').textContent='at '+clock(end,1);
+if(s<.5){lo-=.5;hi+=.5}else{lo-=s*.08;hi+=s*.08}const t0=p[0][0],t1=Math.max(end,t0+60),X=t=>54+(t-t0)/(t1-t0)*796,Y=y=>300-(y-lo)/(hi-lo)*280;let o='';
+const st=[1,2,2.5,5,10].map(x=>x*10**Math.floor(Math.log10((hi-lo)/4))).find(x=>(hi-lo)/x<=5)||1;for(let y=Math.ceil(lo/st)*st;y<=hi;y+=st)o+=`<path d="M54 ${Y(y)}H850" stroke="var(--line)"/><text x="46" y="${Y(y)+4}" text-anchor="end">${+y.toFixed(2)}</text>`;
+for(let i=0;i<5;i++){const t=t0+(t1-t0)*i/4;o+=`<text x="${X(t)}" y="326" text-anchor="${i?i==4?'end':'middle':'start'}">${clock(t,t1-t0>86400)}</text>`}
+const q=Math.max(1,p.length/800|0),l=p.filter((_,i)=>i%q==0||i==p.length-1).map(d=>X(d[0]).toFixed(1)+' '+Y(d[k]).toFixed(1));o+=`<path d="M${l.join('L')}L${X(end)} 300L${X(t0)} 300Z" fill="var(--a)" opacity=".12"/><path d="M${l.join('L')}" fill="none" stroke="var(--a)" stroke-width="2.5" stroke-linejoin="round"/>`;
+if(m!=null){const t=t0+(m-54)/796*(t1-t0),c=p.reduce((a,b)=>Math.abs(b[0]-t)<Math.abs(a[0]-t)?b:a),x=X(c[0]);o+=`<path d="M${x} 18V300" stroke="var(--a)" opacity=".4"/><circle cx="${x}" cy="${Y(c[k])}" r="5" fill="var(--a)"/><text x="${x>700?x-10:x+10}" y="14" text-anchor="${x>700?'end':'start'}" style="fill:var(--ink);font-weight:600">${f(c[k],s)} at ${clock(c[0],1)}</text>`}$('g').innerHTML=o}
+R.forEach((x,i)=>{const b=document.createElement('button');b.textContent=x[0];b.onclick=()=>{r=i;for(const c of $('n').children)c.setAttribute('aria-pressed',c==b);draw()};b.setAttribute('aria-pressed',i==r);$('n').append(b)});
+$('g').onpointermove=e=>{const b=$('g').getBoundingClientRect();draw(Math.min(850,Math.max(54,(e.clientX-b.left)/b.width*860)))};$('g').onpointerleave=()=>draw();
+async function get(){try{const t=await(await fetch('data.csv')).text();D=t.trim().split('\n').map(l=>l.split(' ').map(Number)).filter(d=>d.length>1&&d[0]>1e9);draw()}catch(e){}}$('h').textContent=location.hostname||'Station';get();setInterval(get,60000)
+</script></html>
