@@ -93,15 +93,16 @@ static void resume(void)
 }
 static const char *version(const char *name, char *to)	/* of what is installed */
 { char *q; if (load(cat3(DB, DIR "db/", name, ""), to, 64) <= 0) return NULL; q = strchr(to, '\n'); if (q) *q = 0; return to; }
-static int hashed(const char *f, const char *want)	/* is this its SHA-256? */
+static int hashed_from(int fd, const char *want)	/* is this the SHA-256 of what follows? */
 {
-	u32 h[8], n = 0, len = 0, i; u8 b[64]; char *d = L1; long r; int fd = sys(NR_open, f, 0, 0); if (fd < 0) return 0;
+	u32 h[8], n = 0, len = 0, i; u8 b[64]; char *d = L1; long r; if (fd < 0) return 0;
 	memcpy(h, shak + 64, 32);
 	while ((r = sys(NR_read, fd, d, 512)) > 0) for (len += r, i = 0; i < (u32)r; i++) { b[n++] = d[i]; if (n == 64) sha256(h, b), n = 0; }
 	sys(NR_close, fd); b[n++] = 0x80; if (n > 56) { memset(b + n, 0, 64 - n); sha256(h, b); n = 0; }
 	memset(b + n, 0, 64 - n); for (i = 0; i < 4; i++) b[63 - i] = len << 3 >> 8 * i; b[59] = len >> 29; sha256(h, b);
 	for (i = 0; i < 32; i++) { u8 x; if (unhex(&x, want + 2 * i, 1) || x != (u8)(h[i / 4] >> (24 - i % 4 * 8))) return 0; } return 1;
 }
+static int hashed(const char *f, const char *want) { return hashed_from(sys(NR_open, f, 0, 0), want); }
 /* Lines of the list: NAME|VERSION|SIZE|SHA256|OLDEST SYSTEM|NEEDS|TEXT */
 static char *entry(char *p, char **f)	/* the seven fields of the next line, copied to L1; NULL at the end */
 {
@@ -198,3 +199,4 @@ int pkg_main(int c, char **v)
 	if (!strcmp(k, "files") && c > 2) { if (!good(v[2]) || !(p = whole(cat3(DB, DIR "db/", v[2], "")))) return say2(v[2], "not installed"); for (i = 0; *p; i++, p = f[0]) { f[0] = line(p); if (i > 2) pf("/usr/local/%s\n", p); } return 0; }
 	return usage();
 }
+#include "update.c"

@@ -8,7 +8,7 @@ ok "without" "$($S 'su - bob -c "id; pwd; whoami"' | xargs)" "uid=1001(bob) gid=
 ok "files belong to who makes them" "$($S 'su - ana -c "echo hi > x; ls -l x"' | awk '{ print $1, $3, $4 }')" "-rw-r--r-- ana ana"
 for c in "cat /etc/wifi" "cat /etc/ssh_password" "echo x >> /etc/profile" "echo x > /home/ana/y" "ls /root" "kill -9 1" "reboot" "hostname x" "service" "passwd < /dev/null" "wifi off" "web on" "cat /dev/hvc1" "date -s 2020-01-01" "mount" "su - ana -c id" "sudo id" "adduser eve" "chown bob /home/ana/x" "rm /home/ana/x" "echo x > /dev/kmsg" "echo x > /etc/crontabs/root" "sshkey"; do
 	r=$($S "su - bob -c '$c' > /tmp/o 2>&1; echo \$?"); case "$c" in mount|sshkey) continue;; esac; [ "$r" != 0 ] && echo "ok   bob cannot: $c" || { echo "FAIL bob can: $c, $($S 'head -3 /tmp/o')"; bad=1; }; done
-ok "bob's pins" "$($S 'su - bob -c "gpio 15 1; echo \$?; temp > /dev/null; echo \$?"' 2> /dev/null | grep -v Segm | xargs)" "1 1"
+ok "bob's pins" "$($S 'su - bob -c "gpio 15 1; echo \$?; temp > /dev/null; echo \$?"' | grep -v gpio: | xargs)" "1 1"
 ok "ana's pins" "$($S 'su - ana -c "gpio 15 1; temp > /dev/null; echo \$?"' | tail -1)" 0
 ok "a user compiles and runs" "$($S 'su - bob -c "echo print 6 \* 7 > a.lyne; picolyne a.lyne; cp /usr/share/examples/life.c .; cc hello.c 2> /dev/null | head -1"' | head -1)" 42
 ok "and calls other computers" "$($S 'su - bob -c "ping -c 1 '"${1%.*}.1"' | grep -c time="')" 1

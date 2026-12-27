@@ -11,12 +11,14 @@ mcu.loadFirmware(uf2, { initChip: false });
 if (process.env.GARBAGE) for (let i = 0x200000; i < 0x400000; i++) mcu.flash[i] = (i * 2654435761) >>> 24; // leftovers of another firmware
 if (process.env.NOISE) { let x = +process.env.NOISE | 1; for (const m of [mcu.sram, mcu.usbDPRAM]) for (let i = 0; i < m.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; m[i] = x >>> 11; } } // RAM as it wakes up on a real chip
 if (mcu.adc?.channelValues) mcu.adc.channelValues[4] = 876; // the temperature sensor at about 27 C
-if (process.env.FLASHIN) mcu.flash.set(fs.readFileSync(process.env.FLASHIN).subarray(0x200000, 0x400000), 0x200000);
+// WHOLE=1: FLASHIN and the power cut are about all of the flash, not only /data; WORD: what the cut waits for instead of GO
+const LOW = process.env.WHOLE ? 0 : 0x200000, WORD = process.env.WORD || 'GO';
+if (process.env.FLASHIN) mcu.flash.set(fs.readFileSync(process.env.FLASHIN).subarray(LOW, 0x400000), LOW);
 // CUT=ms: lose power that long after the word GO appears, with the last flash operation half done
 const CUT = +(process.env.CUT || 0); let cutAt = Infinity, before: Uint8Array | null = null;
 function cutPower() {
   const f = mcu.flash as Uint8Array, torn = []; let n = 0;
-  for (let i = 0x200000; i < 0x400000; i++) if (f[i] !== before![i - 0x200000]) { n++; const old = before![i - 0x200000]; if (Math.random() < 0.5) f[i] = Math.random() < 0.5 ? old : old ^ ((old ^ f[i]) & (Math.random() * 256)); }
+  for (let i = LOW; i < 0x400000; i++) if (f[i] !== before![i - LOW]) { n++; const old = before![i - LOW]; if (Math.random() < 0.5) f[i] = Math.random() < 0.5 ? old : old ^ ((old ^ f[i]) & (Math.random() * 256)); }
   if (process.env.FLASHOUT) fs.writeFileSync(process.env.FLASHOUT, f.subarray(0, 0x400000));
   process.stderr.write(`\n[power cut at ${simt()}, ${n} bytes were being written]\n`); process.exit(0);
 }
@@ -73,6 +75,7 @@ const E_STK = !!process.env.STK, E_TRACE = !!process.env.TRACE, FAST = !E_STK &&
 const lowpc = new Map<number, number>(), lowst = new Map<number, string>(), ulow = new Map<number, number>();
 const lows = new Uint16Array(128).fill(4096);
 let c1low = 1e9;
+if (process.env.FLASHOUT) process.on('SIGUSR2', () => fs.writeFileSync(process.env.FLASHOUT!, mcu.flash.subarray(0, 0x400000)));	// the flash and
 if (process.env.DUMP) process.on('SIGUSR2', () => fs.writeFileSync(process.env.DUMP!, Buffer.from(mcu.sram))); // the RAM, at any time
 function step1() { if (E_LIVE) liveStep(); if (E_STK) { const q = (mcu.core[1].registers ?? mcu.core[1].regs).r[13] >>> 0; if (q >= 0x20081000 && q < 0x20082000 && q < c1low) c1low = q; const c = mcu.core[0]; const r = c.registers ?? c.regs; if (r.ipsr) { const sp = r.r[13] >>> 0; if (sp >= 0x20000000 && sp < 0x2007b000) { const p = (sp - 0x20000000) >>> 12; if ((sp & 4095) < lows[p] && (sp & 4095)) { lows[p] = sp & 4095; if ((sp & 4095) < 2300) { lowpc.set(p, c.PC); if (c.PC !== 0) lowst.set(p, [...Array(300)].map((_, i) => mcu.readUint32((sp & ~3) + 4 * i)).filter((w: number) => (w & 1) && w > 0x10080000 && w < 0x10140000).slice(0, 60).map((w: number) => (w - 1).toString(16)).join(' ')); } } } } else { const sp = r.r[13] >>> 0; if (sp >= 0x20028000 && sp < 0x2007b000) { const t = mcu.sram; ulow.set(sp >>> 13, Math.min(ulow.get(sp >>> 13) ?? 1e9, sp & 8191)); } } } if (km) { const n = km.get(mcu.core[0].PC); if (n) { const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; kml.push([n, r[0] >>> 0, r[1] >>> 0, r[2] >>> 0, (r[14] >>> 0).toString(16)].join(' ')); } }
   if (ub && mcu.core[0].PC >= +(process.env.UB0 || 0x10180000) && mcu.core[0].PC < +(process.env.UB1 || 0x10200000)) { ub--; if (process.env.UMEM) { const sp = (mcu.core[0].registers ?? mcu.core[0].regs).r[13]; process.stderr.write('mem ' + sp.toString(16) + ': ' + Array.from({ length: 20 }, (_, i) => mcu.readUint32(sp + i * 4).toString(16)).join(' ') + '\n'); } const r = (mcu.core[0].registers ?? mcu.core[0].regs).r; process.stderr.write(mcu.core[0].PC.toString(16) + ' ' + [...r].map((x: number, i: number) => `r${i}=${(x >>> 0).toString(16)}`).join(' ') + '\n'); }
@@ -115,8 +118,8 @@ function batch() {
     }
     else if (STRICT) for (let i = 0; i < 20000; i++) { mcu.step(); strict(); }
     else for (let i = 0; i < 20000; i++) step1();
-    if (CUT) { const changed = () => { for (let i = 0; i < 0x200000; i += 4) if (mcu.flash[0x200000 + i] !== before![i] || mcu.flash[0x200001 + i] !== before![i + 1]) return true; return false; };
-      if (cutAt === Infinity && out.includes('\nGO')) cutAt = mcu.clock.nanos + CUT * 1e6; if (mcu.clock.nanos >= cutAt && (CUT % 4 === 0 || changed())) cutPower(); before = Uint8Array.from(mcu.flash.subarray(0x200000, 0x400000)); }
+    if (CUT) { if (cutAt === Infinity && out.includes('\n' + WORD)) cutAt = mcu.clock.nanos + CUT * 1e6;
+      if (mcu.clock.nanos >= cutAt && (CUT % 4 === 0 || Buffer.compare(mcu.flash.subarray(LOW, 0x400000), before!))) cutPower(); before = Uint8Array.from(mcu.flash.subarray(LOW, 0x400000)); }
     if (net) net();
     if (hold > 0) hold--; else if (q.length) { const b = q.shift()!; if (b === 0xfe) hold = 200; else { cdc.sendSerialByte(b); for (let z = 0; z < 60 && q.length > 200 && q[0] !== 0xfe; z++) cdc.sendSerialByte(q.shift()!); } }
   }

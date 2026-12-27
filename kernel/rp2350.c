@@ -549,7 +549,9 @@ static void fpu_forget(struct thread_info *t)
 #define MPU_STACK	3		/* 0: flash, 1 and 2: devices */
 #define MPU_LAST	7
 #define FLASH_USER	0x10200000	/* /data begins here, with its keys and passwords */
-#define MMF_MAILBOX	MMF_HUGE_ZERO_PAGE	/* init and `service` asked for the mailbox; a new program does not inherit it */
+#define DATA_OFF	0x200000
+#define DATA_SIZE	0x200000
+#define MMF_MAILBOX	MMF_HUGE_ZERO_PAGE	/* init, `service` and `update` asked for the mailbox; a new program does not inherit it */
 static struct mm_struct *mpu_mm;	/* whose regions are loaded */
 static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];
 static u8 mpu_turn;
@@ -575,6 +577,11 @@ static bool mpu_vma(struct mm_struct *mm, u32 a, u32 *from, u32 *to)
 	if (test_bit(MMF_MAILBOX, &mm->flags)) {	/* the mailbox, and the pages of the connections with their commands */
 		int i;
 
+		if (a >= FLASH_USER && a < FLASH_USER + DATA_SIZE) {	/* `update` looks for its file there */
+			*from = FLASH_USER;
+			*to = FLASH_USER + DATA_SIZE;
+			return true;
+		}
 		*from = a & PAGE_MASK;
 		*to = *from + PAGE_SIZE;
 		if (*from == SHM_ADDR)
@@ -734,9 +741,9 @@ static struct notifier_block thread_nb = { .notifier_call = on_thread };
 static DEFINE_MUTEX(cmd_lock);
 
 /* ---- flash storage: core 1 does the work while Linux waits in RAM ---- */
-#define DATA_OFF	0x200000
-#define DATA_SIZE	0x200000
 #define SECTOR		4096
+#define STAGE		0x7c000	/* boot/update.h */
+#define STAGE_SIZE	0x2000
 static bool blank;	/* nothing was ever written: erasing can be skipped */
 
 static int flash_op(u32 cmd, u32 a0, u32 a1, u32 a2)
@@ -966,6 +973,22 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		blank = true;
 		mutex_unlock(&cmd_lock);
 		ret = data_erase(&data_mtd, &e);
+		return ret ? ret : n;
+	}
+	if (!strncmp(s->req, "stage ", 6)) {	/* where the pieces of a new version lie, for the boot stage; the word by which it knows the record comes last */
+		const char __user *from = (const char __user *)simple_strtoul(s->req + 6, NULL, 16);
+		u32 o = STAGE_SIZE;
+		u8 page[256] __aligned(4);
+
+		ret = flash_op(CMD_ERASE, STAGE, 0, 0) || flash_op(CMD_ERASE, STAGE + SECTOR, 0, 0) ? -EIO : 0;
+		while (o && !ret) {
+			o -= sizeof(page);
+			if (copy_from_user(page, from + o, sizeof(page)))
+				ret = -EFAULT;
+			else if (flash_op(CMD_PROG, STAGE + o, (u32)page, sizeof(page)))
+				ret = -EIO;
+		}
+		mutex_unlock(&cmd_lock);
 		return ret ? ret : n;
 	}
 	if (!strcmp(s->req, "button")) {	/* shares a wire with the flash chip */

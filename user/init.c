@@ -34,6 +34,8 @@ static void __attribute__((noinline)) storage(void)
 		ps("Preparing /data for first use (up to half a minute)...\n"); flush();
 		if (pico("format", NULL, 0) < 0 || (r = sys(NR_mount, "mtd:data", "/data", "jffs2", 0x400, 0)) < 0) { fail("/data", r); return; }
 	}
+	if (load("/data/.update", b, 25) >= 24) { b[24] = 0; pf(strcmp(b + 8, VERSION) ? "The update to %s did not take place.\n" : "This is the new version, %s.\n", b + 8); flush(); }	/* what `update` had left for the boot stage */
+	sys(NR_unlink, "/data/.update");
 	sys(NR_mkdir, "/data/etc", 0755); sys(NR_mkdir, "/data/root", 0700); sys(NR_mkdir, "/data/home", 0755);
 	if (sys(NR_mkdir, "/data/local", 0755) >= 0) sys(NR_mkdir, "/data/local/bin", 0755);
 	/* a new version of the system may bring new files, but leaves alone what is there */
