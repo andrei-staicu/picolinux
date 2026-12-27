@@ -236,16 +236,16 @@ static u32 prep(u32 i, struct state *s)	/* what is at the beginning of a line an
  * draw: prints it. hit: a column; its link comes back in *who. */
 static u32 line(u32 i, struct state *s, int draw, int hit, int *who)
 {
-	struct state t, b; u32 j, end = 0, brk = 0, c; int x, k, w; i = j = prep(i, s); t = b = *s; x = s->in; if (x > W / 2) x = W / 2;
+	struct state t, b; int glue = 0; u32 j, end = 0, brk = 0, c; int x, k, w; i = j = prep(i, s); t = b = *s; x = s->in; if (x > W / 2) x = W / 2;
 	for (; ; ) {
 		u32 a = j; if (j >= P->n) { end = P->n; break; } c = letter(&j);
 		if (c == '\n') { end = j; break; }
 		if (c == ITEM) { t.item = ((at(j) & 63) << 6 | (at(j + 1) & 63)) + 1; j += 2; continue; }
-		if (c == FIELD) { w = field_wide(item((at(j) & 63) << 6 | (at(j + 1) & 63))); j += 2; if (x + w > W && x > s->in) { end = a; break; } x += w; brk = j; b = t; continue; }
+		if (c == FIELD) { w = field_wide(item((at(j) & 63) << 6 | (at(j + 1) & 63))); j += 2; if (x + w > W && x > s->in) { end = a; break; } x += w; glue = w == 3; if (!glue) brk = j, b = t; continue; }	/* a small button stays with its name */
 		if (c == IN) { t.in = at(j++) - 0x40; continue; } if (c == RULE) { x = W; continue; }
 		if (c < 32) { if (c == OFF) t.item = 0; else if (c == BOLD || c == THIN) t.bold = c == BOLD; else if (c == PRE || c == FLOW) t.pre = c == PRE; else if (c == HEAD || c == PLAIN) t.head = c == HEAD; continue; }
 		w = wide(c); if (x + w > W) { if (c == ' ' && !t.pre) { end = j; break; } if (brk && !t.pre) end = brk, t = b; else end = a; break; }
-		x += w; if (c == ' ' || c == '-') brk = j, b = t;
+		x += w; if ((c == ' ' && !glue) || c == '-') brk = j, b = t; glue = 0;
 	}
 	if (draw || who) {
 		struct state d = *s; x = s->in > W / 2 ? W / 2 : s->in; if (draw) { for (k = 0; k < x; k++) pc(' '); colour(&d, d.item ? d.item - 1 : -1); }
