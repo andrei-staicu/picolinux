@@ -535,14 +535,27 @@ static int echo_send(const char *q)	/* ADDRESS NUMBER */
 	h->chksum = inet_chksum(h, p->len); echo.sent = time_us_32() | 1;
 	r = ip4_output(p, NULL, &ip, 64, 0, IP_PROTO_ICMP); pbuf_free(p); return r ? -101 : 0;
 }
-/* Looks at every packet that arrives. It takes only the first one of a new SSH connection, from an address that has to
+/* Packets lie in PBUF_POOL_SIZE places, also those whose data waits until a program reads it. When these take all of
+ * them, no acknowledgement can come in any more, so nothing goes out, the programs do not read on, and everybody waits for
+ * everybody. So some places stay free: what is over is dropped here, and the sender sends it again later. */
+static bool too_much(const struct ip_hdr *i, const struct tcp_hdr *t, const struct pbuf *p)
+{
+	int all = 0, own = 0, k; if (lwip_ntohs(IPH_LEN(i)) <= IPH_HL_BYTES(i) + TCPH_HDRLEN_BYTES(t)) return false;	/* no data: it does not stay */
+	#define HELD(P, Q) do { k = (Q) ? pbuf_clen(Q) : 0; all += k; if ((P) && (P)->remote_port == lwip_ntohs(t->src) && (P)->local_port == lwip_ntohs(t->dest) && ip4_addr_get_u32(ip_2_ip4(&(P)->remote_ip)) == i->src.addr) own = k; } while (0)
+	for (int j = 0; j < NSLOT; j++) HELD(conn[j].pcb, conn[j].q);
+	for (int j = 0; j < NWEB; j++) HELD(web[j].pcb, web[j].q);
+	return all >= (own ? PBUF_POOL_SIZE - 5 : PBUF_POOL_SIZE - 3);	/* who has nothing waiting comes first */
+}
+/* Looks at every packet that arrives. It takes only what there is no room for, and the first one of a new SSH connection, from an address that has to
  * wait and that was told so a moment ago: answering each of a hundred attempts would leave no connection to others. */
 int net_ip4_input(struct pbuf *p, struct netif *n)
 {
 	const struct ip_hdr *i = p->payload; const struct icmp_echo_hdr *h = (const void *)((const uint8_t *)i + IPH_HL_BYTES(i));
 	if (echo.sent && p->len >= IP_HLEN + sizeof *h && IPH_PROTO(i) == IP_PROTO_ICMP && h->type == ICMP_ER && h->id == 0x4c50 && h->seqno == echo.seq) echo.took = time_us_32() - echo.sent, echo.ttl = IPH_TTL(i), echo.sent = 0;
 	const struct tcp_hdr *t = (const void *)h;
-	if (IPH_PROTO(i) == IP_PROTO_TCP && p->len >= IPH_HL_BYTES(i) + TCP_HLEN && t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))) { pbuf_free(p); return 1; }
+	if (IPH_PROTO(i) != IP_PROTO_TCP || p->len < IPH_HL_BYTES(i) + TCP_HLEN) return 0;
+	if (too_much(i, t, p)) { pbuf_free(p); return 1; }
+	if (t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))) { pbuf_free(p); return 1; }
 	return 0;
 }
 
