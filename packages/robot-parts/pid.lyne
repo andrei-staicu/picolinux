@@ -1,0 +1,26 @@
+# A PID controller for a loop with a fixed step.
+#   c = pid.Pid(0.05, 0.4)               # kp, ki, kd; also low=, high= for the output (-100, 100) and dt= for the step (0.02 s)
+#   every 20 ms: motor.set(m, pid.step(c, 800, speed), 100)
+# The sum stops growing while the output is at its limit; kd looks at what is measured, so a new target makes no jump.
+record Pid:
+    kp = 1.0
+    ki = 0.0
+    kd = 0.0
+    low = -100.0
+    high = 100.0
+    dt = 0.02
+    sum = 0.0
+    last = 0.0
+    ran = false
+def reset(c):
+    c.sum = 0
+    c.ran = false
+def step(c, want, now, ahead=0.0):       # ahead: what the output needs anyway, for example want / fastest * 100
+    e = want - now
+    part = c.ki * e * c.dt
+    out = c.kp * e + c.sum + part + ahead
+    if c.ran: out -= c.kd * (now - c.last) / c.dt
+    c.last = now
+    c.ran = true
+    if (out < c.high or part < 0) and (out > c.low or part > 0): c.sum = min(max(c.sum + part, c.low), c.high)
+    return min(max(out, c.low), c.high)

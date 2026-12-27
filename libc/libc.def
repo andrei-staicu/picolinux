@@ -329,3 +329,16 @@ pl_pick pl_pick
 net_connect net_connect
 net_accept net_accept
 strncasecmp strncasecmp
+pl_client pl_client
+pl_spoke pl_spoke
+pl_said pl_said
+pl_gone pl_gone
+pl_over pl_over
+pl_connect pl_connect
+pl_tell pl_tell
+pl_tellall pl_tellall
+pl_hangup pl_hangup
+pl_there pl_there
+pl_hear pl_hear
+pl_peek pl_peek
+pl_poke pl_poke

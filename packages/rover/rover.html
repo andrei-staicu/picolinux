@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,user-scalable=no"><title>Rover</title>
+<style>
+body { font: 16px system-ui, sans-serif; background: #10151c; color: #dde5ee; max-width: 26em; margin: 0 auto; padding: .6em; box-sizing: border-box; user-select: none; -webkit-user-select: none; text-align: center }
+canvas { display: block; margin: .5em auto; background: #18202a; border-radius: 10px } #j { background: none; touch-action: none }
+#n { display: flex; justify-content: space-around } b { display: block; font-size: 1.7em; font-weight: 300 } small, label { color: #8fa0b3 } input { width: 9em; vertical-align: middle; accent-color: #ffb454 }
+button { font: inherit; color: inherit; background: #263140; border: 0; border-radius: 10px; padding: .5em 1em } #s { background: #c8323c; color: #fff; font-size: 1.6em; font-weight: 700; width: 100%; padding: .6em; touch-action: none } .bad { color: #ff8a80 }
+</style>
+<div id=n><span><b id=v>-</b><small>m/s</small></span><span><b id=h>-</b><small>degrees</small></span><span><b id=d>-</b><small>metres driven</small></span></div>
+<canvas id=m></canvas><canvas id=j></canvas>
+<p><label>Speed <input id=k type=range min=10 max=100 value=50></label> &nbsp; <button id=r>Here is 0</button><p><button id=s>STOP</button><p><small id=t>&nbsp;</small>
+<script>
+let $ = i => document.getElementById(i), stick = null, once = '', path = [], far = 0, now = [0, 0, 0, 0, 0, .2, .16], W = Math.min(innerWidth, 416) - 24, D = devicePixelRatio || 1
+function sheet(c, w, h) { c.width = w * D; c.height = h * D; c.style.width = w + 'px'; c.style.height = h + 'px'; let g = c.getContext('2d'); g.scale(D, D); return g }
+const MH = 190, J = 210, R = 70, map = sheet($('m'), W, MH), joy = sheet($('j'), J, J)
+function drawJoy() {
+	let [x, y] = stick || [0, 0], c = J / 2; joy.clearRect(0, 0, J, J); joy.fillStyle = '#18202a'; joy.beginPath(); joy.arc(c, c, c - 2, 0, 7); joy.fill()
+	joy.strokeStyle = '#33415a'; joy.beginPath(); joy.moveTo(c, 12); joy.lineTo(c, J - 12); joy.moveTo(12, c); joy.lineTo(J - 12, c); joy.stroke()
+	joy.fillStyle = stick ? '#ffb454' : '#5a6b82'; joy.beginPath(); joy.arc(c + x * R, c + y * R, 32, 0, 7); joy.fill()
+}
+function drawMap() {	// what lies ahead at the beginning is up
+	let [x, y, h] = now, all = path.concat([[x, y]]), xs = all.map(p => p[0]), ys = all.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys)
+	let z = Math.min((MH - 40) / Math.max(b - a, .5), (W - 40) / Math.max(d - c, .5)), X = p => W / 2 - (p[1] - (c + d) / 2) * z, Y = p => MH / 2 - (p[0] - (a + b) / 2) * z, u = [.1, .2, .5, 1, 2, 5, 10, 20, 50].find(u => u * z > 40) || 100
+	map.clearRect(0, 0, W, MH); map.strokeStyle = '#263140'; map.lineWidth = 1; map.beginPath()
+	for (let i = Math.floor(((c + d) / 2 - W / z / 2) / u); i * u < (c + d) / 2 + W / z / 2; i++) { let q = X([0, i * u]); map.moveTo(q, 0); map.lineTo(q, MH) }
+	for (let i = Math.floor(((a + b) / 2 - MH / z / 2) / u); i * u < (a + b) / 2 + MH / z / 2; i++) { let q = Y([i * u, 0]); map.moveTo(0, q); map.lineTo(W, q) }
+	map.stroke(); map.strokeStyle = '#ffb454'; map.lineWidth = 2; map.beginPath(); all.forEach(p => map.lineTo(X(p), Y(p))); map.stroke()
+	map.fillStyle = '#8fa0b3'; map.font = '12px system-ui'; map.fillText('one square: ' + u + ' m', 8, MH - 8)
+	map.save(); map.translate(X([x, y]), Y([x, y])); map.rotate(-h); map.fillStyle = '#fff'; map.beginPath(); map.moveTo(0, -11); map.lineTo(7, 8); map.lineTo(-7, 8); map.fill(); map.restore()
+}
+function show() {
+	let [x, y, h, v] = now, l = path[path.length - 1]; if (!l || Math.hypot(x - l[0], y - l[1]) > .01) { if (l) far += Math.hypot(x - l[0], y - l[1]); path.push([x, y]); if (path.length > 600) path = path.filter((p, i) => i % 2 || i > 500) }
+	$('v').textContent = v.toFixed(2); $('h').textContent = Math.round(h * 57.3); $('d').textContent = far.toFixed(2); drawMap()
+}
+async function go() {	// one question after the other, so that nothing old arrives after a stop
+	for (;;) {
+		let t = Date.now(), q = once, f = $('k').value / 100 * now[5]; once = ''; if (!q) q = stick ? 'go?' + (-stick[1] * f).toFixed(3) + ',' + (-stick[0] * f / now[6]).toFixed(3) : 'look'
+		try { let r = await fetch('/' + q, { headers: { 'X-Rover': 1 }, cache: 'no-store', signal: AbortSignal.timeout(2000) }); now = await r.json(); if (q == 'reset') path = [], far = 0; show(); $('t').textContent = '\xa0'; $('t').className = '' }
+		catch { $('t').textContent = 'no answer: it stops by itself'; $('t').className = 'bad'; if (q == 'stop') once = once || q }
+		while (Date.now() - t < (stick ? 100 : 300) && !once) await new Promise(r => setTimeout(r, 20))
+	}
+}
+function pull(e) { let b = $('j').getBoundingClientRect(), x = (e.clientX - b.left - J / 2) / R, y = (e.clientY - b.top - J / 2) / R, l = Math.max(1, Math.hypot(x, y)); stick = [x / l, y / l]; drawJoy() }
+function let_go() { if (stick) once = 'stop'; stick = null; drawJoy() }
+$('j').onpointerdown = e => { $('j').setPointerCapture(e.pointerId); pull(e) }; $('j').onpointermove = e => { if (stick) pull(e) }; $('j').onpointerup = $('j').onpointercancel = $('j').onlostpointercapture = let_go
+onblur = let_go; document.onvisibilitychange = () => { if (document.hidden) let_go() }; $('s').onpointerdown = () => { stick = null; once = 'stop'; drawJoy() }; $('r').onclick = () => once = 'reset'
+drawJoy(); drawMap(); go()
+</script>

@@ -1,0 +1,5 @@
+version 1.0
+text A quiz for up to five people at a time: nc pico.local 7100
+system 1.11
+bin quiz.lyne
+file questions.txt share/quiz/questions.txt

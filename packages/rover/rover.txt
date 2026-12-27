@@ -1,0 +1,9 @@
+# Copy this to /data/rover.txt and write down what your robot has. Not tried with a real one yet.
+left 7 8 6 12               # pins: IN1 IN2 PWM of the motor (PWM -1: a DRV8833 has none), A of the encoder; B is on the next pin
+right 10 11 9 14
+wheels 0.16 0.065 1320      # metres between the wheels, their diameter, counts of the encoder for one turn (all four edges)
+fastest 0.23                # m/s of a wheel at full power; faster commands are cut
+hertz 20000                 # of the pulses; an L298N wants 1000
+gains 0.5 4 0               # kp ki kd; what goes in and what comes out are percent of the fastest
+port 7300
+# A wheel that turns the wrong way: swap IN1 and IN2. One that runs off at full speed at once: swap A and B at the encoder.
