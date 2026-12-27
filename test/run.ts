@@ -53,7 +53,7 @@ cdc.onSerialData = (v: Uint8Array, n: number) => { const s = dec.decode(v.subarr
 // A chip reset drops the bus: plug the emulated host in again.
 function plug() { const c = new USBCDC(mcu.usbCtrl); (c as any).onDeviceConnected = cdc.onDeviceConnected; c.onSerialData = cdc.onSerialData; return c; }
 const simt = () => (mcu.clock.nanos / 1e9).toFixed(3);
-const t0 = Date.now(); const q: number[] = [];
+let t0 = Date.now(); const start = t0; const q: number[] = [];
 let lastw = 0, last = 0, idleAt = 0;
 const trc = new Uint32Array(1 << 23); let ti = 0;
 const km = process.env.KM ? new Map(process.env.KM.split(',').map((x) => { const [a, n] = x.split(':'); return [parseInt(a, 16), n] as [number, string]; })) : null;
@@ -113,7 +113,8 @@ function batch() {
     else if (CUT && cutAt < Infinity && mcu.clock.nanos > cutAt - 1e6) for (let i = 0; i < 1500; i++) mcu.step();	// fine steps: catch single operations
     else if (FAST) {
       // skip idle time, but let nobody outside (network, terminal) see time run faster than real
-      const now = mcu.clock.nanos, lim = now + 2e7; mcu.fastForward = !PACED || now / 1e6 < Date.now() - t0;
+      const now = mcu.clock.nanos, lim = now + 2e7; if (PACED && Date.now() - t0 - now / 1e6 > 100) t0 = Date.now() - now / 1e6 - 100;	// a slow computer: time lost is not made up for in a rush, or waiting would end too soon for the others
+      mcu.fastForward = !PACED || now / 1e6 < Date.now() - t0;
       for (let i = 0; i < 20000 && mcu.clock.nanos < lim; i++) mcu.step();
     }
     else if (STRICT) for (let i = 0; i < 20000; i++) { mcu.step(); strict(); }
@@ -137,7 +138,7 @@ function batch() {
     else if (li < lines.length) { const l = lines[li++].replace(/\\x(..)/g, (_, h) => String.fromCharCode(parseInt(h, 16))); for (const c of l) q.push(c.charCodeAt(0)); if (!l.endsWith('\x03') && !l.endsWith('\xfe')) q.push(13); }
     else if (script && !process.env.STAY) return done('script finished');
   }
-  if ((Date.now() - t0) / 1000 > maxs) return done('time limit');
+  if ((Date.now() - start) / 1000 > maxs) return done('time limit');
   setImmediate(batch);
 }
 function done(why: string) {
@@ -146,7 +147,7 @@ function done(why: string) {
   if (STRICT) process.stderr.write(`\nflash taken over ${writes} times, ${bad.size} kinds of use while it was away\n` + [...bad].slice(0, 20).map(([k, n]) => `  ${n} x ${k}\n`).join(''));
   if (radio) process.stderr.write('\nradio: ' + JSON.stringify(radio.stats));
   const c = mcu.cores ?? [mcu.core0, mcu.core1];
-  process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - t0) / 1000).toFixed(0)} s]\n`);
+  process.stderr.write(`\n[${why}; sim ${simt()} s, wall ${((Date.now() - start) / 1000).toFixed(0)} s]\n`);
   if (process.env.KMSG) { const d = Buffer.from(mcu.sram); process.stderr.write('\n--- ring ---\n' + d.subarray(0x8001c, 0x8001c + Math.min(2048, d.readUInt32LE(0x80004))).toString('latin1') + '\n'); }
   if (process.env.STACK1) { const r = mcu.core[1].registers ?? mcu.core[1].regs; const sp = r.r[13]; const a = []; for (let i = 0; i < 80; i++) { const w = mcu.readUint32((sp & ~3) + i * 4); if (w >= 0x10000000 && w < 0x10050000 && w & 1) a.push((w - 1).toString(16)); } process.stderr.write(`core1 pc=${mcu.core[1].PC.toString(16)} lr=${r.r[14].toString(16)} stack: ${a.join(' ')}\n`); }
   { const w = mcu.pwm.channels?.[7] ?? {}; if (process.env.PWMDUMP) process.stderr.write('pwm7: ' + [0, 4, 8, 12, 16].map((o) => mcu.readUint32(0x400a8000 + 7 * 20 + o).toString(16)).join(' ') + '\n'); }

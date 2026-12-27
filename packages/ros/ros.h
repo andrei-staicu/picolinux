@@ -95,7 +95,7 @@ static int ros_answer(struct ros *r, int kind)	/* waits for the word of the agen
 }
 static int ros_make(struct ros *r, int id, int kind, const unsigned char *body, int n, int under, int under_kind, int domain)
 {
-	int p = ros_begin(r, 1, 1, 6); ros_request(r, id, kind); ros_u8(r, kind); ros_u8(r, 3); ros_u32(r, 2, n); ros_put(r, body, n);
+	int p = ros_begin(r, 1, 1, 4);	/* what the agent still has from a program that was cut off is made anew */ ros_request(r, id, kind); ros_u8(r, kind); ros_u8(r, 3); ros_u32(r, 2, n); ros_put(r, body, n);
 	if (kind == 1) { ros_align(r, 2, 2); ros_u16(r, domain); } else ros_id(r, under, under_kind); return ros_send(r, p) || ros_answer(r, 5) ? -1 : 0;
 }
 static const struct ros_type *ros_find(const char *name) { unsigned i; const char *s = strrchr(name, '/'); if (s) name = s + 1; for (i = 0; i < ROS_TYPES; i++) if (!strcmp(ros_types[i].name, name)) return &ros_types[i]; return NULL; }

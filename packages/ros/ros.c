@@ -8,15 +8,15 @@
 #include "ros.h"
 static struct ros r; static const char *name[ROS_TOPICS]; static char line[600]; static int fill;
 static int numbers(char *s, float *v) { int n = 0; char *e; while (n < 6) { v[n] = strtof(s, &e); if (e == s) break; s = e; n++; } for (int i = n; i < 6; i++) v[i] = 0; return n; }
-static int said(char *s, int ins, int only)	/* a line of the input */
+static int said(char *s, int only)	/* a line of the input */
 {
-	float v[6]; int i = only; if (ins > 1) { char *e = strchr(s, ' '); if (!e) return 0; *e = 0; for (i = 0; i < r.n && !(r.topic[i].out && !strcmp(name[i], s)); i++) ; s = e + 1; if (i == r.n) { fprintf(stderr, "ros: no such topic at the beginning of the line\n"); return 0; } }
-	if (*r.topic[i].t->pack != 's' && !numbers(s, v)) return 0;
+	float v[6]; int i = only; if (r.n > 1) { char *e = strchr(s, ' '); if (!e) return 0; *e = 0; for (i = 0; i < r.n && !(r.topic[i].out && !strcmp(name[i], s)); i++) ; s = e + 1; if (i == r.n) { fprintf(stderr, "ros: no such topic at the beginning of the line\n"); return 0; } }
+	if (*r.topic[i].t->pack != 's' && !numbers(s, v)) { if (*s) fprintf(stderr, "ros: no number in: %s\n", s); return 0; }
 	return ros_say(&r, i, v, s);
 }
-static void heard(int i, int outs, float *v, char *text)
+static void heard(int i, float *v, char *text)
 {
-	const char *f; int k, n = 0; if (outs > 1) printf("%s ", name[i]);
+	const char *f; int k, n = 0; if (r.n > 1) printf("%s ", name[i]);
 	for (f = r.topic[i].t->pack; *f; f++) { for (k = 0; *f >= '0' && *f <= '9'; f++) k = k * 10 + *f - '0'; if (!k) k = 1; if (strchr("dfibq", *f)) n += k; if (*f == 's') printf("%s", text); }
 	for (k = 0; k < n; k++) printf("%s%g", k ? " " : "", v[k]); printf("\n"); fflush(stdout);
 }
@@ -34,9 +34,9 @@ int main(int c, char **v)
 	while (open || outs) {
 		struct pollfd w[2] = { { r.fd, POLLIN, 0 }, { open && ins ? 0 : -1, POLLIN, 0 } }; if (!ins) open = 0; poll(w, 2, -1);
 		if (w[1].revents) {
-			int n = read(0, line + fill, sizeof line - 1 - fill); if (n <= 0) { open = 0; if (fill) { line[fill] = 0; said(line, ins, only); } } else { char *e; fill += n; line[fill] = 0; while ((e = strchr(line, '\n'))) { *e = 0; if (said(line, ins, only)) goto gone; fill -= e + 1 - line; memmove(line, e + 1, fill + 1); } if (fill == sizeof line - 1) fill = 0; }
+			int n = read(0, line + fill, sizeof line - 1 - fill); if (n <= 0) { open = 0; if (fill) { line[fill] = 0; said(line, only); } } else { char *e; fill += n; line[fill] = 0; while ((e = strchr(line, '\n'))) { *e = 0; if (said(line, only)) goto gone; fill -= e + 1 - line; memmove(line, e + 1, fill + 1); } if (fill == sizeof line - 1) fill = 0; }
 		}
-		if (w[0].revents) { if ((k = ros_hear(&r, 0, x, text, sizeof text)) == -2) goto gone; if (k >= 0) heard(k, outs, x, text); }
+		if (w[0].revents) { if ((k = ros_hear(&r, 0, x, text, sizeof text)) == -2) goto gone; if (k >= 0) heard(k, x, text); }
 	}
 	usleep(200000); ros_close(&r); return 0;
 gone:	fprintf(stderr, "ros: %s\n", r.why ? r.why : "the link is gone"); return 1;
