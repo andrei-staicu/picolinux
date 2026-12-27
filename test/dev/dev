@@ -5,6 +5,7 @@
 #   script UF2 FILE SEC  boots, types the lines of FILE at the USB console, prints what comes back
 #   pc                   makes the programs for this computer in $T/pc: $T/pc/run.sh -c 'CMD' (fast, for programs and languages)
 #   lang                 PicoLyne's tests, random programs against python3, random C against gcc
+#   versus [UF2]         PicoLyne against gcc -O2 and -O3 on the simulated board, eleven jobs
 #   web                  WebLyne with keys, mouse and broken pages
 #   release              everything from clean sources into build/, with the md5
 #   check [UF2]          the whole set before a release, an hour: selftest, power cuts, the suite with six people at once, 100 transfers, 12 restarts
@@ -38,9 +39,10 @@ pc) mountpoint -q $T/pc/r/proc && umount $T/pc/r/proc; test/pc.sh $T/pc > $T/pc.
 	F="-march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -w -ffunction-sections -Wl,--gc-sections"
 	arm-none-eabi-gcc $F -Ttext=0x10000 -o $R/bin/cc $T/pc/start.S $T/pc/exec.c -Iuser -DONPC -DVERSION='"pc"' user/lib.c user/ctl.c user/text.c -Ipicolyne/src cc/*.c picolyne/src/gen.c picolyne/src/picolyne.c -lgcc
 	ln -f $R/bin/cc $R/bin/picolyne; ln -f $R/bin/cc $R/bin/awk; arm-none-eabi-gcc $F -Ttext=0x20000 -o $R/lib/flat $T/pc/start.S -Iuser test/flat.c $T/pc/exec.c -lgcc ;;
+versus) exec test/versus.sh "$U" ;;
 web) "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; python3 test/web/drive.py $T/pc/run.sh; r=$?; python3 test/web/fuzz.py $T/pc/run.sh ${2:-400} ${3:-1} && exit $r ;;
 lang) [ -x $T/pc/r/bin/picolyne ] || "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; ulimit -f 200000
-	picolyne/test/all.sh $T/pc/r $T/pc/run.sh; python3 picolyne/test/fuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 test/ccfuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1 ;;
+	picolyne/test/all.sh $T/pc/r $T/pc/run.sh; python3 picolyne/test/fuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 picolyne/test/loops.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 test/ccfuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1 ;;
 release) L=../src/linux; git -C $L checkout -q .; git -C $L clean -fdq mm drivers fs kernel arch; rm -f $L/drivers/misc/rp2350.c $L/drivers/misc/shm.h $L/mm/pico_heap.c
 	./apply.sh "$(cd $L && pwd)" > $T/release.log 2>&1 && ./build.sh >> $T/release.log 2>&1 || { tail -20 $T/release.log; exit 1; }; ls -l build/picolinux.uf2; md5sum build/picolinux.uf2 ;;
 check) flock 9; bad=0
