@@ -153,6 +153,12 @@ Times are seconds; 0.5, 10m and 2h work too.
 = stty
 -echo hides what is typed: stty -echo; read -r x; stty echo.     raw gives every key at once.
 s=$(stty -g) and stty $s keep and bring back all settings.      stty sane repairs a terminal.
+= adduser deluser su sudo runuser id chown chgrp
+adduser NAME          makes a user with a home in /home. --no-pins: one who may not use the pins      deluser NAME
+su - NAME             a shell as NAME      su NAME -c 'COMMAND' and sudo -u NAME COMMAND.. run one command
+chown [-R] NAME[:GROUP] FILE..   chgrp [-R] GROUP FILE..   id [NAME]
+Users cannot change the system, see passwords, or stop the programs of others. Only root can become another user; there are no passwords.
+Example: sshkey add --only 'su - ana' < ana.pub     whoever has this key gets a shell as ana
 = crontab
 -e  edits the timetable, with $EDITOR or nano     -l  shows it     -r  removes it     FILE or -  takes it from there
 A line has  minute hour day month weekday command :
@@ -204,6 +210,11 @@ pub  -t TOPIC -m TEXT    -r  the server keeps it for those who come later     -l
 sub  -t TOPIC            + and # stand for parts of topics     -v  shows topics     -C N  ends after N messages
 -h HOST (or $MQTT_HOST)   -p PORT (1883)   -u USER -P PASSWORD   -S  with TLS, port 8883
 Example: mqtt sub -h 192.168.1.5 -t light | while read x; do led $x; done
+= nc serve telnet
+nc HOST PORT          connects and passes on what is typed and what comes      nc -l PORT   waits for one caller
+serve [-v] PORT COMMAND..    runs the command once for everyone who connects; the caller is its input and output,
+$REMOTE_ADDR says who. Three ports, five callers at a time; ports below 1024 are for root. serve goes on until it is stopped.
+Example: serve 7000 ./guess.lyne &   then, on another computer: nc pico.local 7000
 = ssh
 -p PORT   -i KEYFILE   -y  trusts a new computer without asking   -t  a terminal for the command   -T  none
 ssh NAME@HOST COMMAND runs it there; input and output go through. ~. at the beginning of a line hangs up.
