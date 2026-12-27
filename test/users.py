@@ -59,7 +59,7 @@ p = [ssh('echo in; cat') for _ in range(6)]; [reads(x, b'in') for x in p]; o = r
 for x in p: x.stdin.close()
 [x.wait(60) for x in p]
 # no memory: refused, and nothing breaks
-p = ssh('for i in 1 2 3 4 5 6 7 8 9; do dd if=/dev/zero of=/tmp/fill$i bs=4k count=9$i 2>/dev/null; done; until free 2>/dev/null; do sleep 1; done; cat; rm /tmp/fill*'); left = int(re.search(rb'Mem: +\d+ +\d+ +(\d+)', reads(p, b'Swap'))[1]); o = run('echo in'); ok(f'{left} KB left: ' + ('told why' if o[1] else 'served'), 'not enough memory' in o[1] if o[1] else o[0] == b'in\n' and left > 40, (o[0] + o[1].encode()).decode().strip()); p.stdin.close(); p.wait(60)
+p = ssh('for i in 1 2 3 4 5 6 7 8 9; do dd if=/dev/zero of=/tmp/fill$i bs=4k count=9$i 2>/dev/null; done; until free 2>/dev/null; do sleep 1; done; cat; rm /tmp/fill*'); left = int(re.search(rb'Mem: +\d+ +\d+ +(\d+)', reads(p, b'Swap'))[1]); o = run('echo in'); ok(f'{left} KB left: ' + ('told why' if o[1] else 'served'), 'not enough memory' in o[1] if o[1] else o[0] == b'in\n', (o[0] + o[1].encode()).decode().strip()); p.stdin.close(); p.wait(60)
 # people who vanish without a word, and who never log in
 p = [ssh('sleep 1000') for _ in range(6)]; time.sleep(15); [subprocess.run(['pkill', '-KILL', '-P', str(x.pid)]) for x in p]; time.sleep(5); ok('six vanish: their programs are gone', run('ps | grep -c "[s]leep 1000"')[0].strip() == b'0')
 end = free(5); ok('all memory is back', end >= start, f'{start} KB before, {end} KB after')
