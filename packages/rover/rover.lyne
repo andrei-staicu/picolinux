@@ -1,17 +1,27 @@
 #!/bin/picolyne
-# rover: a base with two driven wheels.   rover [FILE]      pins and sizes are in FILE (/data/rover.txt; begin with a copy of /usr/local/share/rover/rover.txt)
-#     nc pico.local 7300             lines that it understands:
+# rover: a base with two driven wheels.   rover [--pipe | --ros] [FILE]      pins and sizes are in FILE (/data/rover.txt; begin with a copy of /usr/local/share/rover/rover.txt)
+#     http://pico.local:7300         a page with a joystick, for telephones, too
+#     nc pico.local 7300             lines that it understands, an empty one just to listen:
 #     0.1 0.5                        ahead in m/s, turning in radians/s (left is positive); say it again within half a second
 #     stop      reset                stop: brakes    reset: here is x 0, y 0, heading 0
-# Ten times a second everybody connected gets a line: x y heading v w.
+# Ten times a second everybody who said something gets a line: x y heading v w.
+#     rover --pipe                   the same lines come from the standard input and go to the output; at the end of the input it ends
+#     rover --ros                    with the names of the topics /cmd_vel and /odom before them, for the package ros
 # It brakes when half a second went by without a command and when the one who drove hangs up. When the program ends, crashes or
 # is killed, the pulses for the motors end by themselves after 0.1 s. Everybody on the network can drive it.
 import motor
 import encoder
 import pid
 import diffdrive
+record Client:
+    kind = 0                        # 1: speaks in lines, 2: a browser, which asks something else each time
+    ask = ""
+    mine = false                    # asked by our page: a page from elsewhere cannot send this header
 
-file = arg(1) if args() else "/data/rover.txt"
+names = args() > 0 and arg(1) == "--ros"
+pipe = names or args() > 0 and arg(1) == "--pipe"
+file = arg(args()) if args() > int(pipe) else "/data/rover.txt"
+page = read("/usr/local/share/rover/rover.html")
 if not exists(file): file = "/usr/local/share/rover/rover.txt"
 has = {"wheels": [0.0]}
 for l in read(file).splitlines():
@@ -48,7 +58,19 @@ def halt():
     for m in motors: motor.brake(m)
     for i in range(2): pid.reset(minds[i])
 
+def listen():                       # the standard input: all that has come. 'when input' would miss lines that follow each other closely
+    n = 0
+    while n < 50 and input:
+        n += 1
+        t = input()
+        if not t and eof():
+            halt()
+            stop
+        if t[:1] == "/": t = t[(t + " ").find(" "):]
+        command(t.strip(), -1)
+
 every 20 ms:
+    if pipe: listen()
     now = [encoder.count(encoders[0]), encoder.count(encoders[1])]
     t = micros()
     for i in range(2): speed[i] = (now[i] - seen[i]) * base.metres * 1000000 / max(t - before, 1)
@@ -63,33 +85,61 @@ every 20 ms:
             want = (rv if i else lv) / most * 100
             motor.set(motors[i], pid.step(minds[i], want, speed[i] / fastest * 100, want), 100)
     rounds += 1
-    if rounds % 5 == 0 and clients:
+    if rounds % 5 == 0:
         a, b = diffdrive.both(base, speed[0], speed[1])
-        print "{base.x:.3f} {base.y:.3f} {base.heading:.3f} {a:.3f} {b:.3f}" to clients
+        text = "{base.x:.3f} {base.y:.3f} {base.heading:.3f} {a:.3f} {b:.3f}"
+        for c in clients:
+            if c.kind == 1: print text to c
+        if pipe: print("/odom " + text if names else text)
 
-when client on int(has["port"][0]):
-    print "x y heading v w; say: v w, stop or reset" to client
-
-when line from client:
-    said = line.split()
-    if line.strip() == "stop": halt()
-    elif line.strip() == "reset":
+def command(said, who):             # false: that was none
+    global v, w_, driver, heard
+    if said == "stop": halt()
+    elif said == "reset":
         base.x = 0
         base.y = 0
         base.heading = 0
-    elif len(said) == 2:
+    else:
+        w = said.split()
+        if len(w) != 2: return said == ""
         try:
-            a = float(said[0])
-            b = float(said[1])
-            v = a
-            w_ = b
-            driver = client.id
-            heard = millis()
-        except: print "two numbers: v w" to client
-    elif said: print "say: v w, stop or reset" to client
+            a = float(w[0])
+            b = float(w[1])
+        except: return false
+        v = a
+        w_ = b
+        driver = who
+        heard = millis()
+    return true
+
+def send(kind, text): print "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {len(text)}\r\nCache-Control: no-store\r\n\r\n{text}", end="" to client
+
+def answer():                       # to a browser, after its last header
+    if client.ask == "/": send("text/html; charset=utf-8", page)
+    elif client.mine:
+        what = client.ask[1:]
+        if what.startswith("go?"): what = what[3:].replace(",", " ")
+        if what != "look": command(what, client.id)
+        a, b = diffdrive.both(base, speed[0], speed[1])
+        send("application/json", "[{base.x:.3f},{base.y:.3f},{base.heading:.3f},{a:.3f},{b:.3f},{fastest},{base.track}]")
+    else:
+        print "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", end="" to client
+    client.mine = false
+
+when client on int(has["port"][0]): pass
+
+when line from client:
+    said = line.strip()
+    if client.kind == 0: client.kind = 2 if " HTTP/1" in said else 1
+    if client.kind == 1:
+        if not command(said, client.id): print "say: v w, stop or reset" to client
+    elif said == "": answer()
+    elif said.lower().startswith("x-rover:"): client.mine = true
+    elif said.startswith("GET "): client.ask = said.split()[1]
+    elif " HTTP/1" in said: close client      # nothing is sent to us this way, and what follows is no command
 
 when client leaves:
     if client.id == driver: halt()
 
 halt()
-print "rover: nc pico.local {int(has['port'][0])}"
+if not pipe: print "rover: http://pico.local:{int(has['port'][0])} or nc pico.local {int(has['port'][0])}"

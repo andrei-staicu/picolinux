@@ -15,7 +15,7 @@ exec 6>&-; pkill -f "nc $A 7100" -n; until_ 'Bob leaves' $T/a; ok "quiz: one lea
 # the page, its values and buttons
 start "panel secret"; g() { timeout 30 curl -s "http://$A/panel$1"; }; for i in $(seq 20); do g | grep -q '<title>Pico' && break; sleep 1; done
 ok "panel: the page" "$(g | md5sum)" "$(md5sum < packages/panel/panel.html)"; g .json > $T/j; ok "panel: the values" "$(python3 -c "import json; d = json.load(open('$T/j')); print(d['visits'] > 1, d['free'] > 50, len(d['warm']) > 1, d['lamps'])")" "True True True {'light': False, 'green': False, 'yellow': False, 'red': False}"
-ok "panel: a button needs the password" "$(g '.json?switch=green&key=x')$(g .json | grep -o '"green": [a-z]*')" '{"error": "wrong password"}"green": false'; ok "panel: a button" "$(g '.json?switch=green&key=secret' | grep -o '"green": [a-z]*') $($S 'gpio 16')" '"green": true 1'; ok "panel: a lamp that is not there" "$(g '.json?switch=blue&key=secret' | grep -c lamps)" 1; $S 'killall panel'; mem
+ok "panel: a button needs the password" "$(g '.json?switch=green&key=x')$(g .json | grep -o '"green": [a-z]*')" '{"error": "wrong password"}"green": false'; ok "panel: a button" "$(g '.json?switch=green&key=secret' | grep -o '"green": [a-z]*') $($S 'peek 0xd0000010 | cut -c14')" '"green": true 1'; ok "panel: a lamp that is not there" "$(g '.json?switch=blue&key=secret' | grep -c lamps)" 1; $S 'killall panel'; mem
 # two places, one of them goes away; the news go to a broker, to a web hook and to whoever is connected
 printf 'listener 1883 %s\nallow_anonymous true\n' $GW > $T/m.conf; mosquitto -c $T/m.conf > /dev/null 2>&1 & M=$!; mkdir $T/www; echo '<h1>Buy it</h1>' > $T/www/shop.html; (cd $T/www; exec python3 -m http.server 8090 --bind $GW > /dev/null 2>&1) & W=$!
 python3 -c "

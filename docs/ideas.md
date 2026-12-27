@@ -11,7 +11,7 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
 | [`quiz`](../packages/quiz) | up to five people guess at the same time: `nc pico.local 7100`; in PicoLyne, 74 lines | 3 KB | 48 KB |
 | [`panel`](../packages/panel) | the board in the browser: values, a curve, buttons with a password; in PicoLyne, 38 lines | 4 KB | 52 KB |
 | [`lookout`](../packages/lookout) | watches servers and pages, tells MQTT or a web hook when one is gone; in PicoLyne, 62 lines | 3 KB | 80 KB |
-| [`rover`](../packages/rover) | a base with two wheels that is driven over the network, see [robots](robots.md) | 5 KB | 76 KB |
+| [`rover`](../packages/rover) | a base with two wheels, driven from a telephone, over the network or by ROS 2, see [robots](robots.md) | 16 KB | 80 KB |
 | [`life`](../packages/life), [`cowsay`](../packages/cowsay) | the usual ones | 1 KB | |
 
 ![The station in a browser](station.png)
