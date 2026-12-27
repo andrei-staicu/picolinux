@@ -1,6 +1,6 @@
 #!/bin/picolyne
 # panel: the board in the browser, with live values, a curve and buttons.   panel [PASSWORD]      http://pico.local/panel
-# The page asks for /panel/now every two seconds. With a password only those who know it can press the buttons.
+# The page asks for /panel.json every two seconds. With a password only those who know it can press the buttons.
 page = read("/usr/local/share/panel/panel.html")
 password = arg(1) if args() else ""
 pins = {"light": -1, "green": 16, "yellow": 17, "red": 18}        # light: the one on the board
@@ -28,7 +28,7 @@ when request "/panel":
     visits += 1
     reply page
 
-when request "/panel/now":
+when request "/panel.json":
     name = query("switch")
     if name in on and query("key") != password: reply '{"error": "wrong password"}'
     else:

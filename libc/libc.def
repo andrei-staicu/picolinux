@@ -340,3 +340,5 @@ pl_tellall pl_tellall
 pl_hangup pl_hangup
 pl_there pl_there
 pl_hear pl_hear
+pl_peek pl_peek
+pl_poke pl_poke

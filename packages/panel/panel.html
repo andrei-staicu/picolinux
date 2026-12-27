@@ -9,7 +9,7 @@ button { font: inherit; color: inherit; background: #263140; border: 0; border-r
 let key = '', $ = i => document.getElementById(i)
 async function now(name) {
 	let r, q = name ? `?switch=${name}&key=${encodeURIComponent(key)}` : ''
-	try { r = await (await fetch('/panel/now' + q)).json() } catch { $('s').textContent = 'no answer'; return }
+	try { r = await (await fetch('/panel.json' + q)).json() } catch { $('s').textContent = 'no answer'; return }
 	if (r.error) { key = prompt('Password') || ''; if (key) now(name); return }
 	let w = r.warm, low = Math.min(...w) - .5, high = Math.max(...w) + .5
 	$('t').textContent = w[w.length - 1].toFixed(1); $('c').setAttribute('points', w.map((t, i) => `${60 - w.length + i},${20 - 20 * (t - low) / (high - low)}`).join(' '))
