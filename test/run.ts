@@ -110,7 +110,7 @@ const PACED = !!process.env.NET || process.env.RADIO === 'tap';
 function batch() {
   for (let k = 0; k < 40; k++) {
     if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 8388607]) trc[ti++ & 8388607] = p; step1(); } }
-    else if (CUT && cutAt < Infinity) for (let i = 0; i < 1500; i++) mcu.step();	// fine steps: catch single operations
+    else if (CUT && cutAt < Infinity && mcu.clock.nanos > cutAt - 1e6) for (let i = 0; i < 1500; i++) mcu.step();	// fine steps: catch single operations
     else if (FAST) {
       // skip idle time, but let nobody outside (network, terminal) see time run faster than real
       const now = mcu.clock.nanos, lim = now + 2e7; mcu.fastForward = !PACED || now / 1e6 < Date.now() - t0;
@@ -119,7 +119,7 @@ function batch() {
     else if (STRICT) for (let i = 0; i < 20000; i++) { mcu.step(); strict(); }
     else for (let i = 0; i < 20000; i++) step1();
     if (CUT) { if (cutAt === Infinity && out.includes('\n' + WORD)) cutAt = mcu.clock.nanos + CUT * 1e6;
-      if (mcu.clock.nanos >= cutAt && (CUT % 4 === 0 || Buffer.compare(mcu.flash.subarray(LOW, 0x400000), before!))) cutPower(); before = Uint8Array.from(mcu.flash.subarray(LOW, 0x400000)); }
+      if (mcu.clock.nanos >= cutAt && before && (CUT % 4 === 0 || Buffer.compare(mcu.flash.subarray(LOW, 0x400000), before))) cutPower(); if (mcu.clock.nanos > cutAt - 1e6) before = Uint8Array.from(mcu.flash.subarray(LOW, 0x400000)); }
     if (net) net();
     if (hold > 0) hold--; else if (q.length) { const b = q.shift()!; if (b === 0xfe) hold = 200; else { cdc.sendSerialByte(b); for (let z = 0; z < 60 && q.length > 200 && q[0] !== 0xfe; z++) cdc.sendSerialByte(q.shift()!); } }
   }
