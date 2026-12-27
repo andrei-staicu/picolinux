@@ -176,6 +176,7 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
     oled -b "$(temp)"; oled img < /tmp/x  # large letters; pictures
     uart 9600                             # serial port on GP0 and GP1
     crash; crash stack; crash kernel; dmesg    # broken programs die alone
+    bench                                 # how fast this board is: flash, RAM, kernel calls, starting a command, files
 
 `/usr/share/examples` has a few scripts. `python3 mac/send.py picture.jpg` sends a picture over USB.
 
