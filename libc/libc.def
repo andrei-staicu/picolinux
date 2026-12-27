@@ -328,3 +328,4 @@ pl_pos pl_pos
 pl_pick pl_pick
 net_connect net_connect
 net_accept net_accept
+strncasecmp strncasecmp

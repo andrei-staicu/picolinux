@@ -254,6 +254,8 @@ static int term_first(struct tty_port *t, struct tty_struct *tty)
 {
 	if (t != term_port)
 		tty_ldisc_flush(tty);	/* what the session before did not read */
+	if (!SHM->port[t - term_port].eof)	/* the end of an earlier connection: a program that had this terminal is still there */
+		clear_bit(TTY_OTHER_CLOSED, &tty->flags);
 	SHM->port[t - term_port].used = 1;
 	tty->winsize.ws_col = SHM->port[t - term_port].size;
 	tty->winsize.ws_row = SHM->port[t - term_port].size >> 16;

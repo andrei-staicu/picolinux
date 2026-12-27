@@ -34,6 +34,7 @@ int strncmp(const char *a, const char *b, size_t n) { while (n && *a && *a == *b
 int isupper(int c) { return c >= 'A' && c <= 'Z'; } int islower(int c) { return c >= 'a' && c <= 'z'; } int isalpha(int c) { return isupper(c) || islower(c); } int isdigit(int c) { return c >= '0' && c <= '9'; }
 int isalnum(int c) { return isalpha(c) || isdigit(c); } int isspace(int c) { return c == ' ' || (c >= 9 && c <= 13); } int isxdigit(int c) { return isdigit(c) || ((c | 32) >= 'a' && (c | 32) <= 'f'); } int isprint(int c) { return c >= 32 && c < 127; } int ispunct(int c) { return c > 32 && c < 127 && !isalnum(c); }
 int toupper(int c) { return islower(c) ? c - 32 : c; } int tolower(int c) { return isupper(c) ? c + 32 : c; }
+int strncasecmp(const char *a, const char *b, size_t n) { for (; n; n--, a++, b++) { int x = tolower((unsigned char)*a), y = tolower((unsigned char)*b); if (x != y || !x) return x - y; } return 0; }
 int strcasecmp(const char *a, const char *b) { while (*a && tolower((u8)*a) == tolower((u8)*b)) a++, b++; return tolower((u8)*a) - tolower((u8)*b); }
 char *strcpy(char *d, const char *s) { char *r = d; while ((*d++ = *s++)) ; return r; }
 char *strncpy(char *d, const char *s, size_t n) { char *r = d; while (n && *s) *d++ = *s++, n--; while (n--) *d++ = 0; return r; }

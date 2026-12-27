@@ -1,0 +1,4 @@
+version 1.0
+text A chat room for the network: nc pico.local 7000
+system 1.11
+bin chat.c
