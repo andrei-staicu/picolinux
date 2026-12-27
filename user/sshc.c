@@ -45,15 +45,15 @@ static int srecv(int block)	/* the type of the next packet, co->p behind it; 0 n
 	for (;;) {
 		if (!sget(co->rx, 4, block)) return 0;
 		put32(nonce + 4, co->sin); memcpy(lb, co->rx, 4); if (co->enc) crypto_chacha20_djb(lb, lb, 4, co->kin + 32, nonce, 0);
-		len = be32(lb); if (len < 5 || len + 20 > SRX) sdie("a packet is too long");
+		len = be32(lb); if (len < 5 || len > SRX - 20) sdie("a packet is too long");
 		sget(co->rx + 4, len + (co->enc ? 16 : 0), 1);
 		if (co->enc) { sealed(co->kin, co->sin, co->rx, len, mac, 0); if (crypto_verify16(mac, co->rx + 4 + len)) sdie("data was changed on the way"); crypto_chacha20_djb(co->rx + 4, co->rx + 4, len, co->kin, nonce, 1); }
 		co->sin++; if (co->rx[4] < 4 || co->rx[4] + 2u > len) sdie("bad packet");
 		co->p = co->rx + 6; co->e = co->rx + 4 + len - co->rx[4];
 		switch (co->rx[5]) {
 		case S_IGNORE: case S_DEBUG: case S_UNIMPL: case S_EXT: if (co->strict && !co->enc) sdie("unexpected message"); continue;
-		case S_DISC: { u32 n; co->p += 4; n = co->p + 4 <= co->e ? be32(co->p) : 0; if (n > (u32)(co->e - co->p) - 4) n = 0; co->p[4 + n] = 0; sdie((char *)co->p + 4); }
-		case S_GLOBAL: { u32 n = be32(co->p); if (n < (u32)(co->e - co->p) - 4 && co->p[4 + n]) sbegin(S_GFAIL), ssend(); continue; }
+		case S_DISC: { u32 n; if (co->e - co->p < 8) sdie("the other computer has ended the connection"); co->p += 4; n = co->p + 4 <= co->e ? be32(co->p) : 0; if (n > (u32)(co->e - co->p) - 4) n = 0; co->p[4 + n] = 0; sdie((char *)co->p + 4); }
+		case S_GLOBAL: { u32 n; if (co->e - co->p < 4) continue; n = be32(co->p); if (n < (u32)(co->e - co->p) - 4 && co->p[4 + n]) sbegin(S_GFAIL), ssend(); continue; }
 		}
 		return co->rx[5];
 	}

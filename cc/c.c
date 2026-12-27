@@ -416,7 +416,7 @@ static void outer(void)
 }
 void c_file(const char *path)
 {
-	u32 n; u32 room; char *b = whole(path, &n, &room); static u8 ready; if (!b) { file_ = NULL; die("cannot open @", path); }
+	u32 n; u32 room; char *b = whole(path, &n, &room); static u8 ready; if (!b) { file_ = NULL; die("cannot open @", path); } expect(n);
 	if (!ready) { const char *w; int i = 1; ready = 1; for (w = words; *w; w += strlen(w) + 1, i++) intern(w, strlen(w))->kw = i; c_define("__PICOLINUX__"); c_define("__arm__"); c_define("__STDC__"); c_define("__inline=inline"); c_define("__volatile__=volatile"); }
 	if (b[0] == '#' && b[1] == '!') b[0] = b[1] = '/';
 	in = NULL; push_text(b, n, path, 1); in->base = b; in->room = room; next(); while (tok != T_EOF) { if (skip(';')) continue; outer(); }

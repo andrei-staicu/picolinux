@@ -292,6 +292,8 @@ static void term_pull(int i)
 	}
 	if (!p->open)			/* the ring may be gone */
 		n = 0;
+	if (tty && !eof)		/* a program of the last connection may have kept the terminal open */
+		clear_bit(TTY_OTHER_CLOSED, &tty->flags);
 	if (!tty || !p->used || (n && tty_throttled(tty)))
 		return;
 	mb();

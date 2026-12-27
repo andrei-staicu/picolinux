@@ -1432,10 +1432,10 @@ index f024ab7ae..fb68d7dad 100644
  			table = vmalloc_huge(size, gfp_flags);
  			virt = true;
 diff --git a/mm/nommu.c b/mm/nommu.c
-index b1f118235..755d9f0d2 100644
+index b1f118235..f16452170 100644
 --- a/mm/nommu.c
 +++ b/mm/nommu.c
-@@ -898,6 +898,39 @@ static int do_mmap_shared_file(struct vm_area_struct *vma)
+@@ -898,6 +898,46 @@ static int do_mmap_shared_file(struct vm_area_struct *vma)
  	return -ENODEV;
  }
  
@@ -1464,6 +1464,13 @@ index b1f118235..755d9f0d2 100644
 +	iput(toput);
 +}
 +
++/* The last pages are for the kernel: without any, it would have to kill somebody. */
++#define PL_KEEP 4
++static bool pl_enough(unsigned long pages)
++{
++	return global_zone_page_state(NR_FREE_PAGES) >= pages + PL_KEEP;
++}
++
 +static void pl_drop_caches(void)
 +{
 +	lru_add_drain_all();
@@ -1475,7 +1482,7 @@ index b1f118235..755d9f0d2 100644
  /*
   * set up a private mapping or an anonymous shared mapping
   */
-@@ -946,7 +979,19 @@ static int do_mmap_private(struct vm_area_struct *vma,
+@@ -946,7 +986,22 @@ static int do_mmap_private(struct vm_area_struct *vma,
  	if (sysctl_nr_trim_pages && total - point >= sysctl_nr_trim_pages)
  		total = point;
  
@@ -1484,10 +1491,13 @@ index b1f118235..755d9f0d2 100644
 +	 * Programs need contiguous memory and nothing here can be moved, so
 +	 * cached file data goes first; then the request fails, not a bystander.
 +	 */
-+	base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
++	base = NULL;
++	if (pl_enough(total))
++		base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
 +	if (!base) {
 +		pl_drop_caches();
-+		base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
++		if (pl_enough(total))
++			base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL | __GFP_NORETRY);
 +	}
 +#else
  	base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL);
@@ -1495,7 +1505,7 @@ index b1f118235..755d9f0d2 100644
  	if (!base)
  		goto enomem;
  
-@@ -992,7 +1037,8 @@ static int do_mmap_private(struct vm_area_struct *vma,
+@@ -992,7 +1047,8 @@ static int do_mmap_private(struct vm_area_struct *vma,
  enomem:
  	pr_err("Allocation of length %lu from process %d (%s) failed\n",
  	       len, current->pid, current->comm);
@@ -1505,7 +1515,7 @@ index b1f118235..755d9f0d2 100644
  	return -ENOMEM;
  }
  
-@@ -1226,13 +1272,15 @@ unsigned long do_mmap(struct file *file,
+@@ -1226,13 +1282,15 @@ unsigned long do_mmap(struct file *file,
  	kmem_cache_free(vm_region_jar, region);
  	pr_warn("Allocation of vma for %lu byte allocation from process %d failed\n",
  			len, current->pid);

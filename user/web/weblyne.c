@@ -82,8 +82,8 @@ static void resolve(char *o, const char *base, const char *r)	/* what the addres
 		*q++ = *p++;
 	}
 	*q = 0;
-clean:	for (p = q = o; *p; p++) if ((u8)*p > ' ' && *p != 127) *q++ = *p; else if (*p == ' ' && q + 3 < end && q <= p) { u32 l = strlen(p + 1); if (p + l + 3 >= end) break; memmove(p + 3, p + 1, l + 1); memcpy(p, "%20", 3); q = p + 3; p += 2; }
-	*q = 0;
+clean:	for (p = q = o; *p; p++) if ((u8)*p > ' ' && *p != 127 && !((u8)*p == 0xc2 && (u8)p[1] < 0xa0)) *q++ = *p; else if (*p == ' ') *q++ = ' '; else if ((u8)*p == 0xc2 && p[1]) p++;	/* first what must not be there, then the blanks */
+	*q = 0; for (p = o; (p = strchr(p, ' ')); p += 3) { u32 l = strlen(p + 1); if (p + l + 3 >= end) { *p = 0; break; } memmove(p + 3, p + 1, l + 1); memcpy(p, "%20", 3); } return;
 }
 /* ---- HTML to text ---- */
 static void out(int c) { add(c); if (c != '\n') P->nl = 0; else P->nl++; P->any = 1; }
@@ -282,7 +282,9 @@ static int fetch(const char *url, const char *post)	/* begins; the answer comes 
 	if (!(pid_ = vfork())) { int z = sys(NR_open, "/dev/null", 0, 0); if (z >= 0) sys(NR_dup2, z, 0); sys(NR_dup2, p[1], 1); sys(NR_dup2, p[1], 2); err = sys(NR_execve, path, a, environ); sys(NR_exit, 127); }
 	sys(NR_close, p[1]); fd_ = p[0]; if (pid_ < 0 || err) { hang(); return -1; } return 0;
 }
-static void bottom(const char *s) { if (!tty_) return; pf("\033[%u;1H\033[0;48;5;236;38;5;252m %s\033[K\033[0m", H, s); flush(); }
+static void safe(const char *s, u32 most)	/* prints a text from outside, without what a terminal takes for a command */
+{ for (; *s && most; s++) { u8 c = *s; if (c < 32 || c == 127) { pc('?'); most--; } else if (c == 0xc2 && (u8)s[1] < 0xa0) { pc('?'); most--; if (s[1]) s++; } else { pc(c); if ((s[1] & 0xc0) != 0x80) most--; } } }
+static void bottom(const char *s) { if (!tty_) return; pf("\033[%u;1H\033[0;48;5;236;38;5;252m ", H); safe(s, W - 2); ps("\033[K\033[0m"); flush(); }
 static int draw(void);
 static int key(int ms_);
 static void begin(const char *url) { drop(); if (!(P = get(sizeof *P))) { P = NULL; return; } copy(P->url, url, URLLEN); copy(P->base, url, URLLEN); P->html = 1; cur = -1; top = 0; }
@@ -329,7 +331,7 @@ done:	if (fd_ == 0) fd_ = -1; hang(); if (P->amp && !P->st) flush_ent(); P->titl
 static int draw(void)
 {
 	int y; u32 i; struct state s; char m[120]; struct item *t; if (!tty_) return 0; i = P->title_n ? cut(P->title, W - 14) : 0;
-	pf("\033[?25l\033[H\033[0;48;5;125;38;5;255;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; for (k = 0; P->url[k] && k < (u32)W - 12; k++) pc(P->url[k]); } ps("\033[K\033[0m");
+	pf("\033[?25l\033[H\033[0;48;5;125;38;5;255;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; (void)k; safe(P->url, W - 12); } ps("\033[K\033[0m");
 	for (y = 0; y < H - 2; y++) { pf("\033[%u;1H", y + 2); if (top + y < (int)P->nrow) { s = ROW(top + y)->s; line(ROW(top + y)->at, &s, 1, 0, NULL); } ps("\033[K"); }
 	if (P->note[0]) copy(m, P->note, 110); else if (cur >= 0 && (t = item(cur))) { if (t->kind == 'a') { for (i = 0; t->a[i] && i < 110; i++) m[i] = (u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]; m[i] = 0; } else copy(m, t->kind == 's' ? "Enter sends the form" : t->kind == 't' || t->kind == 'p' ? "Enter writes into it" : "Enter changes it", 110); } else copy(m, P->url, 110);
 	m[cut(m, W > 24 ? W - 10 : 14)] = 0; bottom(m); pf("\033[%u;%uH\033[0;48;5;236;38;5;252m%3u%% \033[0m", H, W - 5, P->nrow <= (u32)H - 2 ? 100 : (u32)(top + H - 2) * 100 / P->nrow > 100 ? 100 : (top + H - 2) * 100 / P->nrow); flush(); P->note[0] = 0; return 0;
@@ -416,8 +418,8 @@ static int dump(const char *u)
 {
 	u32 i; int n = 0; struct state s; struct item *t; W = (int)width(1); if (!W) W = 78; if (load_page(u, NULL)) return 1; if (P->title[0]) pf("%s\n\n", P->title);
 	for (i = 0; i < P->nrow; i++) { u32 a = ROW(i)->at, e = i + 1 < P->nrow ? ROW(i + 1)->at : P->n, c, k; s = ROW(i)->s; a = prep(a, &s); if (a < e && at(a) != '\n') for (k = 0; k < s.in && k < (u32)W / 2; k++) pc(' '); while (a < e) { u32 b = a; c = letter(&a); if (c == '\n') break; if (c == ITEM) { a += 2; pf("[%d]", ((at(b + 1) & 63) << 6 | (at(b + 2) & 63)) + 1); } else if (c == FIELD) { struct item *f = item((at(a) & 63) << 6 | (at(a + 1) & 63)); a += 2; if (f) pf(f->kind == 's' ? "<%s>" : f->kind == 'c' || f->kind == 'r' ? f->on ? "(x)" : "( )" : "[%s____]", f->b); } else if (c == IN) a++; else if (c == RULE) ps("----------------"); else if (c >= 32) for (; b < a; b++) pc(at(b)); } pc('\n'); }
-	for (t = P->items, n = 1; t; t = t->next, n++) if (t->kind == 'a') { pf(n == 1 ? "\n%4d  " : "%4d  ", n); for (i = 0; t->a[i]; i++) pc((u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]); pc('\n'); }
-	flush(); i = 0; if (P->note[0]) { ofd = 2; pf("weblyne: %s\n", P->note); flush(); i = 1; } return i;
+	for (t = P->items, n = 1; t; t = t->next, n++) if (t->kind == 'a') { pf(n == 1 ? "\n%4d  " : "%4d  ", n); safe(t->a, 1000); pc('\n'); }
+	flush(); i = 0; if (P->note[0]) { ofd = 2; ps("weblyne: "); safe(P->note, 100); pc('\n'); flush(); i = 1; } return i;
 }
 int weblyne_main(int c, char **v)
 {
