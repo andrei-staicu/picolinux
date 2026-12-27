@@ -19,7 +19,7 @@ static void ins(struct win *w, const char *s, u32 n) { struct edit *e = E(w); u3
 static void undo(struct win *w)
 {
 	struct edit *e = E(w); struct more *m = e->m; struct undo u; if (!m->un) { say("Nothing more to undo."); return; }
-	do { m->un -= sizeof u; memcpy(&u, m->log + m->un, sizeof u); if (u.del) { m->un -= u.n; if (!grow(e, u.n)) return; memmove(e->b + u.pos + u.n, e->b + u.pos, e->n - u.pos); memcpy(e->b + u.pos, m->log + m->un, u.n); e->n += u.n; e->cur = u.pos + u.n; } else { memmove(e->b + u.pos, e->b + u.pos + u.n, e->n - u.pos - u.n); e->n -= u.n; e->cur = u.pos; } } while (u.join && m->un);
+	do { m->un -= sizeof u; memcpy(&u, m->log + m->un, sizeof u); if (u.pos + (u.del ? 0 : u.n) > e->n || (u.del && !grow(e, u.n))) { m->un = 0; return; } if (u.del) { m->un -= u.n; memmove(e->b + u.pos + u.n, e->b + u.pos, e->n - u.pos); memcpy(e->b + u.pos, m->log + m->un, u.n); e->n += u.n; e->cur = u.pos + u.n; } else { memmove(e->b + u.pos, e->b + u.pos + u.n, e->n - u.pos - u.n); e->n -= u.n; e->cur = u.pos; } } while (u.join && m->un);
 	e->mark = ~0u; e->want = ~0u; e->follow = 1; w->busy = 1; redraw(w);
 }
 /* ---- find and replace; capitals do not matter ---- */

@@ -58,9 +58,9 @@ static void fdone(struct win *w)	/* a name was typed */
 static void ftake(struct win *w, int move) { struct files *t = F(w); char m[80], s[40]; const char *n = t->pool + t->at[t->sel]; if (t->sel >= t->n || !*join(t->src, t->dir, n)) return; t->move = move; { u32 l = strlen(n); if (l > 39) l = 39; memcpy(s, n, l); s[l] = 0; } say(fmt(m, "%s: go to a folder and paste it.", s)); redraw(w); }
 static void fput(struct win *w)	/* keeps what is there: the new one gets a -2 */
 {
-	struct files *t = F(w); char p[256], n[NAMELEN]; const char *o = last_(t->src), *dot; u32 l = strlen(t->src), k; int i; struct stat64 st; if (!t->src[0]) { say("Copy or cut something first."); return; } if (!strncmp(t->dir, t->src, l) && (!t->dir[l] || t->dir[l] == '/')) { say("A folder cannot be put into itself."); return; }
+	struct files *t = F(w); char p[256], n[NAMELEN + 8]; const char *o = last_(t->src), *dot; u32 l = strlen(t->src), k; int i; struct stat64 st; if (!t->src[0]) { say("Copy or cut something first."); return; } if (!strncmp(t->dir, t->src, l) && (!t->dir[l] || t->dir[l] == '/')) { say("A folder cannot be put into itself."); return; }
 	if (!*join(p, t->dir, o)) return; if (t->move && !strcmp(p, t->src)) return; for (dot = o + strlen(o), k = strlen(o); k > 1; k--) if (o[k - 1] == '.') { dot = o + k - 1; break; } memcpy(n, o, strlen(o) + 1);
-	for (i = 2; sys(NR_stat64, p, &st) >= 0; i++) { if (i > 99 || strlen(o) > 120) return; k = dot - o; memcpy(n, o, k); fmt(n + k, "-%d%s", i, dot); join(p, t->dir, n); }
+	for (i = 2; sys(NR_stat64, p, &st) >= 0; i++) { if (i > 99 || strlen(o) > NAMELEN - 6) { say("This name is too long for a copy beside it."); return; } k = dot - o; memcpy(n, o, k); fmt(n + k, "-%d%s", i, dot); join(p, t->dir, n); }
 	i = t->move ? quietly("mv", t->src, p, NULL) : quietly("cp", "-r", t->src, p); say(i ? "It did not work: is there room, and can this place be written?" : t->move ? "Moved." : "Copied."); if (t->move && !i) t->src[0] = 0; fread_(w, t->dir, n); redraw(w);
 }
 static void fdel(struct win *w)
@@ -95,7 +95,7 @@ static void fresh(struct edit *e);
 static int eload(struct win *w, const char *arg)	/* a file, or an empty text; the name stays empty when it cannot be read */
 {
 	struct edit *e = E(w); int fd; struct stat64 st; u32 i; struct more *m = e->m; memset(e, 0, sizeof *e); e->m = m; fresh(e); e->mark = ~0u; w->busy = 0;
-	if (arg && strlen(arg) < 180 && (fd = sys(NR_open, arg, 0, 0)) >= 0) { long r = sys(NR_stat64, arg, &st); if (r >= 0 && st.size >= EMAX) say("Too large for this editor; nano takes more."), r = -1; else if (r >= 0 && !grow(e, st.size)) r = -1; if (r >= 0) while ((r = sys(NR_read, fd, e->b + e->n, e->room - e->n)) > 0 && e->n < e->room) e->n += r; sys(NR_close, fd); for (i = 0; i < e->n; i++) if (!e->b[i]) { say("This file is not text."); r = -1; break; } if (r < 0) { giveback(e->b, e->room); e->b = NULL; e->n = e->room = 0; } else memcpy(e->path, arg, strlen(arg) + 1); }
+	if (arg && strlen(arg) < 180 && (fd = sys(NR_open, arg, 0, 0)) >= 0) { long r = sys(NR_stat64, arg, &st); if (r >= 0 && st.size >= EMAX) say("Too large for this editor; nano takes more."), r = -1; else if (r >= 0 && !grow(e, st.size)) r = -1; if (r >= 0) while ((r = sys(NR_read, fd, e->b + e->n, e->room - 1 - e->n)) > 0) e->n += r; sys(NR_close, fd); for (i = 0; i < e->n; i++) if (!e->b[i]) { say("This file is not text."); r = -1; break; } if (r < 0) { giveback(e->b, e->room); e->b = NULL; e->n = e->room = 0; } else memcpy(e->path, arg, strlen(arg) + 1); }
 	return e->b || grow(e, 1) ? 0 : -1;
 }
 static void room_(struct edit *e, void *at, void *end);

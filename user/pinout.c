@@ -26,6 +26,6 @@ int pinout_main(int c, char **v)	/* pinout [PIN] */
 	if (c > 1) {
 		s = v[1] + 2 * ((v[1][0] | 32) == 'g'); if (*s < '0' || *s > '9' || (p = num(s, NULL)) > 28 || (p > 22 && p < 26)) return bad("the pin must be 0-22 or 26-28");
 		for (i = 0; header[i] != p; i++) ; pf("GP%d, number %d on the board", p, i + 1); pin_now(p, b); pf(b[0] ? ", now: %s\n" : ", not in use\n", b); for (s = use; *s; s += strlen(s) + 1) { func(b, p, *s); if (b[0]) pf("  %-10s%s\n", b, s + 1); } return 0; }
-	gap(wide ? 39 : 29); pf("%s     \xe2\x94\x8c\xe2\x94\x80USB\xe2\x94\x80\xe2\x94\x90     %s\n", tty ? BOARD : "", tty ? "\033[0m" : "");
+	gap(wide ? 39 : 29); pf("%s     \xe2\x94\x8c\xe2\x94\x80USB\xe2\x94\x80\xe2\x94\x90    %s\n", tty ? BOARD : "", tty ? "\033[0m" : "");
 	for (i = 0, s = mid; i < 20; i++, s += strlen(s) + 1) { pin_side(i + 1, 1, tty, wide); ps(s); pin_side(40 - i, 0, tty, wide); pc('\n'); } return 0;
 }
