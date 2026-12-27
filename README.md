@@ -191,6 +191,8 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
 
 ## What only this board has
 
+    pinout; pinout 15                     # the board with its pins: names, what they can do, how they are now
+    while true; do temp; sleep 1; done | plot    # any numbers as a line that grows
     img /usr/share/moon.pgm blur edges    # filters, drawn in the terminal
     digit photo.pgm                       # reads one handwritten digit
     while button wait; do led toggle; done   # BOOTSEL, the only button on the board
@@ -244,7 +246,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `plot.sh` for `plot` and `pinout`, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

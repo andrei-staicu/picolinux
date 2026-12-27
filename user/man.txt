@@ -235,6 +235,12 @@ Example: /usr/share/examples/page.sh
 = gpio
 gpio  all pins     gpio 15  reads one     gpio 15 1  drives it     gpio 15 in | up | down  an input, with a resistor
 The pins carry 3.3 V and a few milliamperes. GP23, 24, 25 and 29 belong to the radio.
+= pinout
+pinout  the board from above: numbers, names, what the pins can do, and how they are now     pinout 15  one pin
+= plot
+Draws numbers while they come, up to three in a line; words around them do not matter. It ends with the input or Ctrl-C.
+while true; do temp; sleep 1; done | plot     while true; do adc 0; sleep 1; done | plot -t GP26     plot -h 20 FILE
+The output of a program: picolyne sensor.lyne | plot
 = adc temp
 adc 0 measures GP26, 1 GP27, 2 GP28: the number (0-4095) and millivolts. Never more than 3.3 V.
 = pwm

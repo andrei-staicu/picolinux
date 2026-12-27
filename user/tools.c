@@ -205,6 +205,8 @@ int help_main(int c, char **v)
 #include "web.c"
 #include "selftest.c"
 #include "bench.c"
+#include "plot.c"
+#include "pinout.c"
 /* The table lives in flash: offsets instead of addresses, which would need fixing up in RAM.
  * The help text is "ARGUMENTS|what it does"; one that starts with \1 is not listed. */
 #define A(name, fn, help) extern int fn(int, char **); __asm__(".pushsection .rodata.applets,\"a\"\n.word 9f-., " #fn "-.\n.popsection\n.pushsection .rodata.names,\"a\"\n9: .asciz \"" name "\", \"" help "\"\n.popsection\n");
@@ -249,10 +251,10 @@ A("wget", wget_main, "[-qk] [-O FILE] URL|downloads a file; -k does not check wh
 A("sftp-server", sftp_main, "\\001|the other end of sftp and scp; ssh starts it") A("passwd", passwd_main, "[off]|sets the SSH password, which turns SSH on") A("sshkey", sshkey_main, "[add [--only COMMAND] [KEY] | del N]|keys that may log in") A("web", web_main, "on [PIN..] | off | password [off]|a page with status, graphs, photo filters and an oscilloscope; also your own in /root/www")
 GROUP("Board")
 A("gpio", gpio_main, "[PIN [0 | 1 | in | up | down]]|reads and drives pins") A("adc", adc_main, "0 | 1 | 2|measures the voltage on GP26, 27 or 28") A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off|pulses: brightness, sound, servos")
-A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("oled", oled_main, "[-a ADDRESS] [-b] [TEXT | at LINE TEXT | img | clear | invert | normal | off]|a small display, SSD1306, on GP4 and GP5; without TEXT it shows the input like a terminal; -b: big") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")
+A("pinout", pinout_main, "[PIN]|the board with the names of its pins, and how they are now") A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("oled", oled_main, "[-a ADDRESS] [-b] [TEXT | at LINE TEXT | img | clear | invert | normal | off]|a small display, SSD1306, on GP4 and GP5; without TEXT it shows the input like a terminal; -b: big") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")
 A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_main, "[wait]|the BOOTSEL button") A("temp", temp_main, "|chip temperature") A("peek", peek_main, "ADDR [COUNT]|reads registers") A("poke", poke_main, "ADDR VALUE|writes a register")
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
-A("bench", bench_main, "|how fast the board is, in numbers") A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write | kernel]|breaks on purpose")
+A("plot", plot_main, "[-h ROWS] [-t TITLE] [FILE]|draws the numbers it reads, while they come") A("bench", bench_main, "|how fast the board is, in numbers") A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write | kernel]|breaks on purpose")
 GROUP("Programs")	/* in a binary of their own, ../cc */
 A("cc", other_main, "[-r] [-o NAME] FILE.c.. [ARGS]|C compiler; -r also runs the program") A("picolyne", other_main, "[-o NAME] [FILE.lyne] [ARGS]|runs a PicoLyne program, or makes a command of it; without a file you type at it") A("weblyne", other_main, "[-d] [URL | FILE]|a browser: text, links and forms; -d prints the page as text")
 __asm__(".pushsection .rodata.applets,\"a\"\n.word 0, 0\n.popsection\n");
