@@ -4,9 +4,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, about 180 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: 1.9, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.10, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -70,6 +70,7 @@ Whoever knows the SSH password controls the board completely, and the web page i
 
 What stands between the board and others on the network:
 - `web password` protects all of its pages, yours too. Browsers send it unencrypted, as the page itself, so take another one than for SSH.
+- Three connections from one address may wait at the login at the same time, and a request for the web page may take 15 seconds without progress.
 - An address with five wrong passwords, for SSH or the page, has to wait 5 seconds, then 10, 20 and so on up to 320. New connections from there are dropped before they cost anything, so others can still log in.
 - The page of another web site, open in your browser, cannot use the board through it: requests that come from elsewhere, or under a name that does not belong to this network, are refused, and `/led`, `/pin` and `/tone` have to be sent with POST: `curl -d '' 'http://pico.local/led?1'`. A program of your own in `/root/www` that changes something should look at `$REQUEST_METHOD`, too.
 
@@ -186,7 +187,7 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
 | `/tmp` | in RAM |
 | `/bin`, `/usr/share` | part of the image, read-only |
 
-What is different from a big distribution: everybody is root; programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
+What is different from a big distribution: everybody is root (memory is protected, but root may still do everything else: write to `/data`, switch pins, restart the board); programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
 
 ## How it fits
 | Where | What |
@@ -220,7 +221,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

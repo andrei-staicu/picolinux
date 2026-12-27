@@ -267,7 +267,9 @@ C99 without 64-bit integers and bit fields; <pico.h> has the pins. /usr/share/ex
 picolyne FILE.lyne    runs it     -o NAME  makes a command of it, to keep in /usr/local/bin
 A script with #!/bin/picolyne in its first line and chmod +x is a command too.
 = selftest
-Checks flash, RAM, clock, storage and radio of the board. Run it after the first start.
+Checks flash, RAM, memory protection, clock, storage and radio of the board. Run it after the first start.
+= bench
+Prints how fast the board is, one line for each: name, value, unit. It writes 128 KB to /data and removes them.
 = reboot poweroff shutdown
 reboot bootsel turns the board into a USB drive for a new version; your files stay. After poweroff the BOOTSEL
 button turns it on again.
