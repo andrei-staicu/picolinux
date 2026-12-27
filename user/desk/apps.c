@@ -21,7 +21,7 @@ static const char *const place[] = { "/root", "Home", "/usr/share/examples", "Ex
 static void fread_(struct win *w, const char *dir, const char *want)
 {
 	struct files *t = F(w); char name[NAMELEN], p[256]; u32 k = 0; int pass; struct stat64 st; if (dir != t->dir) memcpy(t->dir, dir, strlen(dir) + 1); t->n = t->sel = t->top = t->sure = t->many = 0;
-	{ struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; t->room = sys(NR_statfs64, dir, 88, &s) >= 0 && s.blocks && s.bs >= 512 ? (int)(((u32)s.bavail >> 1) * (s.bs >> 9)) : -1; }	/* in KB; -1: nothing can be written here */
+	{ struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; t->room = sys(NR_statfs64, dir, 88, &s) >= 0 && s.blocks && s.bfree && s.bs >= 512 ? (int)(((u32)s.bavail >> 1) * (s.bs >> 9)) : -1; }	/* in KB; -1: nothing can be written here */
 	for (pass = 0; pass < 2; pass++) { name[0] = 0; while (nextname(t->dir, NULL, name, name) == 1) { u32 l = strlen(name) + 1; if (!*join(p, t->dir, name) || sys(NR_stat64, p, &st) < 0) st.mode = 0, st.size = 0; if ((ISDIR(st.mode) ? 0 : 1) != pass) continue; if (t->n == NF || k + l > sizeof t->pool) { t->many = 1; return; } if (want && !strcmp(want, name)) t->sel = t->n; t->type[t->n] = ISDIR(st.mode) ? 1 : ISREG(st.mode) ? 0 : 2; t->size[t->n] = st.size; t->at[t->n++] = k; memcpy(t->pool + k, name, l); k += l; } }
 	{ char b[36]; const char *q = last_(t->dir); u32 l; for (pass = 0; pass < 6; pass++) if (!strcmp(place[2 * pass], t->dir)) q = place[2 * pass + 1]; l = strlen(q); if (l > 34) l = 34; memcpy(b, q, l); b[l] = 0; retitle(w, b); }
 }
@@ -166,7 +166,8 @@ struct mon { u8 v[3][HN]; int n, np, top, sel, sure, at, rows, follow; struct { 
 static void mtick(struct win *w)
 {
 	struct mon *m = M(w); int i, j; char name[NAMELEN], b[400], path[40]; if (m->n == HN) { for (i = 0; i < 3; i++) memmove(m->v[i], m->v[i] + 1, HN - 1); m->n--; } m->v[0][m->n] = f.cpu; m->v[1][m->n] = f.total > 0 ? f.mem * 100 / f.total : 0; m->v[2][m->n++] = f.temp < 0 ? 0 : f.temp > 100 ? 100 : f.temp;
-	if (m->n % 3 == 1) { name[0] = 0; for (i = 0; i < m->np; i++) m->p[i].d |= 1u << 31; while (nextname("/proc", NULL, name, name) == 1) { int pid; const char *q; long n; u32 t, k; if (name[0] < '0' || name[0] > '9') continue; pid = num(name, NULL); fmt(path, "/proc/%s/stat", name); if ((n = load(path, b, sizeof b - 1)) <= 0) continue; b[n] = 0; for (q = b + n; q > b && *q != ')'; q--) ; { const char *s = strchr(b, '('); char nm[20]; k = 0; if (!s) continue; for (s++; s < q && k < 19; s++) nm[k++] = *s; nm[k] = 0; for (t = 0, k = 0, q += 2; *q && k < 21; k++) { if (k == 11 || k == 12) t += num(q, NULL); while (*q && *q != ' ') q++; if (*q) q++; }
+	if (m->n % 3 == 1) { name[0] = 0; for (i = 0; i < m->np; i++) m->p[i].d |= 1u << 31; while (nextname("/proc", NULL, name, name) == 1) { int pid; const char *q; long n; u32 t, k; if (name[0] < '0' || name[0] > '9') continue; pid = num(name, NULL); fmt(path, "/proc/%s/stat", name); if ((n = load(path, b, sizeof b - 1)) <= 0) continue; b[n] = 0; for (q = b + n; q > b && *q != ')'; q--) ; if (q + 2 < b + n && q[2] == 'Z') continue;	/* it has ended, its shell has not looked yet */
+		{ const char *s = strchr(b, '('); char nm[20]; k = 0; if (!s) continue; for (s++; s < q && k < 19; s++) nm[k++] = *s; nm[k] = 0; for (t = 0, k = 0, q += 2; *q && k < 21; k++) { if (k == 11 || k == 12) t += num(q, NULL); while (*q && *q != ' ') q++; if (*q) q++; }
 			{ u32 vs = 0; char sm[80]; const char *z = sm; fmt(path, "/proc/%s/statm", name); if ((n = load(path, sm, 79)) > 0) { sm[n] = 0; for (k = 0; k < 5; k++) { while (*z && *z != ' ') z++; if (*z) z++; } vs = num(z, NULL) << 12; } for (i = 0; i < m->np && m->p[i].pid != pid; i++) ; if (i == m->np) { if (m->np == 24) continue; m->np++; m->p[i].t = t; } m->p[i].pid = pid; m->p[i].d = t - m->p[i].t; m->p[i].t = t; m->p[i].kb = vs >> 10; memcpy(m->p[i].name, nm, 20); } } }
 		for (i = j = 0; i < m->np; i++) if (!(m->p[i].d >> 31)) m->p[j++] = m->p[i]; m->np = j; for (i = 1; i < m->np; i++) for (j = i; j && (m->p[j].d > m->p[j - 1].d || (m->p[j].d == m->p[j - 1].d && m->p[j].kb > m->p[j - 1].kb)); j--) { __typeof__(m->p[0]) x = m->p[j]; m->p[j] = m->p[j - 1]; m->p[j - 1] = x; } }
 	redraw(w);
@@ -226,7 +227,7 @@ static void pmouse(struct win *w, int what, int x, int y) { int h; if ((what == 
 const struct app app_pins = { "Pins", 66, 19, popen_, pdraw, pkey, pmouse, ptick, one_page };
 #include "plotwin.h"
 /* ---- Pictures ---- */
-int berry(int x, int y); extern int faces;
+int raspberry(int x, int y, int w, int h);
 struct pic { char path[184]; int w, h, tw, th, fd, k, n, failed; u8 b[512]; u8 *d; u32 room; };
 #define I(w) ((struct pic *)(w)->data)
 static int ib(struct pic *p) { if (p->k == p->n) { p->n = sys(NR_read, p->fd, p->b, sizeof p->b); p->k = 0; if (p->n <= 0) { p->n = 0; return -1; } } return p->b[p->k++]; }
@@ -250,13 +251,13 @@ static void idraw(struct win *w, int x, int y, int cw, int ch)
 	struct pic *p = I(w); int i, j; char b[60]; back(x, y, cw, ch); fill(x, y, cw, ch - 1, INK);
 	if (p->d) { int X = x + (cw - p->tw) / 2, Y = 2 * y + (2 * (ch - 1) - p->th) / 2; for (j = 0; j < p->th; j++) { if ((Y + j) >> 1 < clip.y || (Y + j) >> 1 >= clip.y + clip.h) continue; for (i = 0; i < p->tw; i++) if (X + i < x + cw) dot(X + i, Y + j, p->d[j * p->tw + i]); } fmt(b, "%d x %d", p->w, p->h); }
 	else if (p->failed) { text(x + 3, y + 2, "This picture cannot be read.", WHITE, -1, cw - 4); text(x + 3, y + 3, "PGM and PPM with 8 bits are understood.", BLUSH, -1, cw - 4); b[0] = 0; }
-	else { int s = 2 * (ch - 1); faces = s > 40; for (j = clip.y * 2; j < (clip.y + clip.h) * 2; j++) for (i = clip.x; i < clip.x + clip.w; i++) { int c = berry((i - x - cw / 2) * 1040 / s + 781, (j - 2 * y - s / 2) * 1040 / s + 790); if (c >= 0 && j >= 2 * y && j < 2 * y + s) dot(i, j, c); } fmt(b, "PicoLinux"); }
+	else { for (j = clip.y * 2; j < (clip.y + clip.h) * 2; j++) for (i = clip.x; i < clip.x + clip.w; i++) { int c = raspberry(i - x - cw / 2, j - 2 * y - (ch - 1), cw, 2 * (ch - 1)); if (c) dot(i, j, c); } fmt(b, "No picture yet: the arrows look for one"); }
 	i = x + 1; i += btn(1, i, y + ch - 1, "\xe2\x86\x90", 0); i += btn(2, i, y + ch - 1, "\xe2\x86\x92", 0); text(i + 1, y + ch - 1, b, DIM, -1, cw - 14);
 }
 static void ikey(struct win *w, int k) { if (k == K_LEFT || k == K_UP) istep(w, 1); else if (k == K_RIGHT || k == ' ' || k == K_DOWN) istep(w, 0); else if (k == 'r') iload(w), redraw(w); else nokey(w, k); }
 static void imouse(struct win *w, int what, int x, int y) { int h; if (what == DOWN && (h = probe(w, x, y))) istep(w, h == 1); }
 static void iclose(struct win *w) { giveback(I(w)->d, I(w)->room); one_page(w); }
-const struct app app_pics = { "Pictures", 56, 20, iopen, idraw, ikey, imouse, NULL, iclose };
+const struct app app_pics = { "Pictures", 56, 23, iopen, idraw, ikey, imouse, NULL, iclose };
 /* ---- Programming: files at the left, an editor with tabs, the output below ---- */
 #define NTAB 4
 #define LISTW(w) ((w)->w > 60 ? 20 : 0)

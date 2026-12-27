@@ -219,13 +219,15 @@ passwd sets the password for SSH, which is off until then. sshkey add < id_ed255
 then turns the password off. sshkey lists the keys, sshkey del N removes one.
 sshkey add --only "mcp --read-only" < key.pub   a key that can do this one thing and nothing else
 = desktop codelyne
-Windows with a mouse in the terminal; ssh needs -t.   desktop [-l] [PROGRAM]   -l is light, PROGRAM opens at once.
+Windows with a mouse in the terminal; ssh needs -t.   desktop [-d] [-l] [-w 0..3] [PROGRAM]
+-d is dark, -l light, -w the wallpaper; the choice is kept. PROGRAM opens at once.
 F1 programs   F2 next   F3 minimise   F4 close   F5 fill   F6 move   F7 side by side   F9 light or dark   F10 quit
-Ctrl-] and a letter or number does the same without F keys.
-CodeLyne and Editor:   Ctrl-S save       Ctrl-Z undo        Ctrl-F find, Tab replace     Ctrl-G again    Ctrl-L line
-                       Tab names         Ctrl-D definition  Ctrl-/ comment               Ctrl-C X V copy, cut, paste
+Ctrl-] and a letter or number does the same without F keys. The mouse copies in a terminal, Ctrl-] v pastes.
+CodeLyne and Editor:   Ctrl-S save       Ctrl-Z Y undo, redo   Ctrl-F find, Tab replace     Ctrl-G again    Ctrl-L line
+                       Tab names         Ctrl-D definition     Ctrl-/ comment               Ctrl-C X V copy, cut, paste
 CodeLyne:   F5 run   Shift-F5 stop   F8 output or text   Ctrl-P plot   Ctrl-O list   Ctrl-N new   Ctrl-W close
 Files:      c x v copy, cut, paste   r rename   n new file   f new folder   d d delete   e edit   . look again
+Monitor:    arrows choose a program   s s stops it
 Plot:       arrows what is drawn   c a command   space holds   s saves the numbers
 = weblyne
 Shows pages of the web in the terminal: text, links and forms, http and https (TLS 1.3), without JavaScript, pictures

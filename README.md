@@ -160,14 +160,20 @@ Experimental, on the branch `desktop`. Type `desktop` on the USB console or over
 | | |
 |---|---|
 | mouse | the title moves a window, its shadow at the right and below changes the size, a double click on the title fills the screen |
-| `F1`, or a click on PicoLinux | all programs; or type a command there |
+| `F1`, or a click on PicoLinux | all programs; or type there: three letters of a program's name open it, everything else is a command |
 | `F2` `F3` `F4` `F5` | next window, minimise, close, fill the screen |
 | `F6` `F7` `F9` `F10` | move and resize with the arrows, side by side, light or dark, quit |
-| `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what |
+| `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what; `Ctrl-]` `v` pastes |
 
-![several windows](docs/desktop.png)
+![the desktop](docs/desktop.png)
 
-There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne and plots. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal.
+It is dark; `F9`, Settings or `desktop -l` make it light, and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
+
+| light | several windows |
+|---|---|
+| ![light](docs/desktop-light.png) | ![several windows](docs/windows.png) |
+
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne and plots. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
 
 **CodeLyne** is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open. `F5` saves, compiles and runs; the output is below, takes input and stays there until `Esc`. When the compiler complains, the line is marked.
 
@@ -177,13 +183,15 @@ There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM)
 |---|---|
 | `Tab` | behind a letter: completes names of the file, of its modules (`bme280.` and `Tab`) and of PicoLyne, with what stands in the brackets |
 | `Ctrl-F` `Ctrl-G` | find; `Tab` goes on to what is put there instead, `Enter` replaces one, `Ctrl-A` all. Find again |
-| `Ctrl-Z` | undo; the last 1 to 3 KB of changes are kept |
+| `Ctrl-Z` `Ctrl-Y` | undo, redo; the last 1 to 3 KB of changes are kept |
 | `Ctrl-D` or `F12` | to the line that defines the name under the cursor, also into a module; `Ctrl-L` to a line by its number |
 | `Ctrl-/`, `Tab`, `Shift-Tab` | for the lines that are selected: a comment or not, further in, further out |
 | `Ctrl-P` | runs the program and draws the numbers it prints |
 | `Shift-F5` `F8` `Ctrl-O` | stop, change between text and output, the list of files |
 
 The Editor has the same keys, apart from those for running. In **Files** `c`, `x`, `v` copy, cut and paste a file or a folder, `r` gives another name, `f` makes a folder, `n` a file, and `d` twice deletes; a name that is taken gets `-2`, nothing is overwritten.
+
+**Monitor** lists the programs; `s` twice, or Stop, ends the chosen one.
 
 **Plot** draws the temperature, free memory or an analog pin once a second, or the numbers that a command prints, up to three in a line; `s` saves them. **Pins** shows the board, sets pins, and names what the chosen one can do. The commands `plot` and `pinout` do the same without a desktop:
 

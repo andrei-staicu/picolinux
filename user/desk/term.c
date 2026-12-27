@@ -31,12 +31,14 @@ static void show(struct vt *t, u32 c)
 	q->ch = (c < 0x7f ? c : plain(c)) | t->attr << 14; q->fg = t->inv ? t->bg : t->fg; q->bg = t->inv ? t->fg : t->bg; if (t->cx < t->w - 1) t->cx++; else t->wrap = 1;
 }
 static int cube(int i) { static const u8 l[] = { 0, 1, 1, 2, 3, 3 }; if (i < 16) return i; if (i > 231) { i = (i - 232) / 6; return CUBE + i * 21; } i -= 16; return CUBE + l[i / 36] * 16 + l[i / 6 % 6] * 4 + l[i % 6]; }
+static int ours(struct vt *t, int i)	/* the colours that our own programs use follow dark and light; those of a picture stay */
+{ static const u8 c[] = { 204, ACCENT, 214, AMBER, 114, LEAF, 75, SKY, 80, 6, 203, 1, 236, FIELD, 238, DOCK, 240, DIM, 245, DIM, 252, TEXT, 255, TEXT }; u32 k; if (t->np != 6 || t->p[0] != 38) for (k = 0; k < sizeof c; k += 2) if (c[k] == i) return c[k + 1]; return cube(i); }
 static void sgr(struct vt *t)
 {
 	int i, n = t->np ? t->np : 1; for (i = 0; i < n; i++) { int v = t->p[i] < 0 ? 0 : t->p[i];
 		if (!v) t->fg = DEF_FG, t->bg = DEF_BG, t->attr = 0, t->inv = 0; else if (v == 1) t->attr |= 1; else if (v == 4) t->attr |= 2; else if (v == 7) t->inv = 1; else if (v == 22) t->attr &= ~1; else if (v == 24) t->attr &= ~2; else if (v == 27) t->inv = 0; else if (v == 2) t->fg = DIM;
 		else if (v >= 30 && v < 38) t->fg = v - 30; else if (v >= 40 && v < 48) t->bg = v - 40; else if (v == 39) t->fg = DEF_FG; else if (v == 49) t->bg = DEF_BG; else if (v >= 90 && v < 98) t->fg = v - 82; else if (v >= 100 && v < 108) t->bg = v - 92;
-		else if ((v == 38 || v == 48) && i + 2 < n && t->p[i + 1] == 5) { int c = cube(t->p[i + 2] & 255); if (v == 38) t->fg = c; else t->bg = c; i += 2; } else if ((v == 38 || v == 48) && i + 4 < n && t->p[i + 1] == 2) { int c = CUBE + (t->p[i + 2] >> 6) * 16 + (t->p[i + 3] >> 6) * 4 + (t->p[i + 4] >> 6); if (v == 38) t->fg = c; else t->bg = c; i += 4; } }
+		else if ((v == 38 || v == 48) && i + 2 < n && t->p[i + 1] == 5) { int c = ours(t, t->p[i + 2] & 255); if (v == 38) t->fg = c; else t->bg = c; i += 2; } else if ((v == 38 || v == 48) && i + 4 < n && t->p[i + 1] == 2) { int c = CUBE + (t->p[i + 2] >> 6) * 16 + (t->p[i + 3] >> 6) * 4 + (t->p[i + 4] >> 6); if (v == 38) t->fg = c; else t->bg = c; i += 4; } }
 }
 static void answer(struct vt *t, const char *s) { if (t->fd >= 0) sys(NR_write, t->fd, s, strlen(s)); }
 static void other(struct vt *t, int on)	/* the second screen of nano and less */

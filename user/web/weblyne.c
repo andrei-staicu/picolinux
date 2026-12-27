@@ -356,7 +356,7 @@ static int draw(void)
 {
 	int y; u32 i; struct state s; char m[120]; struct item *t; if (!tty_) return 0; i = P->title_n ? cut(P->title, W - 14) : 0;
 	if (env("DESKTOP") && !P->named) { P->named = 1; ps("\033]2;WebLyne: "); { char *p; for (p = P->title, i = cut(p, 24); i--; ) pc(*p++); } ps("\007"); }	/* the window's name */
-	pf("\033[?25l\033[H\033[0;48;5;125;38;5;255;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; (void)k; safe(P->url, W - 12); } ps("\033[K\033[0m");
+	pf("\033[?25l\033[H\033[0;48;5;125;38;5;231;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; (void)k; safe(P->url, W - 12); } ps("\033[K\033[0m");
 	for (y = 0; y < H - 2; y++) { pf("\033[%u;1H", y + 2); if (top + y < (int)P->nrow) { s = ROW(top + y)->s; line(ROW(top + y)->at, &s, 1, 0, NULL); } ps("\033[K"); }
 	if (P->note[0]) copy(m, P->note, 110); else if (cur >= 0 && (t = item(cur))) { if (t->kind == 'a') { for (i = 0; t->a[i] && i < 110; i++) m[i] = (u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]; m[i] = 0; } else copy(m, t->kind == 's' ? "Enter sends the form" : t->kind == 't' || t->kind == 'p' ? "Enter writes into it" : "Enter changes it", 110); } else copy(m, P->url, 110);
 	m[cut(m, W > 24 ? W - 10 : 14)] = 0; bottom(m); pf("\033[%u;%uH\033[0;48;5;236;38;5;252m%3u%% \033[0m", H, W - 5, P->nrow <= (u32)H - 2 ? 100 : (u32)(top + H - 2) * 100 / P->nrow > 100 ? 100 : (top + H - 2) * 100 / P->nrow); flush(); P->note[0] = 0; return 0;

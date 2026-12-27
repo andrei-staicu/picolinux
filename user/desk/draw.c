@@ -10,7 +10,7 @@ struct tone { u32 rgb; u8 x; };
 static const struct tone ansi[16] = { { 0x2b1a24, 235 }, { 0xf0476c, 204 }, { 0x3ddc84, 78 }, { 0xffb12b, 214 }, { 0x7aa7ff, 111 }, { 0xff6fb1, 212 }, { 0x5ed6d0, 80 }, { 0xe8d5df, 254 }, { 0x7d6272, 243 }, { 0xff7d9b, 211 }, { 0x7df0ae, 121 }, { 0xffd27a, 222 }, { 0xa8c5ff, 153 }, { 0xffa9d2, 218 }, { 0x9be9e4, 158 }, { 0xffffff, 231 } };
 static const struct tone ansi_light[16] = { { 0x3a0d24, 235 }, { 0xc81e4a, 161 }, { 0x1c8a4c, 29 }, { 0xa86400, 130 }, { 0x2a5bd7, 26 }, { 0xb3124f, 125 }, { 0x0f7f86, 30 }, { 0x5d4452, 240 }, { 0x8f7886, 245 }, { 0xe0315f, 161 }, { 0x26a65f, 35 }, { 0xc67c08, 172 }, { 0x4a7bf0, 33 }, { 0xd6337a, 168 }, { 0x1ba0a8, 37 }, { 0x1c0a14, 232 } };
 static const struct tone tones[2][24] = { {
-	{ 0x1a0a13, 233 }, { 0xf6e3ec, 255 }, { 0x3d1d2f, 53 }, { 0xffeaf3, 255 }, { 0x2c1723, 236 }, { 0xa88a99, 246 }, { 0x1f1119, 234 }, { 0xf0dee7, 254 }, { 0xa08393, 246 }, { 0x2e1a26, 236 }, { 0x7a1f4a, 125 }, { 0xffffff, 231 },
+	{ 0x1a0a13, 233 }, { 0xf6e3ec, 255 }, { 0x3d1d2f, 89 }, { 0xffeaf3, 255 }, { 0x2c1723, 236 }, { 0xa88a99, 246 }, { 0x1f1119, 234 }, { 0xf0dee7, 254 }, { 0xa08393, 246 }, { 0x2e1a26, 236 }, { 0x7a1f4a, 125 }, { 0xffffff, 231 },
 	{ 0xff3d8b, 204 }, { 0xb3124f, 125 }, { 0x3ddc84, 78 }, { 0xffb12b, 214 }, { 0x7aa7ff, 111 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0x3a2130, 237 }, { 0x6a5060, 241 }, { 0xffb3d1, 218 }, { 0x26141e, 235 }, { 0x8c7a86, 245 } }, {
 	{ 0xfff4f8, 255 }, { 0x3a0d24, 235 }, { 0xf9d3e2, 224 }, { 0x4a1230, 53 }, { 0xf6eaf0, 255 }, { 0x9a8290, 245 }, { 0xffffff, 231 }, { 0x3a1a2a, 236 }, { 0x927a87, 244 }, { 0xf5edf1, 255 }, { 0xffc4dc, 218 }, { 0x4a0a2a, 53 },
 	{ 0xe0246f, 162 }, { 0xb3124f, 125 }, { 0x1e9e58, 35 }, { 0xd98a00, 172 }, { 0x2f6be6, 27 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0xf7d6e3, 224 }, { 0xc9b3be, 250 }, { 0xb3124f, 125 }, { 0xfaf0f4, 255 }, { 0x9a8a93, 246 } } };
@@ -113,12 +113,14 @@ int berry(int x, int y)	/* the colour of the logo at a point, or -1 */
 	return -1;
 }
 #include "raspberry.h"
-static int fruit(int x, int y)	/* a raspberry in the middle of a faint disc, as large as there is room between the bar and the dock; without it in a small terminal */
+static int size;	/* how high it was drawn the last time */
+int raspberry(int x, int y, int w, int h)	/* its colour at a point, seen from the middle of a place of w by h, as large as there is room; 0 beside it, and in a place that is too small */
 {
-	static const u8 c[] = { 0, BERRY + 5, BERRY, BERRY + 2, BERRY + 4, BERRY + 6, WALL + 10, WALL + 11 }; int room = 2 * (H - 1 - dock_h()), z = room >= 82 && W >= 100 ? 2 : 1, big = room >= 60 * z + 2 && W >= 72 * z + 4, h = big ? 60 : 40, w = big ? 72 : 48, u, v; u32 k; const u8 *p = big ? rasp60 : rasp40;
-	y -= 2 + room / 2; x -= W / 2; if (room >= 42 && W >= 52) { u = x + w * z / 2; v = y + h * z / 2; if (u >= 0 && v >= 0 && (u /= z) < w && (v /= z) < h) { k = 3 * (v * w + u); u = (p[k >> 3] | p[(k >> 3) + 1] << 8) >> (k & 7) & 7; if (u) return c[u]; } } else h = room * 3 / 4;
-	h = h * z * 5 / 8; return WALL + (x * x + y * y < h * h);
+	static const u8 c[] = { 0, BERRY + 5, BERRY, BERRY + 2, BERRY + 4, BERRY + 6, WALL + 10, WALL + 11 }; int z = h >= 82 && w >= 100 ? 2 : 1, big = h >= 60 * z + 2 && w >= 72 * z + 4, ph = big ? 60 : 40, pw = big ? 72 : 48; u32 k; const u8 *p = big ? rasp60 : rasp40;
+	if (h < 40 || w < 52) { size = h * 3 / 4; return 0; } size = ph * z; x += pw * z / 2; y += ph * z / 2; if (x < 0 || y < 0 || (x /= z) >= pw || (y /= z) >= ph) return 0; k = 3 * (y * pw + x); return c[(p[k >> 3] | p[(k >> 3) + 1] << 8) >> (k & 7) & 7];
 }
+static int fruit(int x, int y)	/* it stands before a faint disc, between the bar and the dock */
+{ int h = 2 * (H - 1 - dock_h()), c; x -= W / 2; y -= 2 + h / 2; if ((c = raspberry(x, y, W, h))) return c; h = size * 5 / 8; return WALL + (x * x + y * y < h * h); }
 static int behind_all(int x, int y, int pw, int ph)	/* one half cell of the wallpaper */
 {
 	int c, u, v, k = ph, h0, h1, h2; if (!wallpaper) return fruit(x, y); if (wallpaper == 3) return WALL + 1;
