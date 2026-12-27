@@ -34,7 +34,7 @@ static void __attribute__((noinline)) storage(void)
 		ps("Preparing /data for first use (up to half a minute)...\n"); flush();
 		if (pico("format", NULL, 0) < 0 || (r = sys(NR_mount, "mtd:data", "/data", "jffs2", 0x400, 0)) < 0) { fail("/data", r); return; }
 	}
-	sys(NR_mkdir, "/data/etc", 0755); sys(NR_mkdir, "/data/root", 0700);
+	sys(NR_mkdir, "/data/etc", 0755); sys(NR_mkdir, "/data/root", 0700); sys(NR_mkdir, "/data/home", 0755);
 	if (sys(NR_mkdir, "/data/local", 0755) >= 0) sys(NR_mkdir, "/data/local/bin", 0755);
 	/* a new version of the system may bring new files, but leaves alone what is there */
 	if (sys(NR_lstat64, "/data/etc/os-release", &st) < 0 || load("/data/etc/.version", b, 16) <= 0 || strcmp(b, VERSION)) {
@@ -45,7 +45,7 @@ static void __attribute__((noinline)) storage(void)
 		sys(NR_symlink, "/usr/share/os-release", "/data/etc/os-release");	/* this one belongs to the system, as elsewhere */
 		sys(NR_mkdir, "/data/etc/init.d", 0755); store("/data/etc/.version", VERSION, strlen(VERSION));
 	}
-	sys(NR_mount, "/data/etc", "/etc", NULL, 0x1000, 0); sys(NR_mount, "/data/root", "/root", NULL, 0x1000, 0);
+	sys(NR_mount, "/data/etc", "/etc", NULL, 0x1000, 0); sys(NR_mount, "/data/root", "/root", NULL, 0x1000, 0); sys(NR_mount, "/data/home", "/home", NULL, 0x1000, 0);
 }
 static void network(void)
 {
@@ -181,7 +181,7 @@ int init_main(int c, char **v)
 	(void)c; (void)v;
 	if (sys(NR_getpid) != 1) return fail("init", 1);
 	sys(NR_mount, "proc", "/proc", "proc", 0, 0);
-	sys(NR_mount, "tmp", "/tmp", "ramfs", 0, 0);
+	sys(NR_mount, "tmp", "/tmp", "ramfs", 0, 0); sys(NR_chmod, "/tmp", 01777);
 	sys(NR_sigprocmask, 2, set, 0, 8);
 	sys(NR_syslog, 8, 0, 3);	/* keep kernel chatter in dmesg */
 	{ char b[8]; pico("mailbox", b, sizeof b); } storage(); network();

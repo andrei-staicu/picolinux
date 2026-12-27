@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the userspace binary and the ROM filesystem.
 set -e
-cd "$(dirname "$0")"; O=../build; R=$O/root; S=$R/usr/share; mkdir -p $O; rm -rf $R; mkdir -p $R/bin $R/dev $R/proc $R/tmp $R/etc $R/root $R/data $R/mnt $S
+cd "$(dirname "$0")"; O=../build; R=$O/root; S=$R/usr/share; mkdir -p $O; rm -rf $R; mkdir -p $R/bin $R/dev $R/proc $R/tmp $R/etc $R/root $R/data $R/mnt $R/home $S
 CF="-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -Wall -Wno-misleading-indentation -Wno-dangling-pointer -Wno-dangling-else -fomit-frame-pointer -DVERSION=\"$VERSION\"
  -fpic -msingle-pic-base -mpic-register=r10 -mno-pic-data-is-text-relative -ffunction-sections -fno-merge-constants -fsection-anchors -fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls"
 link() { # NAME STACK SOURCES..

@@ -3,8 +3,10 @@
 #define FB scratch			/* small files from /proc */
 #define DB (scratch + 1408)		/* directory entries, 512 */
 /* ---- processes ---- */
+#include "users.c"
 struct proc { int pid, ppid, sid, tty; char st, name[20]; u32 ticks, start, vsz, rss; };
 static const char *skip(const char *p, int n) { while (n-- && *p) { while (*p == ' ') p++; while (*p && *p != ' ') p++; } while (*p == ' ') p++; return p; }
+static void pathof(int pid, char *b) { char d[12]; int k = 12; do d[--k] = '0' + pid % 10; while (pid /= 10); memcpy(b, "/proc/", 6); memcpy(b + 6, d + k, 12 - k); b[18 - k] = 0; }
 static int procfile(int pid, const char *what, char *b, u32 n)
 { char p[40] = "/proc/", d[12]; int k = 12, l = 6; do d[--k] = '0' + pid % 10; while (pid /= 10); memcpy(p + l, d + k, 12 - k); l += 12 - k; p[l++] = '/'; memcpy(p + l, what, strlen(what) + 1); return load(p, b, n); }
 static int getproc(int pid, struct proc *p)
@@ -34,15 +36,17 @@ static void command_line(struct proc *p, u32 max)
 }
 static u32 up_ticks(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 100 + (u32)t.ns / 10000000; }
 static void ttyname(struct proc *p) { if (p->tty >> 8 == 229) pf("hvc%-4d", p->tty & 255); else pf("%-7s", "?"); }
+static void belongs(int pid, char *b) { char f[32]; struct stat64 st; u32 i; pathof(pid, f); if (sys(NR_stat64, f, &st) < 0) st.uid = 0; ownername(st.uid, 0, b); for (i = 0; b[i]; i++) if (i == 8) b[i] = 0; }
 struct psopt { int style; u32 now, total, wall, width; const char *rule; };
 static int ps1(struct proc *p, void *a)
 {
-	struct psopt *o = a; struct when w; u32 age = o->now - p->start, cpu = age ? p->ticks * 1000 / age : 0, s = p->ticks / 100;
-	if (o->style == 0) pf("%5d root     %2u:%02u ", p->pid, s / 60, s % 60);
+	struct psopt *o = a; struct when w; char u[16]; u32 age = o->now - p->start, cpu = age ? p->ticks * 1000 / age : 0, s = p->ticks / 100;
+	belongs(p->pid, u);
+	if (o->style == 0) pf("%5d %-8s %2u:%02u ", p->pid, u, s / 60, s % 60);
 	else {
 		when(o->wall - age / 100, o->rule, &w);
-		if (o->style == 1) { pf("root     %5d %2u.%u %2u.%u %6u %5u ", p->pid, cpu / 10, cpu % 10, p->rss * 1000 / o->total / 10, p->rss * 1000 / o->total % 10, p->vsz, p->rss); ttyname(p); pf(" %c%c  %02d:%02d %3u:%02u ", p->st, p->sid == p->pid ? 's' : ' ', w.h, w.mi, s / 60, s % 60); }
-		else { pf("root     %5d %5d %2u %02d:%02d ", p->pid, p->ppid, cpu / 10, w.h, w.mi); ttyname(p); pf(" %02u:%02u:%02u ", s / 3600, s / 60 % 60, s % 60); }
+		if (o->style == 1) { pf("%-8s %5d %2u.%u %2u.%u %6u %5u ", u, p->pid, cpu / 10, cpu % 10, p->rss * 1000 / o->total / 10, p->rss * 1000 / o->total % 10, p->vsz, p->rss); ttyname(p); pf(" %c%c  %02d:%02d %3u:%02u ", p->st, p->sid == p->pid ? 's' : ' ', w.h, w.mi, s / 60, s % 60); }
+		else { pf("%-8s %5d %5d %2u %02d:%02d ", u, p->pid, p->ppid, cpu / 10, w.h, w.mi); ttyname(p); pf(" %02u:%02u:%02u ", s / 3600, s / 60 % 60, s % 60); }
 	}
 	command_line(p, o->width > 40 ? o->width - (o->style ? 60 : 21) : 200); pc('\n'); return 0;
 }
@@ -180,8 +184,6 @@ int hostname_main(int c, char **v)
 	memcpy(q + 5, v[1], l + 1); pico(q, NULL, 0); q[5 + l] = '\n';
 	return store("/etc/hostname", q + 5, l + 1);
 }
-int whoami_main(int c, char **v) { (void)c; (void)v; ps("root\n"); return 0; }
-int id_main(int c, char **v) { u32 f = opts(&c, &v, "ugnG", NULL); ps(!f ? "uid=0(root) gid=0(root) groups=0(root)\n" : f & 4 ? "root\n" : "0\n"); return 0; }
 int nproc_main(int c, char **v) { (void)c; (void)v; ps("1\n"); return 0; }
 int tty_main(int c, char **v) { long r = sys(NR_readlink, "/proc/self/fd/0", FB, 80), t = term(0, NULL); (void)c; (void)v; if (!t || r <= 0) { ps("not a tty\n"); return 1; } FB[r] = 0; pf("%s\n", FB); return 0; }
 int env_main(int c, char **v)
@@ -204,8 +206,7 @@ int which_main(int c, char **v)
 	}
 	return ret;
 }
-int sudo_main(int c, char **v)	/* everybody is root here already */
-{ char *shell[] = { "sh", NULL }; int i = 1; while (i < c && v[i][0] == '-') i++; if (me[0] == 'n' && c < 2) return usage(); if (me[0] == 'n') { u32 sa[5] = { 1 }; sys(NR_sigaction, 1, sa, 0, 8); } return run(i < c ? v + i : shell); }
+int nohup_main(int c, char **v) { u32 sa[5] = { 1 }; if (c < 2) return usage(); if (me[0] == 'n' && me[1] == 'o') sys(NR_sigaction, 1, sa, 0, 8); return run(v + 1); }
 static const char shhelp[] = "\n\nScripts and lines work as in other shells:\n"
 	"    A | B   A && B   A || B   A ; B   A &   ! A   ( A )   { A; }   > >> < 2> 2>&1 &> <<END\n"
 	"    if A; then B; elif C; then D; else E; fi      while A; do B; done      until A; do B; done\n"

@@ -111,8 +111,16 @@ WebLyne shows text, links, tables as lines, and forms; keys and mouse work, `h` 
 
 All of this is done by `init`, so it costs no memory until something runs.
 
+### More than one user
+    adduser ana                           # may use the pins; adduser --no-pins ana for one who may not
+    su - ana                              # a shell as ana; sudo -u ana CMD for one command
+    ssh root@pico.local "sshkey add --only 'su - ana'" < ana.pub       # this key opens a shell as ana, nothing else
+    ssh root@pico.local "sshkey add --only 'su - ana -c mcp'" < ai.pub # an AI model without the rights of root
+
+Users cannot read the passwords and the files of others, change the system, stop programs of others, restart the board or listen at other terminals. The kernel sees to that, down to the memory: without the group `gpio`, a program cannot even reach the registers of the pins. There are no passwords for them, since only root logs in with one.
+
 ### Web pages of your own
-`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input):
+`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input). It runs as the user `www`, who may use the pins but cannot read passwords or change files; after `chmod u+s PAGE` it runs as the owner of the file. What it prints as errors goes to `dmesg`:
 
     mkdir www; cp /usr/share/examples/page.sh www/index.cgi       # http://pico.local is yours now, /board the board's
 
@@ -187,7 +195,7 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
 | `/tmp` | in RAM |
 | `/bin`, `/usr/share` | part of the image, read-only |
 
-What is different from a big distribution: everybody is root (memory is protected, but root may still do everything else: write to `/data`, switch pins, restart the board); programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
+What is different from a big distribution: you log in as root; programs that you run from files are loaded into RAM; all shell variables are exported; the commands know the common options, not all of them (`man NAME` lists those that exist).
 
 ## How it fits
 | Where | What |

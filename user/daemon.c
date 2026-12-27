@@ -19,7 +19,7 @@ static int state(const char *n)	/* one line; 0 when it runs */
 int service_main(int c, char **v)	/* service NAME VERB, or systemctl VERB NAME */
 {
 	const char *n = c > 1 ? v[1] : NULL, *k = c > 2 ? v[2] : NULL; char p[40], name[NAMELEN] = ""; struct svc *s; struct stat64 st; int i; long r;
-	pico("mailbox", p, sizeof p);
+	if (pico("mailbox", p, sizeof p) < 0) return bad("only root can do this");
 	if (me[0] == 's' && me[1] == 'y') { const char *t = n; n = k; k = t; }
 	if (!n || (me[1] == 'e' && v[1][0] == '-')) { i = 0; while (nextname("/etc/init.d", NULL, name, name) > 0) if (strlen(name) < sizeof s->name) state(name), i++; if (!i) ps("no services: a script in /etc/init.d is one, see man service\n"); return 0; }
 	if (!k) return c == 2 && me[1] == 'e' ? state(n) : usage();
@@ -41,7 +41,7 @@ int crontab_main(int c, char **v)
 {
 	const char *a[1] = { NULL }; u32 f = opts(&c, &v, "elru:", a); long r; int fd = 0, out; struct stat64 st;
 	if (f & 2 || (!f && !c && term(0, NULL))) { if ((fd = sys(NR_open, CRONTAB, 0, 0)) < 0) return bad("no crontab for root: crontab -e makes one"); while ((r = sys(NR_read, fd, scratch, 512)) > 0) sys(NR_write, 1, scratch, r); return 0; }
-	if (f & 4) { sys(NR_unlink, CRONTAB); return 0; }
+	if (f & 4) { r = sys(NR_unlink, CRONTAB); return r < 0 && r != -2 ? fail(CRONTAB, r) : 0; }
 	sys(NR_mkdir, "/etc/crontabs", 0755);
 	if (f & 1) {
 		static const char empty[] = "# minute (0-59)  hour (0-23)  day (1-31)  month (1-12)  weekday (0-6, 0 is Sunday)  command\n# For example: */5 8-17 * * mon-fri  temp >> /root/temperatures\n# What a command prints goes to dmesg. Also: @reboot @hourly @daily @weekly @monthly\n";

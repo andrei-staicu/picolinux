@@ -854,6 +854,26 @@ index b57b3ffcb..a03ee48f0 100644
  #define ROMFS_MTD_READ(sb, ...) mtd_read((sb)->s_mtd, ##__VA_ARGS__)
  
  /*
+diff --git a/fs/romfs/super.c b/fs/romfs/super.c
+index 9b997831a..0ec531fd9 100644
+--- a/fs/romfs/super.c
++++ b/fs/romfs/super.c
+@@ -325,6 +325,15 @@ static struct inode *romfs_iget(struct super_block *sb, unsigned long pos)
+ 
+ 	/* set up mode and ops */
+ 	mode = romfs_modemap[nextfh & ROMFH_TYPE];
++#ifdef CONFIG_PICOLINUX_RP2350
++	/* null, zero, random, urandom, tty, pico and the terminals look at the user themselves */
++	if ((nextfh & ROMFH_TYPE) == ROMFH_CHR) {
++		u32 ma = be32_to_cpu(ri.spec) >> 16, mi = be32_to_cpu(ri.spec) & 0xffff;
++
++		if ((ma == 1 && mi >= 3 && mi <= 9) || ma == 5 || ma == 10 || ma == 229)
++			mode = S_IFCHR | 0666;
++	}
++#endif
+ 
+ 	switch (nextfh & ROMFH_TYPE) {
+ 	case ROMFH_DIR:
 diff --git a/include/linux/dev_printk.h b/include/linux/dev_printk.h
 index eb2094e43..4b9ca369a 100644
 --- a/include/linux/dev_printk.h

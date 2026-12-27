@@ -24,16 +24,18 @@ static const char *kind(const char *f)	/* what a browser wants to hear about it 
 }
 /* Runs a program for a page, the way CGI does. Lines such as "Content-Type: text/html" may come first, then an
  * empty one; a program that knows nothing of this and just prints is fine too. */
-static int cgi(char *file, const char *method, const char *query, const char *length)
+static int cgi(char *file, const char *method, const char *query, const char *length, int own)
 {
 	char *const o = scratch + 1024, *e[24], *a[2], *x, *q; int p[2], pid, n = 0, st = 0, hdr = 0; long r; u32 k = 0, l, i; volatile long err = 0;
 	for (i = 0; environ[i] && n < 19; i++) e[n++] = environ[i];
 	#define SET(name, val) do { l = strlen(name); if (k + l + strlen(val) < 700) { e[n++] = scratch + 300 + k; memcpy(scratch + 300 + k, name, l); k += l; l = strlen(val) + 1; memcpy(scratch + 300 + k, val, l); k += l; } } while (0)
 	SET("REQUEST_METHOD=", method); SET("QUERY_STRING=", query); SET("CONTENT_LENGTH=", length); SET("SCRIPT_NAME=", file + sizeof WWW - 1); e[n] = NULL;
 	a[0] = file; a[1] = NULL; for (x = q = file; *q; q++) if (*q == '/') x = q;
-	*x = 0; sys(NR_chdir, file); *x = '/';
+	*x = 0; sys(NR_chdir, file); *x = '/'; { char *here = scratch + 1000; u32 z = strlen(x); if (z < 20) { *here = '.'; memcpy(here + 1, x, z + 1); a[0] = here; } }	/* from where it lies: www cannot walk through /root */
 	if (sys(NR_pipe2, p, 02000000) < 0) return 1;
-	if (!(pid = vfork())) { sys(NR_dup2, p[1], 1); err = sys(NR_execve, file, a, e); sys(NR_exit, 127); }
+	/* a page runs as the user www, who may use the pins but can neither read the passwords nor change files; chmod u+s PAGE leaves it to its owner */
+	if (!(pid = vfork())) { int log = sys(NR_open, "/dev/kmsg", 1, 0); sys(NR_dup2, p[1], 1); if (log >= 0) sys(NR_dup2, log, 2), sys(NR_close, log);	/* what goes wrong is for dmesg, not for the reader */
+		if (!own) { static const u32 pins = 997; sys(206, 1, &pins); sys(210, 33, 33, 33); sys(208, 33, 33, 33); } err = sys(NR_execve, a[0], a, e); sys(NR_exit, 127); }
 	sys(NR_close, p[1]); if (err) { head("500 Error", "text/plain"); return fail(file, err); }
 	for (l = 0; l < 700 && (r = sys(NR_read, p[0], o + l, 700 - l)) > 0; l += r) if (strstr((o[l + r] = 0, o), "\n\n")) { l += r; break; }
 	o[l] = 0;
@@ -61,7 +63,7 @@ static int own_page(char *p, char **v, const char *q, int dry)	/* a file of /roo
 	}
 	if (!ISREG(st.mode)) return -1;
 	if (dry) return 0;
-	if (st.mode & 0111) return cgi(f, v[1], q, v[3]);
+	if (st.mode & 0111) return cgi(f, v[1], q, v[3], st.mode & 04000);
 	if ((fd = sys(NR_open, f, 0, 0)) < 0) return -1;
 	pf("HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: %u\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", kind(f), (u32)st.size); flush();
 	if (v[1][0] != 'H') while ((r = sys(NR_read, fd, scratch + 256, 1536)) > 0) if (sys(NR_write, 1, scratch + 256, r) < 0) break;
