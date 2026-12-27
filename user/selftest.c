@@ -26,6 +26,8 @@ int selftest_main(int c, char **v)
 	for (i = k = 0; i < n; i++) k += len[i], e += ram_block(blk[i], len[i] / 4);
 	while (n--) sys(91, blk[n], len[n]);
 	verdict("memory", k && !e); pf("%u KB of free RAM, %u wrong words\n", k / 1024, e); flush();
+	{ char *spy[] = { "crash", "kernel", NULL }; m = run(spy); fd = sys(NR_open, "/etc/passwd", 0, 0); x = sys(NR_read, fd, 0x20000100, 1); sys(NR_close, fd);
+	verdict("protection", m == 139 && x < 0); ps(m == 139 && x < 0 ? "programs cannot reach the kernel\n" : "a program can read the kernel's memory\n"); flush(); }
 	i = R32(0x400b0028); sys(NR_nanosleep, 1, 0, &t, 0); i = R32(0x400b0028) - i;
 	verdict("clock", i >= 50000 && i < 70000); pf("a 50 ms pause took %u.%u ms\n", i / 1000, i / 100 % 10);
 	m = centi(); verdict("temperature", m > -2000 && m < 8500); pf("%d.%d C\n", m / 100, m / 10 % 10); flush();

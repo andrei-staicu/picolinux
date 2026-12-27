@@ -68,6 +68,6 @@ struct shm {
 	char req[256];
 	char reply[768];
 	unsigned char out0[1024], in0[256];
-	struct svc *svc;		/* in the memory of init; `service` writes here and sends init a SIGHUP */
+	struct svc svc[NSVC];		/* belongs to init; `service` writes here and sends init a SIGHUP */
 };
 #endif

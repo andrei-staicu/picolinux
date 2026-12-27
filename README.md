@@ -175,7 +175,7 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
     dmesg -w | oled                       # a display with an SSD1306 on the same pins, as a small terminal
     oled -b "$(temp)"; oled img < /tmp/x  # large letters; pictures
     uart 9600                             # serial port on GP0 and GP1
-    crash; crash stack; dmesg             # broken programs die alone
+    crash; crash stack; crash kernel; dmesg    # broken programs die alone
 
 `/usr/share/examples` has a few scripts. `python3 mac/send.py picture.jpg` sends a picture over USB.
 
@@ -204,7 +204,8 @@ Linux owns core 0. Core 1 never runs Linux: it is the "network and USB card", re
 A stock kernel does not fit in this much RAM. `kernel/linux-6.12.123.patch` is mostly removals: 4 KB kernel stacks, one worker, one system queue, no reclaim, softirq or jffs2 threads, small hash tables, a console driver of its own, and devices nobody can see are not created. `kernel/heap.c` replaces the kernel's object allocator: best fit with 4 bytes per object instead of separate pages for every size. The kernel also shares the Cortex-M33's floating-point unit between programs, which Linux does not do on this kind of processor: it stays off until a program uses it, and its registers are only saved when another program wants it. A program full of fractions runs 17 times faster than with software (72 ms and 4.2 ms for the Mandelbrot test). Files in the image are read straight from flash, and nothing that is not in use stays in memory. All of it together took free memory from 100 KB to 300 KB. The programs are one binary that runs in place, so each running command costs 8 KB.
 
 When something breaks:
-- a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register, since there is no MMU)
+- a program reaches only its own memory, the image in flash (read only) and the chip's devices; the kernel, core 1, other programs and `/data` are closed to it. There is no MMU for this, only the M33's memory protection unit with eight regions, so the kernel uses it as a small TLB: the first access to a new area faults, and when the area belongs to the program it gets one of four regions in turn. Every address that a program hands to the kernel is checked, too
+- a program that touches bad memory, jumps nowhere or overflows its stack gets a signal; the rest keeps running (stack overflows are caught by the M33's stack limit register)
 - a kernel fault restarts the board, and `dmesg` then shows where it happened
 - each core watches the other through the hardware watchdog, so a hang ends in a restart after 8 seconds
 - after three such restarts in a row it starts in safe mode, without the network and `rc.local`

@@ -152,13 +152,14 @@ int button_main(int c, char **v)
 	while (!(armed && r > 0)) { nap(20); if (!(r = pressed())) armed = 1; }
 	return 0;
 }
-/* crash [stack|jump|write]: checks that a broken program cannot take the system down */
+/* crash [stack|jump|write|kernel]: checks that a broken program cannot take the system down */
 static int __attribute__((noinline)) deep(int n) { volatile char b[200]; b[n % 200] = n; return n > 100000 ? b[0] : deep(n + 1) + b[n % 200]; }
 int crash_main(int c, char **v)
 {
 	if (c > 1 && v[1][0] == 's') return deep(1);
 	if (c > 1 && v[1][0] == 'j') ((void (*)(void))0x60000001)();
 	if (c > 1 && v[1][0] == 'w') R32(0x60000000) = 1;
+	if (c > 1 && v[1][0] == 'k') return R32(0x20000100) & 0;	/* memory of the kernel: out of reach */
 	return R32(0x60000000);
 }
 /* dd: if= of= bs= count= skip= seek= conv=notrunc status=none */
@@ -250,7 +251,7 @@ A("gpio", gpio_main, "[PIN [0 | 1 | in | up | down]]|reads and drives pins") A("
 A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("oled", oled_main, "[-a ADDRESS] [-b] [TEXT | at LINE TEXT | img | clear | invert | normal | off]|a small display, SSD1306, on GP4 and GP5; without TEXT it shows the input like a terminal; -b: big") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")
 A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_main, "[wait]|the BOOTSEL button") A("temp", temp_main, "|chip temperature") A("peek", peek_main, "ADDR [COUNT]|reads registers") A("poke", poke_main, "ADDR VALUE|writes a register")
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
-A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write]|breaks on purpose")
+A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write | kernel]|breaks on purpose")
 GROUP("Programs")	/* in a binary of their own, ../cc */
 A("cc", other_main, "[-r] [-o NAME] FILE.c.. [ARGS]|C compiler; -r also runs the program") A("picolyne", other_main, "[-o NAME] [FILE.lyne] [ARGS]|runs a PicoLyne program, or makes a command of it; without a file you type at it") A("weblyne", other_main, "[-d] [URL | FILE]|a browser: text, links and forms; -d prints the page as text")
 __asm__(".pushsection .rodata.applets,\"a\"\n.word 0, 0\n.popsection\n");
