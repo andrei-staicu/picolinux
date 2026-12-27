@@ -122,8 +122,8 @@ let timed = 0;
 const PACED = !!process.env.NET || process.env.RADIO === 'tap';
 function batch() {
   for (let k = 0; k < 40; k++) {
-    // PROF=file: how many cycles core 0 spent at each address, between a line "<<" and a line ">>" of the output (tools/prof.py adds the names)
-    if (process.env.PROF && !profDone && out.includes('\n<<')) { const c = mcu.core[0]; for (let i = 0; i < 4000; i++) { const p = c.PC, t = c.cycles; if (p === E_CALLS) { const r = (c.registers ?? c.regs).r, k = r[14] >>> 0; const o = callers.get(k) ?? [0, 0]; o[0]++; o[1] += r[2]; callers.set(k, o); } mcu.step(); prof.set(p, (prof.get(p) ?? 0) + c.cycles - t); }
+    // PROF=file: how many cycles core 0 (or PROFCORE) spent at each address, between a line "<<" and a line ">>" of the output (tools/prof.py adds the names)
+    if (process.env.PROF && !profDone && out.includes("\n<<")) { const c = mcu.core[+(process.env.PROFCORE ?? 0)]; for (let i = 0; i < 4000; i++) { const p = c.PC, t = c.cycles; if (p === E_CALLS) { const r = (c.registers ?? c.regs).r, k = r[14] >>> 0; const o = callers.get(k) ?? [0, 0]; o[0]++; o[1] += r[2]; callers.set(k, o); } mcu.step(); prof.set(p, (prof.get(p) ?? 0) + c.cycles - t); }
       if (out.includes('\n>>')) { profDone = true; for (const [a, [n, z]] of [...callers].sort((x, y) => y[1][0] - x[1][0]).slice(0, 25)) process.stderr.write(`caller ${a.toString(16)} ${n} ${z}\n`); fs.writeFileSync(process.env.PROF, [...prof].map(([a, n]) => a.toString(16) + ' ' + n).join('\n')); } }
     else if (E_TRACE) { for (let i = 0; i < 20000; i++) { const p = mcu.core[0].PC; if (p !== trc[(ti - 1) & 8388607]) trc[ti++ & 8388607] = p; step1(); } }
     else if (CUT && cutAt < Infinity && mcu.clock.nanos > cutAt - 1e6) for (let i = 0; i < 1500; i++) mcu.step();	// fine steps: catch single operations

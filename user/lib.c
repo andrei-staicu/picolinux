@@ -7,10 +7,11 @@ int strncmp(const char *a, const char *b, size_t n)
 char *strchr(const char *s, int c) { for (;; s++) { if (*s == (char)c) return (char *)s; if (!*s) return NULL; } }
 char *strstr(const char *a, const char *b)
 { size_t n = strlen(b); for (; *a; a++) if (!strncmp(a, b, n)) return (char *)a; return n ? NULL : (char *)a; }
-void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
+typedef struct { u32 a, b; } __attribute__((packed, may_alias)) pair;	/* the M33 takes words from any place */
+void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; for (; n >= 8; n -= 8, a += 8, b += 8) *(pair *)a = *(const pair *)b; while (n--) *a++ = *b++; return d; }
 void *memmove(void *d, const void *s, size_t n)
 { u8 *a = d; const u8 *b = s; if (a <= b) return memcpy(d, s, n); while (n--) a[n] = b[n]; return d; }
-void *memset(void *d, int c, size_t n) { u8 *a = d; while (n--) *a++ = c; return d; }
+void *memset(void *d, int c, size_t n) { u8 *a = d; u32 w = (u8)c * 0x01010101u; for (; n >= 8; n -= 8, a += 8) *(pair *)a = (pair){ w, w }; while (n--) *a++ = c; return d; }
 int memcmp(const void *a, const void *b, size_t n)
 { const u8 *x = a, *y = b; for (; n--; x++, y++) if (*x != *y) return *x - *y; return 0; }
 u32 num(const char *s, const char **end)

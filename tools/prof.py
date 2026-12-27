@@ -8,7 +8,7 @@ syms = []
 image = open('build/picolinux.bin', 'rb').read()
 for f in a[1:]:
     base = 0
-    if f.startswith('build/') and 'libc' not in f:
+    if f.startswith('build/') and '/boot/' not in f and 'libc' not in f:
         raw = subprocess.run(['arm-none-eabi-objcopy', '-O', 'binary', '-j', '.text', f, '/dev/stdout'], capture_output=True).stdout
         base = image.find(raw[4096:4160]) - 4096 + 0x10000000 if len(raw) > 4200 else 0
     for l in subprocess.run(['arm-none-eabi-nm', '-C', f], capture_output=True, text=True).stdout.splitlines():
