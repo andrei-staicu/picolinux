@@ -109,7 +109,7 @@ static int topen(struct win *w, const char *arg)
 int term_fd(struct win *w) { return w->data && !V(w)->dead ? V(w)->fd : -1; }
 void term_feed(struct win *w)
 {
-	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_WEB || (w->app == APP_TERM && (!t->cmd[0] || i))) { shut(w); return; } { const char *s = "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
+	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_WEB || (w->app == APP_TERM && (!t->cmd[0] || i))) { shut(w); return; } { const char *s = w->app == APP_CODE ? "\r\n\033[2m[finished: Esc goes back to the text]\033[0m" : "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
 	for (i = 0; i < r; i++) eat(w, b[i]); redraw(w);
 }
 static void tresize(struct win *w)
@@ -128,7 +128,7 @@ static void tdraw(struct win *w, int x, int y, int cw, int ch)
 }
 static void tkey(struct win *w, int k)
 {
-	struct vt *t = V(w); char b[12]; int n = 0, base = k & 0x1ffff; if (t->dead) { if (base == '\r' || base == 'q' || base == 27) shut(w); return; } if (t->form && k != 3) { struct form *q = t->form; int i = q->sel, d = k == 9 || k == K_RIGHT || k == K_DOWN ? 1 : k == K_BTAB || k == K_LEFT || k == K_UP ? -1 : 0; if (k == '\r' || k == ' ') press(t, i); if (d) while ((i += d) >= 0 && i < q->n) if (q->i[i].kind == 'b') { q->sel = i; break; } redraw(w); return; } if (t->back) { t->back = 0; redraw(w); }
+	struct vt *t = V(w); char b[12]; int n = 0, base = k & 0x1ffff; if (k & K_SHIFT && (base == K_PGUP || base == K_PGDN) && !t->form && !t->other) { t->back += base == K_PGUP ? t->h - 1 : 1 - t->h; if (t->back < 0) t->back = 0; redraw(w); return; } if (t->dead) { if (base == '\r' || base == 'q' || base == 27) shut(w); return; } if (t->form && k != 3) { struct form *q = t->form; int i = q->sel, d = k == 9 || k == K_RIGHT || k == K_DOWN ? 1 : k == K_BTAB || k == K_LEFT || k == K_UP ? -1 : 0; if (k == '\r' || k == ' ') press(t, i); if (d) while ((i += d) >= 0 && i < q->n) if (q->i[i].kind == 'b') { q->sel = i; break; } redraw(w); return; } if (t->back) { t->back = 0; redraw(w); }
 	if (base >= 0x10000) { static const char s[] = "ABCDHF56238"; int i = base - K_UP; if (i < 6) { b[n++] = 27; if (k & 0xe0000) { b[n++] = '['; b[n++] = '1'; b[n++] = ';'; b[n++] = '1' + !!(k & K_SHIFT) + 2 * !!(k & K_ALT) + 4 * !!(k & K_CTRL); } else b[n++] = t->app ? 'O' : '['; b[n++] = s[i]; } else if (i < 10) b[n++] = 27, b[n++] = '[', b[n++] = i == 6 ? '5' : i == 7 ? '6' : i == 8 ? '2' : '3', b[n++] = '~'; else if (base == K_BTAB) b[n++] = 27, b[n++] = '[', b[n++] = 'Z'; else return; }
 	else { if (k & K_ALT) b[n++] = 27; if (base < 128) b[n++] = base; else if (base < 2048) b[n++] = 192 | base >> 6, b[n++] = 128 | (base & 63); else b[n++] = 224 | base >> 12, b[n++] = 128 | (base >> 6 & 63), b[n++] = 128 | (base & 63); }
 	sys(NR_write, t->fd, b, n);
