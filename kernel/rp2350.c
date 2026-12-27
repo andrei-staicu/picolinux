@@ -601,6 +601,10 @@ static void mpu_stack(struct mm_struct *mm, struct task_struct *t)	/* a program 
 	if (mm && mpu_vma(mm, mm->start_stack, &from, &to)) {
 		mpu_set(MPU_STACK, from, to, 1, 0);
 		picolinux_stack_end = to - 32;
+	} else if (mm) {	/* it has lost its stack: its registers must not land in that of somebody else */
+		static u32 nowhere[18] __aligned(8);
+
+		picolinux_stack_end = (unsigned long)nowhere + 32;
 	}
 	dsb();
 	isb();
