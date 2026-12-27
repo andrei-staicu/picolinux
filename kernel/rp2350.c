@@ -898,7 +898,7 @@ static int ctl_accept(struct shm *s, unsigned int port, unsigned long ms)
 	for (i = 0; i < ARRAY_SIZE(own); i++) {
 		bool now = own[i].port && time_before(jiffies, own[i].last + 6 * HZ);
 
-		if (now && own[i].port == port && own[i].uid != uid)
+		if (now && own[i].port == port && own[i].uid != uid && !capable(CAP_NET_ADMIN))
 			return -EADDRINUSE;
 		if (!now || own[i].port == port)
 			k = k < 0 || own[i].port == port ? i : k;

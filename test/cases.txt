@@ -153,3 +153,4 @@ mkdir -p d/e d/f; touch d/a d/e/b d/f/c d/.h; tree d; tree -a d; tree -d d; tree
 truncate -s 100 f; wc -c < f; truncate -s -10 f; wc -c < f; truncate -s +1k f; wc -c < f; truncate -c -s 5 nothing; ls; t=$(mktemp); test -f $t && echo made; rm $t; d=$(mktemp -d); test -d $d && echo dir; rmdir $d; mktemp ./aXXXX | sed 's/a....$/a/'; mktemp bad 2>/dev/null; echo $?
 echo abc | sha512sum; : | sha512sum; seq 1000 | sha512sum; mkfifo p; ls -l p | cut -c1; echo through > p & cat p; chown root p; echo $?; chown root nothing 2>/dev/null; echo $?; cal 2 2024 | tail -n +2; cal 9 2026 | tail -n +2
 printf 'hello world, this is text\n' | xxd; printf 'hello' | xxd -p; echo 68656c6c6f0a | xxd -r -p; printf 'round trip\n\001' | xxd | xxd -r | od -c
+a=1 b=$a c=$b$a; echo $a $b $c; a=2 b=$a sh -c 'echo $a $b'; echo $a $b; x=$(echo hi) y=$x-$x z="$y $a"; echo $z; a=5 echo $a

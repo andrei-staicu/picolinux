@@ -154,6 +154,15 @@ New boards all start as `pico.local`, so name them one after another.
 
 There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (`packages/` has two recipes): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
 
+### Servers and applications
+    serve 7000 ./program                  # everyone who connects to port 7000 talks to the program
+    nc -l 7000                            # waits for one caller
+    pkg install station                   # writes a measurement down every few minutes, with a graph in the browser
+
+![A station in the browser](docs/station.png)
+
+[What to build with it](docs/ideas.md) has more: an MQTT broker, a store that speaks the protocol of Redis, a chat room.
+
 ## Programming on the board
     cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes
     cc -r life.c                          # compiles and runs
