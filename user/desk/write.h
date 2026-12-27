@@ -71,7 +71,7 @@ static void offer(struct pop *p, const char *s, u32 l, u32 name) { int i; if (p-
 static u32 defined(const char *b, u32 k, u32 n) { while (k < n && b[k] == ' ') k++; return k + 5 < n && !strncmp(b + k, "def ", 4) ? k + 4 : k + 8 < n && !strncmp(b + k, "record ", 7) ? k + 7 : 0; }	/* where the name begins that this line defines */
 static void gather(struct pop *p, const char *b, u32 n, const char *pre, u32 l, int all)	/* first what is defined, with its brackets, then all other words */
 {
-	u32 i, k, u, e; for (i = 0; i < n; i++) { if ((k = defined(b, i, n)) && !strncmp(b + k, pre, l)) { for (u = k; u < n && letter(b[u]); u++) ; e = u; if (e < n && b[e] == '(') { while (e < n && b[e] != ')' && b[e] != '\n') e++; if (e < n && b[e] == ')') e++; } if (b + k != pre) offer(p, b + k, e - k, u - k); } while (i < n && b[i] != '\n') i++; }
+	u32 i, k, u, e; for (i = 0; i < n; i++) { if ((k = defined(b, i, n)) && k + l <= n && !strncmp(b + k, pre, l)) { for (u = k; u < n && letter(b[u]); u++) ; e = u; if (e < n && b[e] == '(') { while (e < n && b[e] != ')' && b[e] != '\n') e++; if (e < n && b[e] == ')') e++; } if (b + k != pre) offer(p, b + k, e - k, u - k); } while (i < n && b[i] != '\n') i++; }
 	if (all) for (i = 0; i < n; ) if (b[i] == '#') while (i < n && b[i] != '\n') i++; else if (b[i] == '"' || b[i] == '\'') { char q = b[i++]; while (i < n && b[i] != q && b[i] != '\n') i++; i++; } else if (letter(b[i])) { for (u = i; u < n && letter(b[u]); u++) ; if (u - i > l && (b[i] < '0' || b[i] > '9') && b + i != pre && !strncmp(b + i, pre, l)) offer(p, b + i, u - i, u - i); i = u; } else i++;
 }
 static int module(struct edit *e, const char *n, u32 l, char *path)	/* the file of a module: beside this one, then where PicoLyne looks */

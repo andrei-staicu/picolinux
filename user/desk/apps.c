@@ -66,7 +66,7 @@ static void fput(struct win *w)	/* keeps what is there: the new one gets a -2 */
 static void fdel(struct win *w)
 {
 	struct files *t = F(w); char p[256], m[80]; int k = t->sel; long r; if (k >= t->n) return; if (!t->sure) { char s[40]; const char *q = t->pool + t->at[k]; u32 l = strlen(q); if (l > 39) l = 39; memcpy(s, q, l); s[l] = 0; say(fmt(m, "Delete %s? Once more to confirm.", s)); t->sure = 1; return; }
-	join(p, t->dir, t->pool + t->at[k]); r = t->sure == 2 ? quietly("rm", "-r", p, NULL) : t->type[k] == 1 ? sys(NR_rmdir, p) : sys(NR_unlink, p); if (r == -39) { say("This folder is not empty. Once more deletes it with all that is in it."); t->sure = 2; return; } if (r) say("It cannot be deleted."); fread_(w, t->dir, NULL); t->sel = k < t->n ? k : t->n ? t->n - 1 : 0; redraw(w);
+	join(p, t->dir, t->pool + t->at[k]); r = t->sure == 2 ? quietly("rm", "-r", p, NULL) : t->type[k] == 1 ? sys(NR_rmdir, p) : sys(NR_unlink, p); if (r == -39) { say("This folder is not empty. Once more deletes it with all that is in it."); t->sure = 2; return; } say(r ? "It cannot be deleted." : "Deleted."); fread_(w, t->dir, NULL); t->sel = k < t->n ? k : t->n ? t->n - 1 : 0; redraw(w);
 }
 static void fkey(struct win *w, int k)
 {

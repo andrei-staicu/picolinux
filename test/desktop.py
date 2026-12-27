@@ -97,8 +97,20 @@ def session(cmd, out=None, w=100, h=32):
     t.key('\x1d1', 1.5); t.key('cat /root/desk-test.txt; rm /root/desk-test.txt\r', 1); check('what was saved', has('one') and has('two')); t.key('exit\r', 1)
     t.key('\x1d7'); t.until('EXAMPLES'); t.key('\x0e'); t.key('a = 1\r\rprint tepm()'); t.key('\x13'); t.key('desk-test.lyne\r'); t.key('\x1b[15~'); t.until('ended'); check('CodeLyne: the line of an error', has('there is no function') and has('error: there is'))
     t.key('\x1b[F' + 6*'\x7f' + '6*7'); t.key('\x1b[D'*0); t.key('\x1b[15~'); t.until('ended'); print(t.find('42'), t.find('error')) if not has('42') else None; check('repaired, it runs', has('42')); t.key('\x1b'); t.key('\x1bOS'); t.key('\x1d1', 1.5); t.key('rm /root/desk-test.lyne; exit\r', 1)
+    # writing: names, undo, find and replace, definitions, whole lines
+    t.key('\x1d7'); t.until('EXAMPLES'); t.key('\x0e'); check('an empty file tells the keys', has('completes a name')); t.key('def twice(w, h=1):\rreturn w * h\r'); t.key('\x1b[Z'); t.key('import bme280\rtw\t'); t.key('3)\ranal\t'); check('Tab completes a name of the file and one of PicoLyne', has('twice(3)') and has('analog('))
+    t.key('26)\rbme280.'); t.key('\t'); check('names of a module, with their brackets', has('start(at=0x76)')); t.key('re\t'); check('typing goes on choosing', has('bme280.read()')); t.key('\rt'); t.key('\t'); t.key('\x1b[B' * 2); t.key('\x1b'); t.key('\x7f')
+    t.key('\x06twice'); t.key('\tdouble'); t.key('\x01'); check('find and replace', has('double(3)') and has('def double(w') and not has('twice(')); t.key('\x1b'); t.key('\x1a'); check('undo takes all of it back', has('twice(3)') and has('def twice(w'))
+    t.key('\x0c4\r'); t.key('\x1b[C'); t.key('\x04'); check('to a definition', has('Line 1, column 10')); t.key('\x1f'); check('a comment', has('# def twice')); t.key('\x1f'); check('and none', has('def twice') and not has('# def twice'))
+    t.key('\x0c5\r'); t.key('\x1b[F'); t.key('\x1b[D' * 5); t.key('\x04'); [t.key('\x0c%d\r' % i) for i in (6,)]; t.key('\x1b[C' * 9); t.key('\x04', .5); check('into a module', has('bme280.lyne -')); t.key('\x17'); t.key('\x17'); t.key('\x17'); t.key('\x1bOS'); t.key('\x1bOS')
+    # files
+    t.key('\x1d2'); t.hit('Temporary'); t.key('f'); t.key('desk-box\r'); check('a new folder', has('desk-box')); t.key('n'); t.key('desk-a.txt\r', .5); t.key('hello\x13'); t.key('\x1bOS'); check('a new file', has('desk-a.txt')); t.key('c'); t.key('v', .8); check('a copy beside it', has('desk-a-2.txt'))
+    t.hit('desk-a-2.txt'); t.key('x'); t.hit('desk-box'); t.key('\r'); t.key('v', .8); check('moved into the folder', has('/tmp/desk-box') and has('desk-a-2.txt')); t.key('\x7f'); check('it is gone here', not has('desk-a-2.txt')); t.hit('desk-a.txt'); t.key('r'); t.key('\x15desk-b.txt\r'); check('another name', has('desk-b.txt') and not has('desk-a.txt'))
+    t.key('dd'); check('deleted', not has('desk-b.txt')); t.hit('desk-box'); t.key('dd'); check('a folder that is not empty asks once more', has('not empty') and has('desk-box')); t.key('d', .8); check('then it goes, too', not [1 for y in t.scr.display if '  desk-box ' in y]); t.key('\x1bOS')
+    # plot
+    big('plot opens', t.key('\x1d0')); check('the temperature', has('Temperature') and has('mean')); t.key('c'); t.key('for i in $(seq 60); do echo $((i*i%50)), $i; done\r'); t.until('(ended)'); check('the numbers of a command, two lines', has('60 numbers') and has('from 1 to 60')); t.key('c'); t.key('\x15echo no\r'); t.until('(ended)'); t.wait(1); check('a command without numbers', has('no numbers')); t.key('\x1bOS')
     big('monitor opens', t.key('\x1d4')); n = t.wait(3, 3.2); big('three seconds of the monitor', n); check('monitor', has('Temperature')); t.key('\x1bOS')
-    t.key('\x1d5'); check('pins', has('GP15')); p = t.find('21 20 19'); t.click(p[0], p[1]); check('mouse: a pin', has('GP21')); t.key('\x1bOS')
+    t.key('\x1d5'); check('pins', has('GP15')); p = t.find('21 20 19'); t.click(p[0], p[1]); check('mouse: a pin, and what it can do', has('GP21') and has('number 27') and has('I2C0 SCL')); t.key('\x1bOS')
     t.key('\x1d9', 1); t.until('Wikipedia'); check('WebLyne in a window', has('Wikipedia') and has('WebLyne: WebLyne')); p = t.find('Raspberry Pi micro'); t.key('g'); t.key('/usr/share/examples/page.sh\r', 1.5); check('it opens a file', has('#!/bin/sh')); t.key('b', 1.5); t.until('Wikipedia'); t.wheel(w//2, h//2); t.hit('for words to'); t.key('h', 1.5); t.until('Keys'); check('its help', has('Shift-Tab')); t.click(*[(l.index('WebLyne  Help')+2, y) for y, l in enumerate(t.scr.display) if 'WebLyne  Help' in l][0]); t.until('Wikipedia'); check('the mouse reaches the program in the window', has('Wikipedia')); t.key('q', 1.5); check('q closes the window', not has('Wikipedia'))
     t.key('\x1d8'); big('light theme', t.key('l')); t.key('d'); t.key('\x1bOS')
     for i in (4, 2, 3): t.key('\x1d%d' % i)
@@ -108,7 +120,7 @@ def session(cmd, out=None, w=100, h=32):
     return t, ok
 def fuzz(cmd, n, seed=1, w=100, h=32):
     """random keys, mouse and sizes: the desktop has to live, and to leave in order"""
-    r = random.Random(seed); t = T(cmd, w, h); t.until('PicoLinux'); names = [b'\x1d%d' % i for i in range(1, 9)]
+    r = random.Random(seed); t = T(cmd, w, h); t.until('PicoLinux'); names = [b'\x1d%d' % i for i in range(10)]
     for i in range(n):
         k = r.random()
         if k < .3: t._m(r.choice([0, 0, 32, 32, 64, 65, 2, 35]), r.randrange(w), r.randrange(h), r.choice('MMm'))
@@ -116,10 +128,11 @@ def fuzz(cmd, n, seed=1, w=100, h=32):
         elif k < .55: os.write(t.fd, r.choice(names))
         elif k < .7: os.write(t.fd, r.choice([b'\x1b[A', b'\x1b[B', b'\x1b[C', b'\x1b[D', b'\r', b'\x1b', b'\x7f', b'\t', b'\x1b[5~', b'\x1b[6~', b'\x1b[H', b'\x1b[F', b'\x1b[Z', b'\x1b[1;2C', b'\x1b[1;5D', b'\x1b[3~']))
         elif k < .8: os.write(t.fd, r.choice([b'\x1bOP', b'\x1bOQ', b'\x1bOR', b'\x1bOS', b'\x1b[15~', b'\x1b[17~', b'\x1b[18~', b'\x1b[20~', b'\x1da', b'\x1dr']))
+        elif k < .88: os.write(t.fd, r.choice([b'\x06', b'\x07', b'\x04', b'\x1a', b'\x1a', b'\x0c', b'\x1f', b'\x01', b'\x03', b'\x16', b'\x18', b'\x0e', b'\x17', b'\x10', b'\x00', b'\x13']))
         elif k < .97: os.write(t.fd, bytes(r.choice(b'abcxyz 01[]{};"\'#\xc3\xa9\xe2\x82\xac\xcc\x81\xc2\x9b\xe4') for _ in range(r.randrange(1, 9))))
         else: w, h = r.randrange(20, 210), r.randrange(5, 70); t.size(w, h)
         if i % 5 == 0: t.wait(.01, .5)
-        if t.code: return print('FAIL: ended after', i, 'seed', seed, t.scr.display[-3:]) or t
+        if t.code: return print('FAIL: ended after', i, 'seed', seed, os.waitpid(t.pid, 0)[1], [l.strip() for l in t.scr.display if 'signal' in l]) or t
     t.size(100, 32); t.wait(1.5); os.write(t.fd, b'\x1b\x1b'); t.wait(.3); t.raw = b''
     for _ in range(20):
         if b'\x1b[?1049l' in t.raw or t.code: break
