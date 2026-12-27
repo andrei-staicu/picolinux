@@ -17,7 +17,7 @@ def line(d, pts, w, c):
     p = P(*pts); w = int(w*N); d.line(p, fill=c, width=w, joint='curve'); [d.ellipse((x-w//2, y-w//2, x+w//2, y+w//2), fill=c) for x, y in p]
 def box(d, x0, y0, x1, y1, c, r=0): d.rounded_rectangle([int(v*N) for v in (x0, y0, x1, y1)], int(r*N), fill=c)
 def disc(d, x, y, r, c): d.ellipse([int(v*N) for v in (x-r, y-r, x+r, y+r)], fill=c)
-PLATE = {'term': ('67606c', '262026'), 'files': ('ffb03a', 'e07800'), 'edit': ('ffffff', 'e6cdd8'), 'mon': ('86c0ff', '3f7df0'), 'pins': ('5fe39c', '1f9c58'), 'pics': ('c88cff', '7a46d8'), 'code': ('ff6aa8', 'b3124f'), 'set': ('b3a2ac', '6a5763'), 'web': ('5fd7d7', '1f7f9f')}
+PLATE = {'term': ('67606c', '262026'), 'files': ('ffb03a', 'e07800'), 'edit': ('ffffff', 'e6cdd8'), 'mon': ('86c0ff', '3f7df0'), 'pins': ('5fe39c', '1f9c58'), 'pics': ('c88cff', '7a46d8'), 'code': ('ff6aa8', 'b3124f'), 'set': ('b3a2ac', '6a5763'), 'web': ('5fd7d7', '1f7f9f'), 'plot': ('5a6ea8', '232f57')}
 NAMES = list(PLATE)
 def art(n, style, small=False):
     a, b = map(hx, PLATE[n]); plate = style != 'objects'; im = grad(a, b) if plate else Image.new('RGBA', (N, N)); d = ImageDraw.Draw(im); s = small
@@ -92,8 +92,9 @@ BIG = {	# half a cell for each letter, 16 by 8; at most two colours in a cell, t
 'term': """|||...ppp.........|.....ppp........|.....ppp........|...ppp..wwwww...|""", 'files': """||..ccccc.........|..cccccccccccc..|..cccccccccccc..|..wwwwwwwwwwww..|..wwwwwwwwwwww..|..wwwwwwwwwwww..|""",
 'edit': """||............kk..|..rrrrrrr...kk..|...........kk...|..gggggg..kk....|.........kk.....|..ggg...tt......|""", 'mon': """||...........ww...|...........ww...|.......ww..ww...|.......ww..ww...|...ll..ww..ww...|...ll..ww..ww...|""",
 'pins': """||....dddddddd....|..yyddmmddddyy..|....dddddddd....|....dddddddd....|..yyddddddddyy..|....dddddddd....|""", 'pics': """||..........yyy...|.....ww...yyy...|....wwww........|...wwwwww.vv....|..wwwwwwwwvvvv..|..wwwwwwwwvvvv..|""",
-'code': """||..wwwwwww.......||....mmmmmmmm....||....yyyyy.......||""", 'set': """||...ww.wwww.ww...|....wwwwwwww....|..wwww....wwww..|..wwww....wwww..|....wwwwwwww....|...ww.wwww.ww...|""", 'web': """||.....wwwwww.....|...ww..ww..ww...|...wwwwwwwwww...|...wwwwwwwwww...|...ww..ww..ww...|.....wwwwww.....|"""}
-SMALL = {'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|yyddddyy|..dddd..|yyddddyy|..dddd..', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..'}
+'code': """||..wwwwwww.......||....mmmmmmmm....||....yyyyy.......||""", 'set': """||...ww.wwww.ww...|....wwwwwwww....|..wwww....wwww..|..wwww....wwww..|....wwwwwwww....|...ww.wwww.ww...|""", 'web': """||.....wwwwww.....|...ww..ww..ww...|...wwwwwwwwww...|...wwwwwwwwww...|...ww..ww..ww...|.....wwwwww.....|""",
+'plot': """||...........pp...|...pp.....pp....|..pppp...pp.....|..pp.pp.pp......|......ppp.......|..wwwwwwwwwwww..|"""}
+SMALL = {'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|yyddddyy|..dddd..|yyddddyy|..dddd..', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......pp|.pp..pp.|pp.ppp..|........'}
 QUAD = {0: 0x20, 1: 0x2598, 2: 0x259d, 3: 0x2580, 4: 0x2596, 5: 0x258c, 6: 0x259e, 7: 0x259b, 8: 0x2597, 9: 0x259a, 10: 0x2590, 11: 0x259c, 12: 0x2584, 13: 0x2599, 14: 0x259f, 15: 0x2588}
 def drawn(n, small=False):
     """a plate with a gradient and round corners, and a symbol from letters above"""

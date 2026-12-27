@@ -6,11 +6,11 @@ static struct win win[NWIN]; static struct win *order[NWIN]; static int nwin;	/*
 int curx, cury, pasting; struct facts f; static struct termios was; static int raw_, ending, menu, prefix, moving, pick; static u32 toast_end; static char toast[80], line[64];
 static struct win *held; static int hold, hx, hy, tapx, tapy; static u32 tapt;	/* what the mouse holds: 1 moves, 2 3 4 resizes, 5 belongs to the program */
 void paint(void), begin(void), restore(void), forget(void), wall(void); int screen(void); void os(const char *);
-const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mon, &app_pins, &app_pics, &app_code, &app_set, &app_web };
+const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mon, &app_pins, &app_pics, &app_code, &app_set, &app_web, &app_plot };
 int ends(const char *s, const char *w) { u32 a = strlen(s), b = strlen(w); return a >= b && !strcmp(s + a - b, w); }
 static u32 ms(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 1000 + (u32)t.ns / 1000000; }
 /* ---- windows ---- */
-static int big(void) { return H >= 32 && W >= 86; }	/* room for the large dock */
+static int big(void) { return H >= 32 && W >= NAPPS * 9 + 6; }	/* room for the large dock */
 static int dock_h(void) { return big() ? 6 : 2; }
 static int dock_w(void) { return big() ? NAPPS * 9 + 3 : NAPPS * 6 + 1; }
 static struct win *front(void) { int i; for (i = nwin - 1; i >= 0; i--) if (!order[i]->min) return order[i]; return NULL; }
@@ -31,6 +31,7 @@ struct win *launch(int a, const char *arg)
 {
 	int i, j; struct win *w = NULL; const struct app *p = app[a]; if (!arg && a != APP_TERM && a != APP_EDIT) for (i = 0; i < nwin; i++) if (order[i]->app == a) { raise_(order[i]); return front(); }
 	if (arg && a == APP_CODE) for (i = 0; i < nwin; i++) if (order[i]->app == a) { raise_(order[i]); code_open(front(), arg); return front(); }
+	if (arg && a == APP_PLOT) for (i = 0; i < nwin; i++) if (order[i]->app == a) { raise_(order[i]); plot_run(front(), arg); return front(); }
 	for (i = 0; i < NWIN && !w; i++) if (!win[i].used) w = win + i; if (!w) { say("Eight windows are open: close one first."); return NULL; }
 	memset(w, 0, sizeof *w); w->app = a; w->w = p->w; w->h = p->h; { int room = H - 1 - dock_h() - 1, side = W > 100 ? 8 : 2; if (w->h > room) w->h = room; if (w->w > W - side) w->w = W - side; j = nwin % 5; w->x = (W - w->w) / 2 + (j & 1 ? -1 : 1) * j * W / 24; w->y = 2 + (room - w->h) / 3 + j; if (w->y + w->h > 1 + room) w->y = 1 + room - w->h; if (w->x + w->w > W - 2) w->x = W - 2 - w->w; if (w->x < 0) w->x = 0; if (w->y < 1) w->y = 1; }
 	fit(w); { const char *t = p->name; for (i = 0; t[i]; i++) w->title[i] = t[i]; } if (p->open && p->open(w, arg) < 0) { say("Not enough memory: close a window first."); return NULL; }
@@ -72,7 +73,7 @@ static void draw_menu(void)
 }
 static void draw_hint(void)
 {
-	static const char *const h[] = { "1-8", "open", "n", "next", "m", "min", "x", "max", "a", "arrange", "c", "close", "t", "theme", "Space", "all", "q", "quit" }; int i, x = 1; fill(0, H - 1, W, 1, DEEP);
+	static const char *const h[] = { "1-9 0", "open", "n", "next", "m", "min", "x", "max", "a", "arrange", "c", "close", "t", "theme", "Space", "all", "q", "quit" }; int i, x = 1; fill(0, H - 1, W, 1, DEEP);
 	if (moving) { text(1, H - 1, "Arrows move, Shift and arrows or + - < > change the size, Enter ends", WHITE | B, DEEP, W - 2); return; } for (i = 0; i < 18; i += 2) { x += text(x, H - 1, h[i], WHITE | B, DEEP, W - x) + 1; x += text(x, H - 1, h[i + 1], BLUSH, DEEP, W - x) + 2; }
 }
 void layers(void)	/* from the back to the front; what a window hides completely is not painted */
@@ -84,13 +85,15 @@ void layers(void)	/* from the back to the front; what a window hides completely 
 }
 /* ---- facts ---- */
 #ifdef ONPC
-static int centi(void) { return 3140; } int level(u32 pin) { static const u32 v = 0x00140a51; return v >> pin & 1; }
+static int centi(void) { static u32 r = 7; r = r * 1103515245 + 12345; return 3140 + (r >> 16) % 160; } int volts(int p) { return 1000 * (p - 25) + centi() % 90; } int level(u32 pin) { static const u32 v = 0x00140a51; return v >> pin & 1; }
 #else
 #define ADC 0x400a0000u
-static u32 adc(void) { u32 i, n = 1000000, s = 0; R32(0x40023000) = 1; while (!(R32(0x40020008) & 1) && n--) ; for (i = 0; i < 16; i++) { R32(ADC) = 1 | 2 | 4 << 12; for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ; R32(ADC + 0x2000) = 1 << 2; for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ; s += R32(ADC + 4) & 4095; } return s / 16; }
-static int centi(void) { adc(); return 2700 - ((int)(adc() * 805664 / 1000) - 706000) * 100 / 1721; }
+static u32 adc(u32 ch) { u32 i, n = 1000000, s = 0; R32(0x40023000) = 1; while (!(R32(0x40020008) & 1) && n--) ; for (i = 0; i < 16; i++) { R32(ADC) = 1 | 2 | ch << 12; for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ; R32(ADC + 0x2000) = 1 << 2; for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ; s += R32(ADC + 4) & 4095; } return s / 16; }
+int volts(int p) { return adc(p - 26) * 3300 / 4096; }
+static int centi(void) { adc(4); return 2700 - ((int)(adc(4) * 805664 / 1000) - 706000) * 100 / 1721; }
 int level(u32 pin) { return R32(0xd0000004) >> pin & 1; }
 #endif
+int centidegrees(void) { return centi(); }
 static void copy(char *d, const char *s, int max) { while (*s && *s != '\n' && --max > 0) *d++ = *s++; *d = 0; }
 static u32 field(const char *b, const char *name) { const char *p = strstr(b, name); if (!p) return 0; p += strlen(name); while (*p == ' ') p++; return num(p, NULL); }
 static void facts(void)
@@ -112,7 +115,7 @@ static void arrange(void)	/* all windows side by side */
 static void act(int k)
 {
 	struct win *w = front(); switch (k) { case ' ': case K_F1: menu_on(!menu); break; case 'n': case K_F1 + 1: case 9: next_(); break; case 'm': case K_F1 + 2: if (w) minimise(w); break; case 'c': case K_F1 + 3: if (w) ask_shut(w); break; case 'x': case K_F1 + 4: if (w) maximise(w); break;
-	case 'r': case K_F1 + 5: if (w && !w->max) moving = 1, hint_line(); break; case 'a': case K_F1 + 6: arrange(); break; case 't': case K_F1 + 8: other_theme(); break; case 'q': case K_F1 + 9: quit(); break; default: if (k >= '1' && k < '1' + NAPPS) launch(k - '1', NULL); }
+	case 'r': case K_F1 + 5: if (w && !w->max) moving = 1, hint_line(); break; case 'a': case K_F1 + 6: arrange(); break; case 't': case K_F1 + 8: other_theme(); break; case 'q': case K_F1 + 9: quit(); break; default: if (k >= '0' && k <= '9') launch((k + 1) % 10, NULL); }
 }
 static void key(int k)
 {
@@ -122,7 +125,7 @@ static void key(int k)
 	if (prefix) { prefix = 0; hint_line(); dock(); if (w) redraw(w); if (k == 0x1d) { if (w) app[w->app]->key(w, k); } else act(k | (k < 128 && k >= 'A' && k <= 'Z' ? 32 : 0)); return; } if (k == 0x1d) { menu_on(0); prefix = 1; hint_line(); if (w) redraw(w); return; }
 	if (k >= K_F1 && k <= K_F1 + 9 && k != K_F1 + 7 && !(k == K_F1 + 4 && w && w->app == APP_CODE && !menu)) { act(k); return; }
 	if (menu) {
-		if (k == 27) menu_on(0); else if (k == '\r') { char c[64]; memcpy(c, line, 64); menu_on(0); if (c[0]) term_run(c, c); else launch(pick, NULL); } else if (n && (k == 127 || k == 8)) line[n - 1] = 0; else if (k >= 32 && k < 127 && n < 38 && (n || k != ' ')) { if (!n && k >= '1' && k < '1' + NAPPS) { menu_on(0); launch(k - '1', NULL); return; } line[n] = k; line[n + 1] = 0; }
+		if (k == 27) menu_on(0); else if (k == '\r') { char c[64]; memcpy(c, line, 64); menu_on(0); if (c[0]) term_run(c, c); else launch(pick, NULL); } else if (n && (k == 127 || k == 8)) line[n - 1] = 0; else if (k >= 32 && k < 127 && n < 38 && (n || k != ' ')) { if (!n && k >= '0' && k <= '9') { menu_on(0); launch((k + 1) % 10, NULL); return; } line[n] = k; line[n + 1] = 0; }
 		else if (!n) { if (k == K_RIGHT || k == 9) pick++; else if (k == K_LEFT || k == K_BTAB) pick--; else if (k == K_DOWN || k == K_UP) pick += pick < 5 ? 5 : -5; pick = pick < 0 ? NAPPS - 1 : pick >= NAPPS ? k == K_DOWN || k == K_UP ? NAPPS - 1 : 0 : pick; } spot_menu(); return; }
 	if (w) app[w->app]->key(w, k); else if (k == '\r' || k == ' ') menu_on(1);
 }
@@ -160,17 +163,17 @@ static void settings(void) { char b[16]; long n = load("/etc/desktop", b, 15); i
 void keep_settings(void) { char b[4]; fmt(b, "%d%d\n", theme, wallpaper); store("/etc/desktop", b, 3); }
 int desktop_main(int c, char **v)
 {
-	struct termios t; int i, n, start = -1; u32 tick, last = 0; settings(); for (i = 1; i < c; i++) if (!strcmp(v[i], "-l")) theme = 1; else if (!strcmp(v[i], "-w") && i + 1 < c) wallpaper = v[++i][0] % 3; else if (v[i][0] != '-') { for (n = 0; n < NAPPS; n++) if ((v[i][0] | 32) == (app[n]->name[0] | 32) && (start < 0 || (v[i][1] | 32) == (app[n]->name[1] | 32))) start = n; if (start < 0) return usage(); } else return usage();
+	struct termios t; int i, n, start = -1; u32 tick, last = 0; settings(); for (i = 1; i < c; i++) if (!strcmp(v[i], "-l")) theme = 1; else if (!strcmp(v[i], "-w") && i + 1 < c) wallpaper = v[++i][0] % 3; else if (v[i][0] != '-') { for (n = 0; n < NAPPS; n++) { int j; for (j = 0; v[i][j] && (v[i][j] | 32) == (app[n]->name[j] | 32); j++) ; if (j && !v[i][j] && start < 0) start = n; } if (start < 0) return usage(); } else return usage();
 	if (env("DESKTOP")) return bad("this is a window of the desktop already"); if (!term(0, &was) || !term(1, NULL)) return bad("this needs a terminal; with ssh, use ssh -t"); if (screen() < 0) return bad("not enough memory");
 	{ static const u8 s[] = { 1, 2, 3, 4, 6, 7, 8, 11, 15 }; u32 sa[5] = { (u32)leave, 0, 0, 0, 0 }; for (i = 0; i < (int)sizeof s; i++) sys(NR_sigaction, s[i], sa, 0, 8); sa[0] = 1; sys(NR_sigaction, 13, sa, 0, 8); }
 	t = was; t.i = 0; t.o &= ~1; t.l = 0; t.c |= 0x30; t.cc[6] = 1; t.cc[5] = 0; now = ms(); set_theme(theme); raw_ = 1; sys(NR_ioctl, 0, 0x5404, &t); begin(); forget(); facts(); tick = now; if (start >= 0) launch(start, NULL); else pick = 0;
 	while (!ending) {
 		struct { int fd; short want, got; } p[NWIN + 1]; struct win *of[NWIN + 1]; int wait; now = ms(); if (toast[0] && (int)(now - toast_end) >= 0) toast[0] = 0, dirty(0, H - dock_h() - 4, W, 3);
 		if (now - tick >= 1000) { tick = now; facts(); for (i = 0; i < nwin; i++) if (app[order[i]->app]->tick && !order[i]->min) app[order[i]->app]->tick(order[i]); if ((i = screen())) { if (i < 0) break; forget(); held = NULL; hold = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]; if (w->max) w->w = W, w->h = H - 1; fit(w); } os("\033[0m\033[2J"); } }
-		n = 1; p[0].fd = 0; p[0].want = 1; p[0].got = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]->app == APP_CODE ? code_out(order[i]) : order[i]->app == APP_TERM || order[i]->app == APP_WEB ? order[i] : NULL; if (w && term_fd(w) >= 0) { p[n].fd = term_fd(w); p[n].want = 1; p[n].got = 0; of[n++] = w; } }
+		n = 1; p[0].fd = 0; p[0].want = 1; p[0].got = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]->app == APP_CODE ? code_out(order[i]) : order[i]->app == APP_TERM || order[i]->app == APP_WEB ? order[i] : NULL; if (!w && order[i]->app == APP_PLOT && plot_fd(order[i]) >= 0) { p[n].fd = plot_fd(order[i]); p[n].want = 1; p[n].got = 0; of[n++] = order[i]; } if (w && term_fd(w) >= 0) { p[n].fd = term_fd(w); p[n].want = 1; p[n].got = 0; of[n++] = w; } }
 		wait = sys(NR_poll, p, n, 0); if (wait <= 0 || ms() - last > 60) { curx = -1; paint(); last = ms(); } if (wait <= 0) { wait = nin ? 50 : 1000 - (int)(ms() - tick); if (wait < 1) wait = 1; wait = sys(NR_poll, p, n, wait); } now = ms();
 		if (wait <= 0) { if (nin) while (parse(1)) ; continue; }
-		for (i = 1; i < n; i++) if (p[i].got) term_feed(of[i]);
+		for (i = 1; i < n; i++) if (p[i].got) { if (of[i]->app == APP_PLOT) plot_feed(of[i]); else term_feed(of[i]); }
 		if (p[0].got) { long r = sys(NR_read, 0, in + nin, sizeof in - nin); if (r == 0 || (r < 0 && r != -4 && r != -11)) break; if (r > 0) nin += r; while (!ending && parse(0)) ; if (nin == sizeof in) nin = 0; }
 	}
 	while (nwin) shut(order[0]); leave(0); return 0;

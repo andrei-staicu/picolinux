@@ -182,6 +182,7 @@ const struct app app_mon = { "Monitor", 68, 20, mopen, mdraw, nokey, NULL, mtick
 /* ---- Pins: the board, lying on its side ---- */
 struct pins { int sel, led; u32 now, out; }; static const signed char edge[2][20] = { { -1, -1, -2, -3, -4, -5, 28, -2, 27, 26, -6, 22, -2, 21, 20, 19, 18, -2, 17, 16 }, { 0, 1, -2, 2, 3, 4, 5, -2, 6, 7, 8, 9, -2, 10, 11, 12, 13, -2, 14, 15 } };
 #define P(w) ((struct pins *)(w)->data)
+#include "../pinfun.h"
 static u32 levels(void) { u32 i, v = 0; for (i = 0; i < 29; i++) v |= (u32)level(i) << i; return v; }
 #ifdef ONPC
 static u32 fake = 1 << 15 | 1 << 2; static u32 outs(void) { return fake; } static void drive(int p, int how) { if (how < 2) fake |= 1u << p; else fake &= ~(1u << p); }
@@ -194,18 +195,20 @@ static int popen_(struct win *w, const char *a) { (void)a; if (!(w->data = get(4
 static void pdraw(struct win *w, int x, int y, int cw, int ch)
 {
 	struct pins *t = P(w); int i, j, bx = x + (cw - 62) / 2, g = WALL + 11; char b[60]; back(x, y, cw, ch); if (bx < x) bx = x; fill(bx, y + 2, 62, 7, g);
-	for (j = 0; j < 2; j++) for (i = 0; i < 20; i++) { int p = edge[j][i], X = bx + 1 + i * 3, Y = j ? y + 8 : y + 2, c = p >= 0 ? t->now >> p & 1 ? AMBER : INK : p == -2 ? GREY : p > -3 ? ACCENT : STEEL; const char *s = p < 0 ? &"5V\0Vs\0 -\0en\0 3V\0rf\0 run"[0] + (p == -1 ? i * 3 : p == -2 ? 6 : p == -3 ? 9 : p == -4 ? 12 : p == -5 ? 16 : 19) : fmt(b, "%2d", p);
+	for (j = 0; j < 2; j++) for (i = 0; i < 20; i++) { int p = edge[j][i], X = bx + 1 + i * 3, Y = j ? y + 8 : y + 2, c = p >= 0 ? t->now >> p & 1 ? AMBER : INK : p == -2 ? GREY : p > -3 ? ACCENT : STEEL; const char *s = p < 0 ? &"5V\0Vs\0 -\0en\0""3V\0rf\0rn"[0] + (p == -1 ? i * 3 : p == -2 ? 6 : 3 - 3 * p - 3) : fmt(b, "%2d", p);
 		if (p >= 0 && p == t->sel) fill(X, Y, 3, 1, SELECT); put(X + 1, Y, 0x25cf, c, -1); text(X, j ? Y + 1 : Y - 1, s, p == t->sel ? ACCENT | B : p >= 0 ? TEXT : DIM, -1, 3); if (p >= 0) zone_(100 + p, X, Y - 1, 3, 3); }
 	fill(bx - (bx > x), y + 4, 4, 3, STEEL); fill(bx + 7, y + 5, 1, 1, t->led ? LEAF : INK); text(bx + 9, y + 5, t->led ? "light on" : "light off", WHITE, -1, 10); zone_(1, bx + 6, y + 5, 13, 1); fill(bx + 24, y + 4, 8, 3, INK); text(bx + 25, y + 5, "RP2350", WHITE | B, -1, 6); fill(bx + 46, y + 4, 11, 3, STEEL); text(bx + 48, y + 5, "Wi-Fi", INK | B, -1, 8);
-	fmt(b, "GP%d  %s, %s", t->sel, t->out >> t->sel & 1 ? "output" : "input", t->now >> t->sel & 1 ? "high" : "low"); text(bx + 1, y + 11, b, TEXT | B, -1, 40); i = bx + 1; i += btn(2, i, y + 13, "High", t->out >> t->sel & t->now >> t->sel & 1); i += btn(3, i, y + 13, "Low", t->out >> t->sel & ~(t->now >> t->sel) & 1); i += btn(4, i, y + 13, "Input", 0); i += btn(5, i, y + 13, "Pull up", 0); i += btn(6, i, y + 13, "Pull down", 0); btn(1, i, y + 13, "Light", t->led);
-	if (ch > 15) text(bx + 1, y + 15, "Arrows choose  Space turns over  i input  l light", DIM, -1, 60);
+	{ int k; char o[12]; for (k = 0; k < 40 && header[k] != t->sel; k++) ; fmt(b, "GP%d  %s, %s", t->sel, t->out >> t->sel & 1 ? "output" : "input", t->now >> t->sel & 1 ? "high" : "low"); i = bx + 1 + text(bx + 1, y + 11, b, TEXT | B, -1, 40); text(i + 3, y + 11, fmt(b, "number %d on the board", k + 1), DIM, -1, 30);
+		for (i = bx + 1, k = 1; k < 13; k++) { if (k == 5) k = 11; func(o, t->sel, k); if (o[0]) i += text(i, y + 12, o, k == 1 ? BLUSH : k == 2 || k == 11 ? AMBER : k == 3 ? SKY : k == 4 ? LEAF : ACCENT, -1, 12) + 3; } } i = bx + 1; i += btn(2, i, y + 14, "High", t->out >> t->sel & t->now >> t->sel & 1); i += btn(3, i, y + 14, "Low", t->out >> t->sel & ~(t->now >> t->sel) & 1); i += btn(4, i, y + 14, "Input", 0); i += btn(5, i, y + 14, "Pull up", 0); i += btn(6, i, y + 14, "Pull down", 0); btn(1, i, y + 14, "Light", t->led);
+	if (ch > 16) text(bx + 1, y + 16, "Arrows choose  Space turns over  i input  l light", DIM, -1, 60);
 }
 static void ptick(struct win *w) { u32 v = levels(), o = outs(); if (v != P(w)->now || o != P(w)->out) P(w)->now = v, P(w)->out = o, redraw(w); }
 static void pdo(struct win *w, int h) { struct pins *t = P(w); if (h == 1) { t->led = !t->led; if (pico(t->led ? "led 1" : "led 0", NULL, 0) < 0) say("The light belongs to the radio chip, and that does not answer."); } else if (h >= 100) t->sel = h - 100; else if (h > 1) { drive(t->sel, h == 2 ? 1 : h == 3 ? 0 : h - 2); nap(1); } t->now = levels(); t->out = outs(); redraw(w); }
 static void pkey(struct win *w, int k)
 { struct pins *t = P(w); int i = 0, j = 0; if (k == ' ' || k == '\r') { pdo(w, t->now >> t->sel & t->out >> t->sel & 1 ? 3 : 2); return; } if (k == 'l') { pdo(w, 1); return; } if (k == 'i') { pdo(w, 4); return; } if (k < K_UP || k > K_LEFT) { nokey(w, k); return; } for (j = 0; j < 2; j++) { for (i = 0; i < 20 && edge[j][i] != t->sel; i++) ; if (i < 20) break; } if (k == K_UP || k == K_DOWN) { j = k == K_DOWN; if (edge[j][i] < 0) i--; if (i < 0) i = 0; } do { if (k == K_LEFT) i = (i + 19) % 20; if (k == K_RIGHT) i = (i + 1) % 20; if (k < K_RIGHT && edge[j][i] < 0) i = (i + 1) % 20; } while (edge[j][i] < 0); pdo(w, 100 + edge[j][i]); }
 static void pmouse(struct win *w, int what, int x, int y) { int h; if ((what == DOWN || what == TWICE) && (h = probe(w, x, y))) pdo(w, h); }
-const struct app app_pins = { "Pins", 66, 18, popen_, pdraw, pkey, pmouse, ptick, one_page };
+const struct app app_pins = { "Pins", 66, 19, popen_, pdraw, pkey, pmouse, ptick, one_page };
+#include "plotwin.h"
 /* ---- Pictures ---- */
 int berry(int x, int y); extern int faces;
 struct pic { char path[184]; int w, h, tw, th, fd, k, n, failed; u8 b[512]; u8 *d; u32 room; };
@@ -275,26 +278,28 @@ static void cdraw(struct win *w, int x, int y, int cw, int ch)
 {
 	struct code *t = C(w); int side = LISTW(w), ph = t->panel ? w->h / 3 + 1 : 0, i, X = x + side, k, last = -1; back(x, y, cw, ch); nested = 1;
 	if (side) { fill(x, y, side, ch, SIDE); k = y; for (i = t->top; i < t->n && k < y + ch; i++) { int on = i == t->sel; if (t->p[i].home != last) { last = t->p[i].home; text(x + 1, k++, last ? "YOURS" : "EXAMPLES", DIM | B, SIDE, side - 2); if (k >= y + ch) break; } if (on) fill(x, k, side, 1, t->list ? ACCENT : SELECT); { const char *n = t->p[i].name; int c = ends(n, ".lyne") ? ACCENT : ends(n, ".c") || ends(n, ".h") ? SKY : LEAF; put(x + 1, k, 0x25aa, on ? SELTEXT : c, -1); text(x + 3, k, n, on ? SELTEXT | B : TEXT, -1, side - 4); } zone_(100 + i, x, k++, side, 1); } }
-	fill(X, y, cw - side, 1, IDLE); for (i = 0, k = X; i < t->ntab && k < x + cw - 12; i++) { const struct edit *e = i == t->cur ? &t->e : t->tab + i; int on = i == t->cur, m = i == t->cur ? w->busy : e->mod, n; const char *s = e->path[0] ? last_(e->path) : "new"; n = strlen(s); if (n > 14) n = 14; fill(k, y, n + 5, 1, on ? PAGE : IDLE); text(k + 1, y, s, on ? TEXT | B : IDLETEXT, -1, n); put(k + n + 2, y, m ? 0x2022 : 0xd7, on ? ACCENT : IDLETEXT, -1); zone_(20 + i, k, y, n + 1, 1); zone_(30 + i, k + n + 1, y, 3, 1); k += n + 5; }
-	put(k + 1, y, '+', DIM, -1); zone_(5, k, y, 3, 1); btn(6, x + cw - 7, y, t->panel && !term_dead(&t->out) ? "Stop" : "Run ", 1);
+	fill(X, y, cw - side, 1, IDLE); for (i = 0, k = X; i < t->ntab && k < x + cw - 19; i++) { const struct edit *e = i == t->cur ? &t->e : t->tab + i; int on = i == t->cur, m = i == t->cur ? w->busy : e->mod, n; const char *s = e->path[0] ? last_(e->path) : "new"; n = strlen(s); if (n > 14) n = 14; fill(k, y, n + 5, 1, on ? PAGE : IDLE); text(k + 1, y, s, on ? TEXT | B : IDLETEXT, -1, n); put(k + n + 2, y, m ? 0x2022 : 0xd7, on ? ACCENT : IDLETEXT, -1); zone_(20 + i, k, y, n + 1, 1); zone_(30 + i, k + n + 1, y, 3, 1); k += n + 5; }
+	put(k + 1, y, '+', DIM, -1); zone_(5, k, y, 3, 1); btn(40, x + cw - 14, y, "Plot", 0); btn(6, x + cw - 7, y, t->panel && !term_dead(&t->out) ? "Stop" : "Run ", 1);
 	edraw(w, X, y + 1, cw - side, ch - 1 - ph); if (t->e.err && !t->e.asking) { fill(X, y + 1, cw - side, 1, DEEP); text(X + 1, y + 1, t->e.why, WHITE | B, -1, cw - side - 2); }
 	if (ph) { struct win *o = &t->out; o->x = X; o->y = y + ch - ph; o->w = cw - side; o->h = ph; fill(X, o->y, o->w, 1, t->panel == 2 ? FRAME : IDLE); text(X + 1, o->y, "Output", (t->panel == 2 ? FRAMETEXT : IDLETEXT) | B, -1, 10); text(X + 9, o->y, term_dead(o) ? "ended" : "running", term_dead(o) ? DIM : LEAF, -1, 10); put(X + o->w - 3, o->y, 0xd7, ACCENT, -1); app_term.draw(o, X, o->y + 1, o->w, ph - 1); zone_(8, X, o->y, o->w, ph); zone_(7, X + o->w - 5, o->y, 5, 1); }
 	nested = 0;
 }
 static void copen_sel(struct win *w) { struct code *t = C(w); char p[80]; if (t->sel < t->n) cload(w, join(p, ldir[t->p[t->sel].home], t->p[t->sel].name)); }
+static void cplot(struct win *w)	/* the same, with its numbers in the Plot window */
+{ struct code *t = C(w); char c[90]; if (w->busy || !t->e.path[0]) { save(w); redraw(w); if (w->busy || !t->e.path[0]) return; } if (program(t->e.path) && !ends(t->e.path, ".h") && how(c, t->e.path)) launch(APP_PLOT, c); }
 static void ckey(struct win *w, int k)
 {
 	struct code *t = C(w); int asked = t->e.asking; if (k == K_F1 + 4) { crun(w); return; } if (k == ((K_F1 + 4) | K_SHIFT)) { cstop(w); return; } if (k == K_F1 + 7) { if (t->panel) t->list = 0, t->panel = 3 - t->panel, redraw(w); return; }
 	if (t->list) { int rows = w->h - 4; if (k == 27 || k == 9) t->list = 0; else if (k == '\r') { copen_sel(w); return; } t->sel += k == K_DOWN ? 1 : k == K_UP ? -1 : k == K_PGDN ? 8 : k == K_PGUP ? -8 : 0; if (t->sel >= t->n) t->sel = t->n - 1; if (t->sel < 0) t->sel = 0; if (t->sel < t->top) t->top = t->sel; if (t->sel >= t->top + rows) t->top = t->sel - rows + 1; redraw(w); return; }
 	if (t->panel == 2) { if (term_dead(&t->out)) { if (k == '\r' || k == 27 || k == 'q') t->panel = 1, redraw(w); else if (k == K_PGUP || k == K_PGDN || k & K_SHIFT) app_term.key(&t->out, k | K_SHIFT); } else app_term.key(&t->out, k); return; }
-	if (k == 15) { t->list = 1; redraw(w); return; } if (k == 14) { cload(w, NULL); return; } if (k == 23) { cshut(w, t->cur); return; } if (k == (9 | K_ALT) || k == (K_RIGHT | K_ALT)) { if (t->ntab > 1) cgo(w, (t->cur + 1) % t->ntab); return; } if (k == 18) { crun(w); return; }
+	if (k == 15) { t->list = 1; redraw(w); return; } if (k == 14) { cload(w, NULL); return; } if (k == 23) { cshut(w, t->cur); return; } if (k == (9 | K_ALT) || k == (K_RIGHT | K_ALT)) { if (t->ntab > 1) cgo(w, (t->cur + 1) % t->ntab); return; } if (k == 18) { crun(w); return; } if (k == 16) { cplot(w); return; }
 	if (k == 27 && !asked && !t->e.m->p.n) { if (t->e.err) t->e.err = 0; else if (t->panel == 1 && term_dead(&t->out)) { cstop(w); return; } } ekey(w, k); if (t->e.err && w->busy) t->e.err = 0; if (asked && !t->e.asking) cscan(t); if (asked) ctitle(w);
 }
 static void cmouse(struct win *w, int what, int x, int y)
 {
 	struct code *t = C(w); int h, side = LISTW(w); if (what == MOVE || what == UP) { if (t->panel != 2 && !t->list && x >= side) emouse(w, what, x - side, y - 1); return; } h = probe(w, x, y);
 	if (what == WHEELUP || what == WHEELDOWN) { if (x < side) { t->top += what == WHEELUP ? -3 : 3; if (t->top > t->n - 4) t->top = t->n - 4; if (t->top < 0) t->top = 0; redraw(w); } else if (h == 8) app_term.mouse(&t->out, what, x - side, 0); else emouse(w, what, 0, 0); return; }
-	if (h >= 100) { t->sel = h - 100; copen_sel(w); return; } if (h >= 30) { cshut(w, h - 30); return; } if (h >= 20) { t->list = 0; cgo(w, h - 20); return; } if (h == 5) { cload(w, NULL); return; } if (h == 6) { if (t->panel && !term_dead(&t->out)) cstop(w); else crun(w); return; } if (h == 7) { cstop(w); return; } if (h == 8) { t->panel = 2; t->list = 0; app_term.mouse(&t->out, what, x - side, y - (t->out.y - w->y - 1) - 1); redraw(w); return; }
+	if (h >= 100) { t->sel = h - 100; copen_sel(w); return; } if (h >= 30 && h < 40) { cshut(w, h - 30); return; } if (h >= 20 && h < 30) { t->list = 0; cgo(w, h - 20); return; } if (h == 5) { cload(w, NULL); return; } if (h == 40) { cplot(w); return; } if (h == 6) { if (t->panel && !term_dead(&t->out)) cstop(w); else crun(w); return; } if (h == 7) { cstop(w); return; } if (h == 8) { t->panel = 2; t->list = 0; app_term.mouse(&t->out, what, x - side, y - (t->out.y - w->y - 1) - 1); redraw(w); return; }
 	t->list = 0; if (t->panel == 2) t->panel = 1; if (h == 1) ekey(w, 19); else if (h == 3) copy_(w, 0); else if (h == 4) ekey(w, 22); else if (h == 9) ask_find(w); else if (y > 1 && x >= side) emouse(w, what, x - side, y - 1); redraw(w);
 }
 static void cclose(struct win *w) { struct code *t = C(w); int i; if (t->panel) app_term.close(&t->out); t->tab[t->cur] = t->e; for (i = 0; i < t->ntab; i++) giveback(t->tab[i].b, t->tab[i].room); giveback(t, 8192); }
