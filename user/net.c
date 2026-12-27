@@ -27,12 +27,12 @@ int wifi_main(int c, char **v)
 		}
 		return 0;
 	}
-	if (!strcmp(v[1], "join") && c > 2) {
-		u32 n = strlen(v[2]);
+	if ((!strcmp(v[1], "join") || !strcmp(v[1], "own")) && c > 2) {	/* own: a network that the board makes itself; its name is marked with a 1 in front */
+		u32 n = strlen(v[2]); int own = v[1][0] == 'o';
 		if (n > 32) return fail(v[2], 22);
-		memcpy(q, "join\n", 5); memcpy(q + 5, v[2], n); q[5 + n] = '\n'; p = q + 6 + n; *p = 0;
+		memcpy(q, "join\n\1", 6); memcpy(q + 5 + own, v[2], n); n += own; q[5 + n] = '\n'; p = q + 6 + n; *p = 0;
 		if (c > 3) { if (strlen(v[3]) > 63) return fail("password", 22); memcpy(p, v[3], strlen(v[3]) + 1); }
-		else ask("Wi-Fi password (empty if none): ", p, 64, 1);
+		else ask(own ? "Password for the guests (8 or more characters, empty: open to everybody): " : "Wi-Fi password (empty if none): ", p, 64, 1);
 		if (*p && strlen(p) < 8) { ps("Wi-Fi passwords have at least 8 characters\n"); return 1; }
 		if ((r = pico(q, NULL, 0)) < 0) return fail("wifi", r);
 		if (store("/etc/wifi", q + 5, strlen(q + 5))) return 1;
@@ -47,7 +47,7 @@ int wifi_main(int c, char **v)
 	else if (!strcmp(v[1], "forget")) { sys(NR_unlink, "/etc/wifi"); return (r = pico("leave", NULL, 0)) < 0 ? fail("wifi", r) : 0; }
 	else return usage();
 	for (i = 0; i < 100; i++) { nap(250); if (pico("net", b, 768) < 0 || strstr(b, ", connected") || strstr(b, ", wrong") || (i > 60 && strstr(b, "not found"))) break; }
-	ps(b); return strstr(b, ", connected") ? 0 : 1;
+	ps(b); if (strstr(b, "own network")) ps("Whoever joins it finds the page at http://192.168.4.1; there is no internet behind it.\n"); return strstr(b, ", connected") ? 0 : 1;
 }
 int passwd_main(int c, char **v)
 {

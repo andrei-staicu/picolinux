@@ -195,6 +195,8 @@ power fails in the middle, the next pkg finishes the work. tools/mkrepo.py on a 
 = wifi
 scan                what is there (2.4 GHz)        join NAME [PASSWORD]   remembers it and comes back by itself
 on, off, forget     country RO                     without a word: the state
+own NAME [PASSWORD]  the board makes a network itself, for up to six guests, without a router: http://192.168.4.1, also when a
+                    phone asks for any other name. It is remembered like a join; the next join ends it.
 = ip ifconfig nslookup ping
 ping -c N  N times     -i SECONDS  between two
 = wget curl
