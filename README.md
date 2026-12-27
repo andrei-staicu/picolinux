@@ -131,6 +131,21 @@ New boards all start as `pico.local`, so name them one after another.
 
 There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (`packages/` has two recipes): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
 
+## A desktop in the terminal
+Experimental, on the branch `desktop`. Type `desktop` on the USB console or over SSH (`ssh -t` when it is given as a command): windows, a dock and a mouse, made of characters in 256 colours, or in all colours when `COLORTERM` says so. No other cable and no program on the computer is needed.
+
+| | |
+|---|---|
+| mouse | the title moves a window, its shadow at the right and below changes the size, a double click on the title fills the screen |
+| `F1`, or a click on PicoLinux | all programs; or type a command there |
+| `F2` `F3` `F4` `F5` | next window, minimise, close, fill the screen |
+| `F6` `F7` `F9` `F10` | move and resize with the arrows, side by side, light or dark, quit |
+| `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what |
+
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne and settings. CodeLyne is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open; `F5` saves, compiles and runs, the output is below and takes input, `Shift-F5` stops; when the compiler complains, the line is marked. `F8` changes between text and output, `Ctrl-O` goes to the list. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied.
+
+The icons are drawn in `tools/icons.py`. A PicoLyne program can open a window of its own with `import window`; `lamp.lyne` in the examples shows how.
+
 ## Programming on the board
     cc hello.c -o hello && ./hello        # a C compiler; programs begin at 250 bytes
     cc -r life.c                          # compiles and runs

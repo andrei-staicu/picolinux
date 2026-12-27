@@ -21,7 +21,7 @@ static struct page {
 	struct item *items, *last; struct form *forms, *lastf; u16 nitem, nform;
 	struct place *ids; u32 nids;
 	struct line *rows[16]; u32 nrow, wide;	/* 512 lines in each */
-	u8 full, html, latin;
+	u8 full, html, latin, named;
 	/* the reader */
 	u8 st, space, pre, depth, bold, quote, amp, skip[9], started, any; u16 link, ntag; u32 ol[8]; u8 title_on, ncell, u8left; const char *sel;
 	char tag[TAGLEN + 4], ent[12], title[100], url[URLLEN + 4], base[URLLEN + 4], type[40], note[100];
@@ -330,6 +330,7 @@ done:	if (fd_ == 0) fd_ = -1; hang(); if (P->amp && !P->st) flush_ent(); P->titl
 static int draw(void)
 {
 	int y; u32 i; struct state s; char m[120]; struct item *t; if (!tty_) return 0; i = P->title_n ? cut(P->title, W - 14) : 0;
+	if (env("DESKTOP") && !P->named) { P->named = 1; ps("\033]2;WebLyne: "); { char *p; for (p = P->title, i = cut(p, 24); i--; ) pc(*p++); } ps("\007"); }	/* the window's name */
 	pf("\033[?25l\033[H\033[0;48;5;125;38;5;255;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; for (k = 0; P->url[k] && k < (u32)W - 12; k++) pc(P->url[k]); } ps("\033[K\033[0m");
 	for (y = 0; y < H - 2; y++) { pf("\033[%u;1H", y + 2); if (top + y < (int)P->nrow) { s = ROW(top + y)->s; line(ROW(top + y)->at, &s, 1, 0, NULL); } ps("\033[K"); }
 	if (P->note[0]) copy(m, P->note, 110); else if (cur >= 0 && (t = item(cur))) { if (t->kind == 'a') { for (i = 0; t->a[i] && i < 110; i++) m[i] = (u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]; m[i] = 0; } else copy(m, t->kind == 's' ? "Enter sends the form" : t->kind == 't' || t->kind == 'p' ? "Enter writes into it" : "Enter changes it", 110); } else copy(m, P->url, 110);
