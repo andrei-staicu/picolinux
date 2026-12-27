@@ -16,7 +16,7 @@ link cc 16384 -DAPPS -I../picolyne/src ../cc/apps.c ../picolyne/src/gen.c ../cc/
 link weblyne 5120 web/weblyne.c	# the browser; curl fetches for it
 mkdir -p $R/usr/include $R/usr/lib; cp -r ../libc/include/* $R/usr/include/; cp $O/libc.names $R/usr/lib/
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | grep -v other_main | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
-cp -r etc share/* $S/; cp ../picolyne/examples/* $S/examples/; sed -i "s/@VERSION@/$VERSION/" $S/os-release; chmod 755 $S/examples/*.sh $S/etc/rc.local
+cp -r etc share/* $S/; cp ../picolyne/examples/* $S/examples/; mkdir -p $S/lyne; for f in ../picolyne/lib/*.lyne; do sed '/^#/!s/  *# .*//' $f > $S/lyne/$(basename $f); done; sed -i "s/@VERSION@/$VERSION/" $S/os-release; chmod 755 $S/examples/*.sh $S/etc/rc.local
 gzip -9nc man.txt > $S/man.gz; gzip -9nc index.html > $S/index.html.gz
 for f in $S/etc/* $S/os-release; do ln $f $R/etc/; done	# used only when /data cannot be mounted
 mkdir -p $R/var/spool; ln -s tmp $R/run; for d in log run tmp; do ln -s /tmp $R/var/$d; done; ln -s /root/www $R/var/www; ln -s /etc $R/var/spool/cron	# where other systems have them
