@@ -1,6 +1,6 @@
 /* less, also as more: a pager for files and pipes */
 #include "pico.h"
-static int kfd; static u8 chop; static u16 seen[2];	/* the window's size */
+static int kfd; static u8 chop; static const char *mark;	/* what was searched for: it is shown reversed */ static u16 seen[2];	/* the window's size */
 static int key(void)
 {
 	u8 c, d = 0; int i; struct { int fd; short ev, re; } p = { kfd, 1, 0 };
@@ -13,16 +13,17 @@ static int key(void)
 /* The start of the screen row after the one at i: long lines are folded. */
 static u32 fold(const char *t, u32 n, u32 i, u32 cols, int show)
 {
-	u32 x = 0;
+	u32 x = 0, m = show && mark ? strlen(mark) : 0, end = 0;
 	for (; i < n && t[i] != '\n'; i++) {
 		u32 w = t[i] == '\t' ? 8 - (x & 7) : ((u8)t[i] & 0xc0) != 0x80;
 		if (t[i] == '\r') continue;
 		if (t[i] == 27 && t[i + 1] == '[') { u32 k = i; while (i < n && (t[i] | 32) < 'a' ) i++; if (show) for (; k <= i && k < n; k++) pc(t[k]); continue; }	/* colors take no room */
 		if (x + w > cols) { if (chop) while (i < n && t[i] != '\n') i++; break; }
+		if (m && !end && i + m <= n && !strncmp(t + i, mark, m)) ps("\033[7m"), end = i + m; else if (end && i >= end) { ps("\033[27m"); end = 0; if (i + m <= n && !strncmp(t + i, mark, m)) ps("\033[7m"), end = i + m; }
 		if (show) { if (t[i] == '\t') { u32 k = w; while (k--) pc(' '); } else pc((u8)t[i] < 32 || t[i] == 127 ? '?' : t[i]); }
 		x += w;
 	}
-	if (show && x < cols) ps("\033[K");
+	if (end) ps("\033[27m"); if (show && x < cols) ps("\033[K");
 	return i < n && t[i] == '\n' ? i + 1 : i;
 }
 static u32 back(const char *t, u32 n, u32 i, u32 cols)	/* the row before the one at i */
@@ -62,7 +63,7 @@ open:	if (c && (f = sys(NR_open, v[fi], 0, 0)) < 0) return fail(v[fi], f);
 		else if (key_ == 'G' || key_ == '>') { for (top = n, k = rows; k-- && top; ) top = back(t, n, top, cols); draw = 1; }
 		else if (key_ == '/' || key_ == 'n' || key_ == 'N') {
 			if (key_ == '/') { for (k = 0; ; ) { find[k] = 0; pf("\033[%u;1H/%s\033[K", rows + 1, find); flush(); f = key(); if (f == '\r' || f == '\n') break; if (f < 0 || f == 27 || f == 3) { k = 0; break; } if (f == 127 || f == 8) { if (k) k--; } else if (f >= 32 && k < 39) find[k++] = f; } find[k] = 0; if (!k) continue; }
-			if (!find[0]) continue;
+			if (!find[0]) continue; mark = find;
 			for (hits = 0, k = strlen(find), i = top; !hits; ) {
 				if (key_ == 'N') { if (!i) break; i--; } else if (++i > n) break;
 				if (i + k <= n && !strncmp(t + i, find, k)) { u32 s = i; while (s && t[s - 1] != '\n') s--; if (key_ == 'N' ? s < top : s > top || (key_ == '/' && s >= top && i > top)) { top = s; hits = 1; } }

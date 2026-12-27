@@ -51,17 +51,30 @@ static u32 prev(u32 i) { if (i) do i--; while (i && cont(i)); return i; }
 static u32 lineno(u32 p) { u32 i, l = 1; for (i = 0; i < p; i++) l += t[i] == '\n'; return l; }
 static u32 linepos(u32 l) { u32 i = 0; for (; l > 1 && end(i) < n; l--) i = end(i) + 1; return i; }
 
+/* Colours for programs: 1 those with # for comments, 2 those with //. A line is looked at by itself. */
+static int language(void)
+{
+	static const char e[] = ".lyne\0" ".py\0 " ".sh\0 " ".c\0  " ".h\0  " ".js\0 "; u32 i, l = path ? strlen(path) : 0, k; for (i = 0; i < 6; i++) if ((k = strlen(e + (i ? 6 + 5 * (i - 1) : 0))) < l && !strcmp(path + l - k, e + (i ? 6 + 5 * (i - 1) : 0))) return i < 3 ? 1 : 2;
+	return n > 2 && t[0] == '#' && t[1] == '!';
+}
+static int letter(int c) { return (c | 32) >= 'a' && (c | 32) <= 'z' ? 1 : c == '_' || (c >= '0' && c <= '9'); }
+static int keyword(const char *s, u32 l) { static const char k[] = " if else elif for forever stop except try record module while in def return every when repeat and or not print import from break continue true false True False None then fi do done case esac echo int char const static struct void unsigned default switch exit "; char b[14]; if (l > 11) return 0; b[0] = ' '; memcpy(b + 1, s, l); b[l + 1] = ' '; b[l + 2] = 0; return strstr(k, b) != NULL; }
 static void draw_line(u32 row, u32 i)
 {
-	u32 x = 0, w;
+	u32 x = 0, w, word = 0; int ty = language(), str = 0, c = 0, now = 0;	/* c: the colour, 0 none, 1 comment, 2 text, 3 number, 4 keyword */
 	pf("\033[%u;1H", row + r0 + 1);
 	for (; i < n && t[i] != '\n' && x < left + cols; i++) {
 		w = t[i] == '\t' ? 8 - (x & 7) : 1;
 		if (cont(i)) { if (x > left) pc(t[i]); continue; }
+		if (ty && c != 1) {
+			if (str) { if (str < 0) str = c = 0; else if (t[i] == str && t[i - 1] != '\\') str = -1; }
+			if (!str) { if (ty == 1 ? t[i] == '#' && (!i || t[i - 1] <= ' ') : t[i] == '/' && i + 1 < n && (t[i + 1] == '/' || t[i + 1] == '*')) c = 1; else if (t[i] == '"' || t[i] == '\'') str = t[i], c = 2; else if (i >= word) { c = 0; if (letter(t[i])) { u32 k = i; while (k < n && letter(t[k])) k++; word = k; c = t[i] <= '9' ? 3 : keyword(t + i, k - i) ? 4 : 0; } } }
+		} else if (c == 1 && ty == 2 && i > 2 && t[i - 1] == '/' && t[i - 2] == '*') c = 0;
+		if (c != now && x >= left) ps(&"\033[0m\0 \033[36m\0\033[32m\0\033[33m\0\033[35m"[6 * (now = c)]);
 		if (x >= left) { if (t[i] == '\t') { u32 k; for (k = 0; k < w && x + k < left + cols; k++) pc(' '); } else pc((u8)t[i] < 32 || t[i] == 127 ? '?' : t[i]); }
 		x += w;
 	}
-	if (x < left + cols) ps("\033[K");
+	if (now) ps("\033[0m"); if (x < left + cols) ps("\033[K");
 }
 static void hint(const char *s)		/* "^X Exit|^O Write Out|.." with the keys highlighted */
 {
