@@ -182,8 +182,17 @@ static void term_hangup(struct tty_struct *tty)
 static unsigned int term_room(struct tty_struct *tty)
 {
 	struct port *p = &SHM->port[tty->index];
+	unsigned int n;
 
-	return p->open ? p->osz - (p->out_w - p->out_r) : 1024;
+	if (!p->open)
+		return 1024;
+	n = p->osz - (p->out_w - p->out_r);
+	if (n < 8) {		/* the line discipline sleeps now without having tried to write: a tab needs 8 */
+		p->stall = 1;
+		mb();
+		n = p->osz - (p->out_w - p->out_r);
+	}
+	return n;
 }
 
 static ssize_t term_write(struct tty_struct *tty, const u8 *b, size_t n)

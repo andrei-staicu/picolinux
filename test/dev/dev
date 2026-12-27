@@ -5,6 +5,7 @@
 #   script UF2 FILE SEC  boots, types the lines of FILE at the USB console, prints what comes back
 #   pc                   makes the programs for this computer in $T/pc: $T/pc/run.sh -c 'CMD' (fast, for programs and languages)
 #   lang                 PicoLyne's tests, random programs against python3, random C against gcc
+#   web                  WebLyne with keys, mouse and broken pages
 #   release              everything from clean sources into build/, with the md5
 #   check [UF2]          the whole set before a release, 45 minutes: selftest, power cuts, the suite with six people at once, 100 transfers, 12 restarts
 #   shot CMD OUT.png     a picture of a session: runs CMD over ssh in a terminal of 100 x 40
@@ -37,6 +38,7 @@ pc) mountpoint -q $T/pc/r/proc && umount $T/pc/r/proc; test/pc.sh $T/pc > $T/pc.
 	F="-march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -w -ffunction-sections -Wl,--gc-sections"
 	arm-none-eabi-gcc $F -Ttext=0x10000 -o $R/bin/cc $T/pc/start.S $T/pc/exec.c -Iuser -DONPC -DVERSION='"pc"' user/lib.c user/ctl.c user/text.c -Ipicolyne/src cc/*.c picolyne/src/gen.c picolyne/src/picolyne.c -lgcc
 	ln -f $R/bin/cc $R/bin/picolyne; ln -f $R/bin/cc $R/bin/awk; arm-none-eabi-gcc $F -Ttext=0x20000 -o $R/lib/flat $T/pc/start.S -Iuser test/flat.c $T/pc/exec.c -lgcc ;;
+web) "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; python3 test/web/drive.py $T/pc/run.sh; r=$?; python3 test/web/fuzz.py $T/pc/run.sh ${2:-400} ${3:-1} && exit $r ;;
 lang) [ -x $T/pc/r/bin/picolyne ] || "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; ulimit -f 200000
 	picolyne/test/all.sh $T/pc/r $T/pc/run.sh; python3 picolyne/test/fuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 test/ccfuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1 ;;
 release) L=../src/linux; git -C $L checkout -q .; git -C $L clean -fdq mm drivers fs kernel arch; rm -f $L/drivers/misc/rp2350.c $L/drivers/misc/shm.h $L/mm/pico_heap.c
@@ -45,7 +47,8 @@ check) flock 9; bad=0
 	printf 'selftest\nfree\n' > $T/st; TMPDIR=$T RADIO=1 timeout 140 test/run.sh "$U" $T/st 120 2>&1 | tr -d '\r' > $T/st.log; grep -a "works\|FAIL\|Mem:" $T/st.log; grep -aq "everything works" $T/st.log && ! grep -aq FAIL $T/st.log || { bad=1; echo "selftest: FAIL, see $T/st.log"; }
 	test/power-cut.sh "$U" 12 > $T/cuts.log 2>&1; r=$?; echo "power cuts: exit $r"; [ $r = 0 ] || bad=1
 	for P in 1 2 3; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 900 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, part $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
-	boot "$U" 3000 9>&- || { stop; echo "SOMETHING FAILED, see $T"; exit 1; }; transfers 25 9>&- || bad=1
+	boot "$U" 4000 9>&- || { stop; echo "SOMETHING FAILED, see $T"; exit 1; }; transfers 25 9>&- || bad=1
+	for X in login fill; do test/$X.sh $IP > $T/$X.log 2>&1; r=$?; echo "$X: exit $r, $(grep -ac '^ok' $T/$X.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/$X.log; }; done
 	for i in $(seq 12); do LIMIT=20 on reboot > /dev/null 2>&1; ok=no; for k in $(seq 15); do sleep 2; LIMIT=20 on true 2> /dev/null && { ok=yes; break; }; done; echo "restart $i: back=$ok"; [ $ok = yes ] || bad=1; done
 	stop; [ $bad = 0 ] && echo "ALL GOOD" || { echo "SOMETHING FAILED, see $T"; exit 1; } ;;
 shot) python3 - "$2" "$T/shot.raw" <<'P'

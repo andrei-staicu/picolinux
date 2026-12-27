@@ -118,7 +118,7 @@ static u32 entity(const char *e)	/* what stands between & and ; -- 0: unknown */
 	  if (b && e[0]) for (p = acc; *p; p += strlen(p) + 1, k++) if (!strcmp(p, e + 1)) { int l = (b - base) % 5; if (k == 3) return l == 0 || l == 3 ? first[b - base] + 3 : 0; if (k == 4) return first[b - base] + (l == 0 || l == 3 ? 4 : 3); return first[b - base] + k; } }
 	return 0;
 }
-static const char *attr(const char *name, char *o, u32 max)	/* the value of an attribute of the tag, NULL without it */
+static const char *attr(const char *name, char *o, u32 max)	/* the value of an attribute of the tag, NULL without it; at most max - 5 bytes of it */
 {
 	char *p = P->tag; char q, *s, *e, n[24]; u32 k; while (*p && *p != ' ') p++;
 	for (;;) {
@@ -180,7 +180,7 @@ static void tag(void)
 		f->action = keep(w); f->post = attr("method", v, 10) && low(v[0]) == 'p'; if (P->lastf) P->lastf->next = f; else P->forms = f; P->lastf = f; P->nform++; return;
 	}
 	if (!strcmp(n, "input")) {
-		if (!attr("name", w, 100)) w[0] = 0; if (!attr("type", w + 120, 12)) copy(w + 120, "text", 12); if (!attr("value", v, 400)) v[0] = 0; q = w + 120;
+		if (!attr("name", w, 100)) w[0] = 0; if (!attr("type", w + 120, 18)) copy(w + 120, "text", 12); if (!attr("value", v, 400)) v[0] = 0; q = w + 120;
 		if (same(q, "hidden")) field('h', w, v, 0); else if (same(q, "submit") || same(q, "image")) field('s', w, v[0] ? v : "Send", 0); else if (same(q, "checkbox") || same(q, "radio")) { i = !!attr("checked", w + 140, 8); field(low(*q) == 'c' ? 'c' : 'r', w, v[0] ? v : "on", i); }
 		else if (same(q, "password")) field('p', w, v, 0); else if (!same(q, "button") && !same(q, "reset") && !same(q, "file") && !same(q, "range") && !same(q, "color")) field('t', w, v, 0); return;
 	}
@@ -358,7 +358,7 @@ static int push_enc(char *o, u32 *n, u32 max, const char *s) { static const char
 static int place(const char *u)	/* to the part of this page that u names: 0 when it names another page */
 {
 	const char *f = strchr(u, '#'), *g = P->url; u32 n = f ? f - u : 0, i, h; if (!f || strncmp(u, g, n) || (g[n] && g[n] != '#')) return 0;
-	h = hash(f + 1); for (i = 0; i < P->nids && P->ids[i].hash != h; i++) ; if (i < P->nids) top = row_of(P->ids[i].at), top += top + 1 < (int)P->nrow && at(ROW(top)->at) == '\n'; else if (!f[1] || !strcmp(f, "#top")) top = 0; else copy(P->note, "there is no such place in this page", 90); return 1;
+	h = hash(f + 1); for (i = 0; i < P->nids && P->ids[i].hash != h; i++) ; if (i < P->nids) { u32 a = P->ids[i].at; while (a < P->n && at(a) <= ' ') a += at(a) == IN ? 2 : at(a) == ITEM || at(a) == FIELD ? 3 : 1; top = row_of(a < P->n ? a : P->n - 1); } else if (!f[1] || !strcmp(f, "#top")) top = 0; else copy(P->note, "there is no such place in this page", 90); return 1;
 }
 static void push(void) { u32 l = strlen(P->url) + 1; char *q; if (npast == 16) { sys(NR_munmap, past[0].url, 4096); memmove(past, past + 1, 15 * sizeof *past); npast--; } if ((q = get(4096))) memcpy(q, P->url, l), past[npast].url = q, past[npast++].top = top; }
 static void visit(const char *url, const char *post, int remember)
