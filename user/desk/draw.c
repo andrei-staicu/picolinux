@@ -16,9 +16,9 @@ static const struct tone tones[2][24] = { {
 	{ 0xe0246f, 162 }, { 0xb3124f, 125 }, { 0x1e9e58, 35 }, { 0xd98a00, 172 }, { 0x2f6be6, 27 }, { 0xffffff, 231 }, { 0x24101a, 234 }, { 0xf7d6e3, 224 }, { 0xc9b3be, 250 }, { 0xb3124f, 125 }, { 0xfaf0f4, 255 }, { 0x9a8a93, 246 } } };
 static const struct tone walls[2][24] = { {	/* sky from the top down, hills from the back to the front; then the berry */
 	{ 0x200917, 234 }, { 0x2e0b20, 235 }, { 0x480f2e, 53 }, { 0x6b153f, 89 }, { 0x941d50, 125 }, { 0xc8376e, 168 }, { 0x6a1340, 89 }, { 0x430c2b, 53 }, { 0x1f0814, 233 }, { 0xf65d9b, 205 }, { 0x3ddc84, 78 }, { 0x24945a, 29 },
-	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 89 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } }, {
+	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 125 }, { 0xffb3d1, 218 }, { 0x6e0a31, 89 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } }, {
 	{ 0xfff3f7, 231 }, { 0xffe9f1, 255 }, { 0xffddea, 224 }, { 0xffcfe1, 224 }, { 0xffbdd7, 218 }, { 0xffa9cb, 218 }, { 0xfb92bb, 211 }, { 0xf078a8, 211 }, { 0xe05c94, 168 }, { 0xffffff, 231 }, { 0x3ddc84, 78 }, { 0x24945a, 35 },
-	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 125 }, { 0xffb3d1, 218 }, { 0x6e0a31, 53 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } } };
+	{ 0xff3d8b, 204 }, { 0xe02c74, 198 }, { 0xcc1c5e, 161 }, { 0xb3124f, 125 }, { 0x970f43, 125 }, { 0xffb3d1, 218 }, { 0x6e0a31, 89 }, { 0xffffff, 231 }, { 0x1c1c1c, 234 }, { 0x444444, 238 }, { 0x878787, 102 }, { 0xd0d0d0, 252 } } };
 #include "icons.h"
 static u32 xterm(int i) { static const u8 l[] = { 0, 95, 135, 175, 215, 255 }; if (i > 231) { u32 g = 8 + (i - 232) * 10; return g << 16 | g << 8 | g; } i -= 16; return l[i / 36] << 16 | l[i / 6 % 6] << 8 | l[i % 6]; }
 static int nearest(u32 c)	/* of the 240 fixed colours; what has a colour does not turn grey */
@@ -112,10 +112,17 @@ int berry(int x, int y)	/* the colour of the logo at a point, or -1 */
 	dx = x - 905; if (dx * dx + (dy - 170) * (dy - 170) < 210 * 210 && (dx + 40) * (dx + 40) + (dy + 30) * (dy + 30) < 170 * 170 && x >= 780) return WALL + 10;
 	return -1;
 }
+#include "raspberry.h"
+static int fruit(int x, int y)	/* a raspberry in the middle of a faint disc, as large as there is room between the bar and the dock; without it in a small terminal */
+{
+	static const u8 c[] = { 0, BERRY + 5, BERRY, BERRY + 2, BERRY + 4, BERRY + 6, WALL + 10, WALL + 11 }; int room = 2 * (H - 1 - dock_h()), z = room >= 82 && W >= 100 ? 2 : 1, big = room >= 60 * z + 2 && W >= 72 * z + 4, h = big ? 60 : 40, w = big ? 72 : 48, u, v; u32 k; const u8 *p = big ? rasp60 : rasp40;
+	y -= 2 + room / 2; x -= W / 2; if (room >= 42 && W >= 52) { u = x + w * z / 2; v = y + h * z / 2; if (u >= 0 && v >= 0 && (u /= z) < w && (v /= z) < h) { k = 3 * (v * w + u); u = (p[k >> 3] | p[(k >> 3) + 1] << 8) >> (k & 7) & 7; if (u) return c[u]; } } else h = room * 3 / 4;
+	h = h * z * 5 / 8; return WALL + (x * x + y * y < h * h);
+}
 static int behind_all(int x, int y, int pw, int ph)	/* one half cell of the wallpaper */
 {
-	int c, u, v, k = ph, h0, h1, h2; if (wallpaper == 2) return WALL + 1;
-	{ int size = ph * 5 / 8; faces = size > 43; int cx = pw * 73 / 100, cy = ph * 41 / 100; u = (x - cx) * 1000 / size + 781; v = (y - cy) * 1000 / size + 780; if (wallpaper == 0 && u > 380 && u < 1180 && v > 200 && v < 1260 && (c = berry(u, v)) >= 0) return c; }
+	int c, u, v, k = ph, h0, h1, h2; if (!wallpaper) return fruit(x, y); if (wallpaper == 3) return WALL + 1;
+	{ int size = ph * 5 / 8; faces = size > 43; int cx = pw * 73 / 100, cy = ph * 41 / 100; u = (x - cx) * 1000 / size + 781; v = (y - cy) * 1000 / size + 780; if (wallpaper == 1 && u > 380 && u < 1180 && v > 200 && v < 1260 && (c = berry(u, v)) >= 0) return c; }
 	h0 = k * 62 / 100 + (sine(x * 700 / pw + 300) * k / 1900) + (sine(x * 1500 / pw) * k / 5200); h1 = k * 74 / 100 + (sine(x * 900 / pw + 800) * k / 2100); h2 = k * 87 / 100 + (sine(x * 620 / pw + 80) * k / 2600);
 	if (y >= h2) return WALL + 8; if (y >= h1) return WALL + 7; if (y >= h0) return WALL + 6;
 	v = y + (x - pw / 2) * (x - pw / 2) / (pw * 3) ; c = v * 6 / (k * 70 / 100); return WALL + (c > 5 ? 5 : c);

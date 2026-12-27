@@ -13,7 +13,7 @@ static int program(const char *n);
 static const char *last_(const char *p) { const char *q = p; for (; *p; p++) if (*p == '/' && p[1]) q = p + 1; return q; }
 /* ---- Files ---- */
 #define NF 120
-struct files { char dir[184], src[184], ask[44]; int n, sel, top, sure, many; u8 asking, move; u32 size[NF]; u16 at[NF]; u8 type[NF]; char pool[4096 - 368 - 44 - 28 - NF * 7]; };	/* src: what was copied or cut; asking: 1 a new folder, 2 another name, 3 a new file */
+struct files { char dir[184], src[184], ask[44]; int room, n, sel, top, sure, many; u8 asking, move; u32 size[NF]; u16 at[NF]; u8 type[NF]; char pool[4096 - 368 - 44 - 32 - NF * 7]; };	/* src: what was copied or cut; asking: 1 a new folder, 2 another name, 3 a new file */
 _Static_assert(sizeof(struct files) <= 4096, "one page");
 #define F(w) ((struct files *)(w)->data)
 static const char *const place[] = { "/root", "Home", "/usr/share/examples", "Examples", "/etc", "Settings", "/tmp", "Temporary", "/data", "Flash disk", "/", "Everything" };
@@ -21,6 +21,7 @@ static const char *const place[] = { "/root", "Home", "/usr/share/examples", "Ex
 static void fread_(struct win *w, const char *dir, const char *want)
 {
 	struct files *t = F(w); char name[NAMELEN], p[256]; u32 k = 0; int pass; struct stat64 st; if (dir != t->dir) memcpy(t->dir, dir, strlen(dir) + 1); t->n = t->sel = t->top = t->sure = t->many = 0;
+	{ struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; t->room = sys(NR_statfs64, dir, 88, &s) >= 0 && s.blocks && s.bs >= 512 ? (int)(((u32)s.bavail >> 1) * (s.bs >> 9)) : -1; }	/* in KB; -1: nothing can be written here */
 	for (pass = 0; pass < 2; pass++) { name[0] = 0; while (nextname(t->dir, NULL, name, name) == 1) { u32 l = strlen(name) + 1; if (!*join(p, t->dir, name) || sys(NR_stat64, p, &st) < 0) st.mode = 0, st.size = 0; if ((ISDIR(st.mode) ? 0 : 1) != pass) continue; if (t->n == NF || k + l > sizeof t->pool) { t->many = 1; return; } if (want && !strcmp(want, name)) t->sel = t->n; t->type[t->n] = ISDIR(st.mode) ? 1 : ISREG(st.mode) ? 0 : 2; t->size[t->n] = st.size; t->at[t->n++] = k; memcpy(t->pool + k, name, l); k += l; } }
 	{ char b[36]; const char *q = last_(t->dir); u32 l; for (pass = 0; pass < 6; pass++) if (!strcmp(place[2 * pass], t->dir)) q = place[2 * pass + 1]; l = strlen(q); if (l > 34) l = 34; memcpy(b, q, l); b[l] = 0; retitle(w, b); }
 }
@@ -35,7 +36,7 @@ static void fdraw(struct win *w, int x, int y, int cw, int ch)
 		text(lx + 5, yy, s, fg | (ty == 1 ? B : 0), -1, lw - 18); if (!ty) { size_(b, t->size[k]); text(lx + lw - 2 - strlen(b), yy, b, on ? SELTEXT : DIM, -1, 11); } zone_(100 + k, lx, yy, lw, 1); }
 	if (!t->n) text(lx + 5, y + 4, "Nothing here yet", DIM, -1, lw - 6);
 	if (t->asking) { i = lx + 2; i += text(i, y + ch - 1, t->asking == 1 ? "New folder" : t->asking == 2 ? "New name" : "New file", TEXT | B, -1, 12) + 1; fill(i, y + ch - 1, x + cw - i - 1, 1, FIELD); q = t->ask; j = strlen(q); if (j > x + cw - i - 4) q += j - (x + cw - i - 4); i += text(i + 1, y + ch - 1, q, TEXT, FIELD, 44) + 1; if (focused() == w) curx = i, cury = y + ch - 1; }
-	else text(lx + 2, y + ch - 1, fmt(b, "%d item%s%s", t->n, t->n == 1 ? "" : "s", t->many ? ", more do not fit" : ""), DIM, -1, lw - 3);
+	else { text(lx + 2, y + ch - 1, fmt(b, "%d item%s%s", t->n, t->n == 1 ? "" : "s", t->many ? ", more do not fit" : ""), DIM, -1, lw - 3); if (t->room >= 0 && lw > 44) { j = strlen(fmt(b, "%d KB free here", t->room)); text(lx + lw - 2 - j, y + ch - 1, b, DIM, -1, j); } }
 }
 static void fgo(struct win *w, int edit)
 {
@@ -85,6 +86,8 @@ const struct app app_files = { "Files", 74, 20, fopen_, fdraw, fkey, fmouse, NUL
 struct more; struct edit { char path[184], ask[64]; struct more *m; char *b; u32 n, room, cur, mark, top, want; int left, asking, follow, err, mod; char why[80]; };	/* err: the line that a compiler complained about */
 #define E(w) ((struct edit *)(w)->data)
 static char *clipb; static u32 clipn;	/* what was copied last */
+void clip_put(const char *b, u32 n) { giveback(clipb, clipn); clipn = 0; if ((clipb = get(n))) memcpy(clipb, b, clipn = n); }
+u32 clip_get(const char **b) { *b = clipb; return clipn; }
 static u32 bol(struct edit *e, u32 p) { while (p && e->b[p - 1] != '\n') p--; return p; }
 static u32 eol(struct edit *e, u32 p) { while (p < e->n && e->b[p] != '\n') p++; return p; }
 static u32 col(struct edit *e, u32 from, u32 p) { u32 c = 0; for (; from < p; from++) if (e->b[from] == '\t') c = (c | 3) + 1; else c += (e->b[from] & 0xc0) != 0x80; return c; }
@@ -105,7 +108,7 @@ static int letter(int c) { return (c | 32) >= 'a' && (c | 32) <= 'z' ? 1 : c == 
 #define GUT 5
 static void sel_(struct edit *e, u32 *a, u32 *b) { if (e->mark == ~0u || e->mark == e->cur) *a = *b = 0; else if (e->mark < e->cur) *a = e->mark, *b = e->cur; else *a = e->cur, *b = e->mark; }
 #include "write.h"
-static void fresh(struct edit *e) { if (e->m) e->m->un = e->m->p.n = 0; }
+static void fresh(struct edit *e) { if (e->m) e->m->un = e->m->re = e->m->p.n = 0; }
 static void room_(struct edit *e, void *at, void *end) { e->m = at; e->m->max = (char *)end - (char *)e->m->log; }
 static void edraw(struct win *w, int x, int y, int cw, int ch)
 {
@@ -129,7 +132,7 @@ static void save(struct win *w)
 }
 static int how(char *c, const char *p) { if (strlen(p) > 48) { say("The path is too long to run it from here."); return 0; } fmt(c, ends(p, ".sh") ? "sh %s" : ends(p, ".c") ? "cc %s -o /tmp/run && /tmp/run" : "picolyne %s", p); return 1; }
 static void erun(struct win *w) { struct edit *e = E(w); char c[80]; if (w->busy) save(w); if (w->busy || !e->path[0]) return; if (!how(c, e->path)) return; term_run(c, last_(e->path)); }
-static void copy_(struct win *w, int del) { struct edit *e = E(w); u32 a, z; sel_(e, &a, &z); if (!z) { a = bol(e, e->cur); z = eol(e, e->cur); if (z < e->n) z++; } if (z == a) return; giveback(clipb, clipn); clipn = 0; if ((clipb = get(z - a))) memcpy(clipb, e->b + a, clipn = z - a); if (del && clipb) cut_(w, a, z); }
+static void copy_(struct win *w, int del) { struct edit *e = E(w); u32 a, z; sel_(e, &a, &z); if (!z) { a = bol(e, e->cur); z = eol(e, e->cur); if (z < e->n) z++; } if (z == a) return; clip_put(e->b + a, z - a); if (del && clipb) cut_(w, a, z); }
 static int lynish(struct win *w) { const char *p = E(w)->path; return *p ? ends(p, ".lyne") || ends(p, ".py") : w->app == APP_CODE; }
 static void ekey(struct win *w, int k)
 {
@@ -142,7 +145,7 @@ static void ekey(struct win *w, int k)
 	case K_LEFT: if (e->cur) do e->cur--; while (e->cur && (e->b[e->cur] & 0xc0) == 0x80); if (k & K_CTRL) while (e->cur && !(letter(e->b[e->cur]) && !letter(e->b[e->cur - 1]))) e->cur--; break; case K_RIGHT: if (e->cur < e->n) do e->cur++; while (e->cur < e->n && (e->b[e->cur] & 0xc0) == 0x80); if (k & K_CTRL) while (e->cur < e->n && !(letter(e->b[e->cur - 1]) && !letter(e->b[e->cur]))) e->cur++; break;
 	case K_UP: case K_PGUP: for (i = base == K_UP ? 1 : page; i && lb; i--) lb = bol(e, lb - 1); e->cur = at_col(e, lb, e->want); break; case K_DOWN: case K_PGDN: for (i = base == K_DOWN ? 1 : page; i; i--) { u32 q = eol(e, lb); if (q >= e->n) break; lb = q + 1; } e->cur = at_col(e, lb, e->want); break;
 	case K_HOME: { u32 q = lb; while (q < e->n && (e->b[q] == ' ' || e->b[q] == '\t')) q++; e->cur = k & K_CTRL ? 0 : e->cur == q ? lb : q; break; } case K_END: e->cur = k & K_CTRL ? e->n : eol(e, e->cur); break; case 1: e->mark = 0; e->cur = e->n; keep = 1; break;
-	case 19: save(w); redraw(w); return; case 18: erun(w); return; case 3: copy_(w, 0); return; case 24: copy_(w, 1); break; case 22: if (clipb) ins(w, clipb, clipn); break;
+	case 19: save(w); redraw(w); return; case 18: erun(w); return; case 3: copy_(w, 0); return; case 24: copy_(w, 1); break; case 22: case K_INS: if (base == K_INS && !(k & K_SHIFT)) return; if (clipb) ins(w, clipb, clipn); break; case 25: redo(w); return;
 	case 127: case 8: if (z) cut_(w, a, z); else if (e->cur) { u32 q = e->cur; do q--; while (q && (e->b[q] & 0xc0) == 0x80); if (e->cur - lb >= 4 && !((e->cur - lb) & 3) && !strncmp(e->b + e->cur - 4, "    ", 4)) q = e->cur - 4; cut_(w, q, e->cur); } break; case K_DEL: if (z) cut_(w, a, z); else if (e->cur < e->n) { u32 q = e->cur; do q++; while (q < e->n && (e->b[q] & 0xc0) == 0x80); cut_(w, e->cur, q); } break;
 	case '\r': { char s[42]; u32 q = 1; s[0] = '\n'; if (!pasting) { while (lb < old && q < 36 && e->b[lb] == ' ') s[q++] = ' ', lb++; if (old && e->b[old - 1] == ':' && lynish(w)) memcpy(s + q, "    ", 4), q += 4; } ins(w, s, q); break; } case 9: if (z) { block(w, 0); return; } if (!pasting && e->cur && (letter(e->b[e->cur - 1]) || e->b[e->cur - 1] == '.') && complete(w)) { if (pop->n == 1) take(w); redraw(w); return; } if (lynish(w)) ins(w, "    ", 4); else ins(w, "\t", 1); break; case 27: break;
 	default: if (k & (K_ALT | K_CTRL) || base >= 0x10000 || base < 32) return; { char s[4]; n = 0; if (base < 128) s[n++] = base; else if (base < 2048) s[n++] = 192 | base >> 6, s[n++] = 128 | (base & 63); else s[n++] = 224 | base >> 12, s[n++] = 128 | (base >> 6 & 63), s[n++] = 128 | (base & 63); ins(w, s, n); } }
@@ -158,7 +161,7 @@ static void eclose(struct win *w) { giveback(E(w)->b, E(w)->room); giveback(w->d
 const struct app app_edit = { "Editor", 72, 20, eopen, edraw, ekey, emouse, NULL, eclose };
 /* ---- Monitor ---- */
 #define HN 128
-struct mon { u8 v[3][HN]; int n, np, top; struct { int pid; u32 t, d, kb; char name[20]; } p[24]; };
+struct mon { u8 v[3][HN]; int n, np, top, sel, sure, at, rows, follow; struct { int pid; u32 t, d, kb; char name[20]; } p[24]; };	/* sel: the number of the program that is chosen; sure: Stop was pressed once for it */
 #define M(w) ((struct mon *)(w)->data)
 static void mtick(struct win *w)
 {
@@ -168,17 +171,30 @@ static void mtick(struct win *w)
 		for (i = j = 0; i < m->np; i++) if (!(m->p[i].d >> 31)) m->p[j++] = m->p[i]; m->np = j; for (i = 1; i < m->np; i++) for (j = i; j && (m->p[j].d > m->p[j - 1].d || (m->p[j].d == m->p[j - 1].d && m->p[j].kb > m->p[j - 1].kb)); j--) { __typeof__(m->p[0]) x = m->p[j]; m->p[j] = m->p[j - 1]; m->p[j - 1] = x; } }
 	redraw(w);
 }
+static int mat(struct mon *m) { int i; for (i = 0; i < m->np; i++) if (m->p[i].pid == m->sel) return i; return -1; }
+static void mstop(struct win *w)	/* the first time politely, then for good */
+{
+	struct mon *m = M(w); char b[60]; int i = mat(m), r; if (i < 0) { say("Choose a program with the arrows or the mouse first."); return; } if (m->sel == 1 || !m->p[i].kb || m->sel == sys(NR_getpid)) { say("The system and this desktop need it."); return; }
+	if (m->sure != m->sel) { m->sure = m->sel; say(fmt(b, "Stop %s? Once more to confirm.", m->p[i].name)); return; } r = sys(NR_kill, m->sel, m->at == m->sel ? 9 : 15); m->at = m->sel; m->sure = 0; say(r < 0 ? "It cannot be stopped: it belongs to somebody else, or has ended." : "It was told to stop."); redraw(w);
+}
 static int mopen(struct win *w, const char *a) { (void)a; if (!(w->data = get(4096))) return -1; mtick(w); return 0; }
 static void graph(int x, int y, int w, int h, u8 *v, int n, int colour, int lo, int hi)
 { int i, j; for (i = 0; i < w; i++) { int k = n - w + i, e; if (k < 0) { put(x + i, y + h - 1, 0x2581, FIELD, -1); continue; } e = (v[k] - lo) * h * 8 / (hi - lo); if (e < 1) e = 1; if (e > h * 8) e = h * 8; for (j = 0; j < h && e > 0; j++, e -= 8) put(x + i, y + h - 1 - j, e >= 8 ? 0x2588 : 0x2580 + e, colour, -1); } }
 static void mdraw(struct win *w, int x, int y, int cw, int ch)
 {
-	struct mon *m = M(w); int i, gh = ch > 15 ? 5 : ch > 11 ? 3 : 2, c = (cw - 4) / 3, last = m->n - 1; char b[40]; static const char *const s[] = { "Processor", "Memory", "Temperature" }; static const u8 cl[] = { ACCENT, LEAF, AMBER }; back(x, y, cw, ch);
+	struct mon *m = M(w); int i, gh = ch > 15 ? 5 : ch > 11 ? 3 : 2, c = (cw - 4) / 3, last = m->n - 1, k; char b[40]; static const char *const s[] = { "Processor", "Memory", "Temperature" }; static const u8 cl[] = { ACCENT, LEAF, AMBER }; back(x, y, cw, ch);
 	for (i = 0; i < 3; i++) { int X = x + 1 + i * (c + 1); fill(X, y + 1, c, gh + 3, SIDE); text(X + 1, y + 1, s[i], DIM, SIDE, c - 2); if (i == 1) fmt(b, "%d of %d KB", f.mem, f.total); else fmt(b, i ? "%d \xc2\xb0""C" : "%d %%", m->v[i][last]); if (i == 1 && c < 17) fmt(b, "%d %%", m->v[1][last]); text(X + 1, y + 2, b, TEXT | B, SIDE, c - 2); graph(X + 1, y + 3, c - 2, gh, m->v[i], m->n, cl[i], i == 2 ? 15 : 0, i == 2 ? 75 : 100); }
-	i = y + gh + 5; text(x + 2, i, "Program", DIM, -1, 16); text(x + cw - 27, i, "Number   Memory   Time s", DIM, -1, 26); for (i++; i < y + ch && i - (y + gh + 6) < m->np; i++) { int k = i - (y + gh + 6); put(x + 2, i, 0x25cf, m->p[k].d ? ACCENT : GREY, -1); text(x + 4, i, m->p[k].name, TEXT, -1, cw - 34); fmt(b, "%6d %5d KB %5d.%d", m->p[k].pid, m->p[k].kb, m->p[k].t / 100, m->p[k].t / 10 % 10); text(x + cw - 27, i, b, TEXT, -1, 26); }
+	i = y + gh + 5; text(x + 2, i, "Program", DIM, -1, 16); btn(1, x + 11, i, "Stop", 0); text(x + cw - 27, i, "Number   Memory   Time s", DIM, -1, 26); m->rows = ch - gh - 6; k = mat(m); if (m->follow && k >= 0) { if (k < m->top) m->top = k; if (k >= m->top + m->rows) m->top = k - m->rows + 1; } m->follow = 0; if (m->top > m->np - m->rows) m->top = m->np - m->rows; if (m->top < 0) m->top = 0;
+	for (i++; i < y + ch && i - (y + gh + 6) + m->top < m->np; i++) { int k = i - (y + gh + 6) + m->top, on = m->p[k].pid == m->sel; if (on) fill(x + 1, i, cw - 2, 1, SELECT); zone_(100 + k, x, i, cw, 1); put(x + 2, i, 0x25cf, m->p[k].d ? ACCENT : GREY, -1); text(x + 4, i, m->p[k].name, on ? SELTEXT | B : TEXT, -1, cw - 34); fmt(b, "%6d %5d KB %5d.%d", m->p[k].pid, m->p[k].kb, m->p[k].t / 100, m->p[k].t / 10 % 10); text(x + cw - 27, i, b, on ? SELTEXT : TEXT, -1, 26); }
 }
 static void nokey(struct win *w, int k) { if (k == 'q' || k == 27) shut(w); }
-const struct app app_mon = { "Monitor", 68, 20, mopen, mdraw, nokey, NULL, mtick, one_page };
+static void mkey(struct win *w, int k)
+{
+	struct mon *m = M(w); int i = mat(m); if (k == 's' || k == 'k' || k == K_DEL || k == '\r') { mstop(w); return; } m->sure = 0; if (k != K_UP && k != K_DOWN && k != K_PGUP && k != K_PGDN) { nokey(w, k); return; }
+	i = i < 0 ? 0 : i + (k == K_UP ? -1 : k == K_DOWN ? 1 : k == K_PGUP ? -8 : 8); if (i >= m->np) i = m->np - 1; if (i < 0) i = 0; m->sel = m->p[i].pid; m->follow = 1; redraw(w);
+}
+static void mmouse(struct win *w, int what, int x, int y) { struct mon *m = M(w); int h; if (what == WHEELUP || what == WHEELDOWN) { m->top += what == WHEELUP ? -2 : 2; redraw(w); return; } if (what != DOWN && what != TWICE) return; h = probe(w, x, y); if (h == 1) mstop(w); else if (h >= 100) m->sel = m->p[h - 100].pid, m->sure = 0, redraw(w); }
+const struct app app_mon = { "Monitor", 68, 20, mopen, mdraw, mkey, mmouse, mtick, one_page };
 /* ---- Pins: the board, lying on its side ---- */
 struct pins { int sel, led; u32 now, out; }; static const signed char edge[2][20] = { { -1, -1, -2, -3, -4, -5, 28, -2, 27, 26, -6, 22, -2, 21, 20, 19, 18, -2, 17, 16 }, { 0, 1, -2, 2, 3, 4, 5, -2, 6, 7, 8, 9, -2, 10, 11, 12, 13, -2, 14, 15 } };
 #define P(w) ((struct pins *)(w)->data)
@@ -291,13 +307,13 @@ static void ckey(struct win *w, int k)
 {
 	struct code *t = C(w); int asked = t->e.asking; if (k == K_F1 + 4) { crun(w); return; } if (k == ((K_F1 + 4) | K_SHIFT)) { cstop(w); return; } if (k == K_F1 + 7) { if (t->panel) t->list = 0, t->panel = 3 - t->panel, redraw(w); return; }
 	if (t->list) { int rows = w->h - 4; if (k == 27 || k == 9) t->list = 0; else if (k == '\r') { copen_sel(w); return; } t->sel += k == K_DOWN ? 1 : k == K_UP ? -1 : k == K_PGDN ? 8 : k == K_PGUP ? -8 : 0; if (t->sel >= t->n) t->sel = t->n - 1; if (t->sel < 0) t->sel = 0; if (t->sel < t->top) t->top = t->sel; if (t->sel >= t->top + rows) t->top = t->sel - rows + 1; redraw(w); return; }
-	if (t->panel == 2) { if (term_dead(&t->out)) { if (k == '\r' || k == 27 || k == 'q') t->panel = 1, redraw(w); else if (k == K_PGUP || k == K_PGDN || k & K_SHIFT) app_term.key(&t->out, k | K_SHIFT); } else app_term.key(&t->out, k); return; }
+	if (t->panel == 2) { if (term_dead(&t->out)) { if (k == '\r' || k == 27 || k == 'q') t->panel = 1, redraw(w); else if (k == K_PGUP || k == K_PGDN || k & K_SHIFT) app_term.key(&t->out, k | K_SHIFT); } else app_term.key(&t->out, k == 22 ? K_INS | K_SHIFT : k); return; }
 	if (k == 15) { t->list = 1; redraw(w); return; } if (k == 14) { cload(w, NULL); return; } if (k == 23) { cshut(w, t->cur); return; } if (k == (9 | K_ALT) || k == (K_RIGHT | K_ALT)) { if (t->ntab > 1) cgo(w, (t->cur + 1) % t->ntab); return; } if (k == 18) { crun(w); return; } if (k == 16) { cplot(w); return; }
 	if (k == 27 && !asked && !t->e.m->p.n) { if (t->e.err) t->e.err = 0; else if (t->panel == 1 && term_dead(&t->out)) { cstop(w); return; } } ekey(w, k); if (t->e.err && w->busy) t->e.err = 0; if (asked && !t->e.asking) cscan(t); if (asked) ctitle(w);
 }
 static void cmouse(struct win *w, int what, int x, int y)
 {
-	struct code *t = C(w); int h, side = LISTW(w); if (what == MOVE || what == UP) { if (t->panel != 2 && !t->list && x >= side) emouse(w, what, x - side, y - 1); return; } h = probe(w, x, y);
+	struct code *t = C(w); int h, side = LISTW(w); if (what == MOVE || what == UP) { if (t->panel == 2) { app_term.mouse(&t->out, what, x - side, y - (t->out.y - w->y - 1) - 1); redraw(w); } if (t->panel != 2 && !t->list && x >= side) emouse(w, what, x - side, y - 1); return; } h = probe(w, x, y);
 	if (what == WHEELUP || what == WHEELDOWN) { if (x < side) { t->top += what == WHEELUP ? -3 : 3; if (t->top > t->n - 4) t->top = t->n - 4; if (t->top < 0) t->top = 0; redraw(w); } else if (h == 8) app_term.mouse(&t->out, what, x - side, 0); else emouse(w, what, 0, 0); return; }
 	if (h >= 100) { t->sel = h - 100; copen_sel(w); return; } if (h >= 30 && h < 40) { cshut(w, h - 30); return; } if (h >= 20 && h < 30) { t->list = 0; cgo(w, h - 20); return; } if (h == 5) { cload(w, NULL); return; } if (h == 40) { cplot(w); return; } if (h == 6) { if (t->panel && !term_dead(&t->out)) cstop(w); else crun(w); return; } if (h == 7) { cstop(w); return; } if (h == 8) { t->panel = 2; t->list = 0; app_term.mouse(&t->out, what, x - side, y - (t->out.y - w->y - 1) - 1); redraw(w); return; }
 	t->list = 0; if (t->panel == 2) t->panel = 1; if (h == 1) ekey(w, 19); else if (h == 3) copy_(w, 0); else if (h == 4) ekey(w, 22); else if (h == 9) ask_find(w); else if (y > 1 && x >= side) emouse(w, what, x - side, y - 1); redraw(w);
@@ -307,13 +323,13 @@ const struct app app_code = { CODE_NAME, 92, 28, copen, cdraw, ckey, cmouse, NUL
 /* ---- Settings ---- */
 static void sdraw(struct win *w, int x, int y, int cw, int ch)
 {
-	static const char *const wn[] = { "Berry", "Hills", "Plain" }; char b[80]; int i, X = x + 16, Y = y + 1; (void)w; back(x, y, cw, ch);
-	text(x + 2, Y, "Appearance", TEXT | B, -1, 13); i = X; i += btn(1, i, Y, "Dark", !theme); btn(2, i, Y, "Light", theme); Y += 2; text(x + 2, Y, "Wallpaper", TEXT | B, -1, 13); { int k; for (i = X, k = 0; k < 3; k++) i += btn(3 + k, i, Y, wn[k], wallpaper == k); } Y += 2;
-	text(x + 2, Y, "Wi-Fi", TEXT | B, -1, 13); text(X, Y, f.net[0] ? f.net : "not connected", TEXT, -1, cw - 18); Y++; text(X, Y, f.ip[0] ? f.ip : "no address", DIM, -1, cw - 18); Y++; btn(6, X, Y, "Look for networks", 0); Y += 2;
+	static const char *const wn[] = { "Raspberry", "Logo", "Hills", "Plain" }; char b[80]; int i, X = x + 16, Y = y + 1; (void)w; back(x, y, cw, ch);
+	text(x + 2, Y, "Appearance", TEXT | B, -1, 13); i = X; i += btn(1, i, Y, "Dark", !theme); btn(2, i, Y, "Light", theme); Y += 2; text(x + 2, Y, "Wallpaper", TEXT | B, -1, 13); { int k; for (i = X, k = 0; k < 4; k++) i += btn(3 + k, i, Y, wn[k], wallpaper == k); } Y += 2;
+	text(x + 2, Y, "Wi-Fi", TEXT | B, -1, 13); text(X, Y, f.net[0] ? f.net : "not connected", TEXT, -1, cw - 18); Y++; text(X, Y, f.ip[0] ? f.ip : "no address", DIM, -1, cw - 18); Y++; btn(7, X, Y, "Look for networks", 0); Y += 2;
 	text(x + 2, Y, "Board", TEXT | B, -1, 13); fmt(b, "%d KB of %d KB in use", f.mem, f.total); text(X, Y, b, TEXT, -1, cw - 18); Y++; fmt(b, "%d \xc2\xb0""C, running for %d h %02d min", f.temp, f.up / 3600, f.up / 60 % 60); text(X, Y, b, DIM, -1, cw - 18); Y += 2;
 	text(x + 2, Y, "Desktop", TEXT | B, -1, 13); fmt(b, "%d x %d, %d KB sent", W, H, sent >> 10); text(X, Y, b, TEXT, -1, cw - 18); Y++; text(X, Y, "F1 or Ctrl-] is where the keys begin", DIM, -1, cw - 18);
 }
-static void sdo(int h) { if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 6) wallpaper = h - 3, all(); else if (h == 6) { term_run("wifi scan; echo; echo 'wifi join NAME connects; press Enter to close'; read x", "Wi-Fi"); return; } if (h) keep_settings(); }
-static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 3); else if (k == 's') sdo(6); else nokey(w, k); }
+static void sdo(int h) { if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 7) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects; press Enter to close'; read x", "Wi-Fi"); return; } if (h) keep_settings(); }
+static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 4); else if (k == 's') sdo(7); else nokey(w, k); }
 static void smouse(struct win *w, int what, int x, int y) { if (what == DOWN) sdo(probe(w, x, y)); }
 const struct app app_set = { "Settings", 58, 17, NULL, sdraw, skey, smouse, redraw, NULL };

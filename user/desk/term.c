@@ -1,11 +1,11 @@
 /* A window with a terminal in it: what xterm understands and shells, nano, less and top use. The programs get a real
  * terminal, a pseudo terminal of the kernel; there are four of them. */
 #include "desk.h"
-#define HIST 3690
+#define HIST 3684
 #define NPAR 12
-struct vt { cell *g, *other; u32 bytes; short w, h, cx, cy, sx, sy, top, bot; u8 fg, bg, attr, sfg, sbg, sattr; u8 hide, app, wrap, insert, graph, inv, state, np, priv, dead, uleft; u32 uc; short p[NPAR]; int fd, pid; char osc[90]; struct form *form; u8 nosc, last, mouse; u32 hn; int back; char cmd[80], hist[HIST]; };
+struct vt { cell *g, *other; u32 bytes; short w, h, cx, cy, sx, sy, top, bot; u8 fg, bg, attr, sfg, sbg, sattr; u8 hide, app, wrap, insert, graph, inv, state, np, priv, dead, uleft; u32 uc; short p[NPAR]; int fd, pid; char osc[90]; struct form *form; u8 nosc, last, mouse; u32 hn; int back; short ma, mz; char cmd[80], hist[HIST]; };
 _Static_assert(sizeof(struct vt) <= 4096, "a page");
-#define V(w) ((struct vt *)(w)->data)
+#define V(w) ((struct vt *)(w)->data)	/* ma and mz: the cells between which the mouse has chosen text; the same twice: nothing */
 #define DEF_FG TEXT
 #define DEF_BG PAGE
 /* A program can turn its window into a small form with labels, bars and buttons; share/lyne/window.lyne does it for
@@ -110,12 +110,12 @@ int term_fd(struct win *w) { return w->data && !V(w)->dead ? V(w)->fd : -1; }
 void term_feed(struct win *w)
 {
 	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_WEB || (w->app == APP_TERM && (!t->cmd[0] || i))) { shut(w); return; } { const char *s = w->app == APP_CODE ? "\r\n\033[2m[finished: Esc goes back to the text]\033[0m" : "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
-	for (i = 0; i < r; i++) eat(w, b[i]); redraw(w);
+	for (i = 0; i < r; i++) eat(w, b[i]); t->ma = t->mz = 0; redraw(w);
 }
 static void tresize(struct win *w)
 {
 	struct vt *t = V(w); int nw = inner_w(w), nh = inner_h(w), y, cut; u32 n = (nw * nh * sizeof(cell) + 4095) & ~4095u; cell *g, *o; if (nw == t->w && nh == t->h) return; if (t->other) other(t, 0); if (!(g = get(n))) return; o = t->g; { cell c = { ' ', DEF_FG, DEF_BG }; for (y = 0; y < nw * nh; y++) g[y] = c; }
-	cut = t->cy >= nh ? t->cy - nh + 1 : 0; for (y = 0; y < nh && y + cut < t->h; y++) memcpy(g + y * nw, o + (y + cut) * t->w, (nw < t->w ? nw : t->w) * sizeof(cell)); giveback(o, t->bytes); t->g = g; t->bytes = n; t->w = nw; t->h = nh; t->top = 0; t->bot = nh - 1; t->cy -= cut; t->cx = lim(t->cx, 0, nw - 1); t->wrap = 0; measure(t);
+	cut = t->cy >= nh ? t->cy - nh + 1 : 0; for (y = 0; y < nh && y + cut < t->h; y++) memcpy(g + y * nw, o + (y + cut) * t->w, (nw < t->w ? nw : t->w) * sizeof(cell)); giveback(o, t->bytes); t->g = g; t->bytes = n; t->w = nw; t->h = nh; t->top = 0; t->bot = nh - 1; t->cy -= cut; t->cx = lim(t->cx, 0, nw - 1); t->wrap = 0; t->ma = t->mz = 0; measure(t);
 }
 static void tdraw(struct win *w, int x, int y, int cw, int ch)
 {
@@ -123,19 +123,27 @@ static void tdraw(struct win *w, int x, int y, int cw, int ch)
 	if (t->back) {	/* the history, in one colour */
 		int lines = 0, first, k = 0; const char *p = t->hist, *e = t->hist + t->hn; for (; p < e; p++) lines += *p == '\n'; if (t->back > lines) t->back = lines; first = lines - t->back; for (p = t->hist; k < first && p < e; p++) k += *p == '\n';
 		for (j = 0; j < t->h; j++) if (p < e) { char b[260]; int n = 0; while (p < e && *p != '\n') { if (n < 258) b[n++] = *p; p++; } p++; b[n] = 0; fill(x, y + j, t->w, 1, PAGE); text(x, y + j, b, DIM, PAGE, t->w); } else { int r = j - t->back; for (i = 0; i < t->w; i++) { cell *c = t->g + r * t->w + i; put(x + i, y + j, c->ch, c->fg, c->bg); } } return; }
-	for (j = 0; j < t->h; j++) for (i = 0; i < t->w; i++) { cell *c = t->g + j * t->w + i; put(x + i, y + j, c->ch, c->fg, c->bg); }
+	{ int a = t->ma < t->mz ? t->ma : t->mz, z = t->ma + t->mz - a; for (j = 0; j < t->h; j++) for (i = 0; i < t->w; i++) { int k = j * t->w + i, in = a != z && k >= a && k <= z; cell *c = t->g + k; put(x + i, y + j, c->ch, in ? SELTEXT : c->fg, in ? SELECT : c->bg); } }
 	if (focused() == w && !t->hide) curx = x + t->cx, cury = y + t->cy;
 }
+static void chosen(struct vt *t)	/* what the mouse has marked goes to the clipboard: lines without the blanks at their ends */
+{
+	int a = t->ma < t->mz ? t->ma : t->mz, z = t->ma + t->mz - a, i, e; u32 n = 0, room = (z - a + 1) * 3 + t->h + 1; char *b = get(room); if (!b) return;
+	while (a <= z) { e = a - a % t->w + t->w - 1; if (e > z) e = z; for (i = e; i >= a && CHAR(t->g[i].ch) == ' '; i--) ; for (; a <= i; a++) { u32 c = CHAR(t->g[a].ch); if (c < 128) b[n++] = c; else if (c < 2048) b[n++] = 192 | c >> 6, b[n++] = 128 | (c & 63); else b[n++] = 224 | c >> 12, b[n++] = 128 | (c >> 6 & 63), b[n++] = 128 | (c & 63); } a = e + 1; if (a <= z) b[n++] = '\n'; }
+	if (n) clip_put(b, n), say("Copied. Ctrl-V puts it into a text, Ctrl-] v into a terminal."); giveback(b, room);
+}
+static void paste(struct vt *t)
+{ const char *b; u32 n = clip_get(&b), i = 0, tries = 0; char c; if (!n) { say("Nothing was copied yet."); return; } while (i < n && t->fd >= 0 && !t->form && tries < 100) { c = b[i] == '\n' ? '\r' : b[i]; if (sys(NR_write, t->fd, &c, 1) == 1) i++, tries = 0; else nap(5), tries++; } }
 static void tkey(struct win *w, int k)
 {
-	struct vt *t = V(w); char b[12]; int n = 0, base = k & 0x1ffff; if (k & K_SHIFT && (base == K_PGUP || base == K_PGDN) && !t->form && !t->other) { t->back += base == K_PGUP ? t->h - 1 : 1 - t->h; if (t->back < 0) t->back = 0; redraw(w); return; } if (t->dead) { if (base == '\r' || base == 'q' || base == 27) shut(w); return; } if (t->form && k != 3) { struct form *q = t->form; int i = q->sel, d = k == 9 || k == K_RIGHT || k == K_DOWN ? 1 : k == K_BTAB || k == K_LEFT || k == K_UP ? -1 : 0; if (k == '\r' || k == ' ') press(t, i); if (d) while ((i += d) >= 0 && i < q->n) if (q->i[i].kind == 'b') { q->sel = i; break; } redraw(w); return; } if (t->back) { t->back = 0; redraw(w); }
+	struct vt *t = V(w); char b[12]; int n = 0, base = k & 0x1ffff; if (t->ma != t->mz) t->ma = t->mz = 0, redraw(w); if (k == (K_INS | K_SHIFT)) { if (!t->dead) t->back = 0, paste(t); return; } if (k & K_SHIFT && (base == K_PGUP || base == K_PGDN) && !t->form && !t->other) { t->back += base == K_PGUP ? t->h - 1 : 1 - t->h; if (t->back < 0) t->back = 0; redraw(w); return; } if (t->dead) { if (base == '\r' || base == 'q' || base == 27) shut(w); return; } if (t->form && k != 3) { struct form *q = t->form; int i = q->sel, d = k == 9 || k == K_RIGHT || k == K_DOWN ? 1 : k == K_BTAB || k == K_LEFT || k == K_UP ? -1 : 0; if (k == '\r' || k == ' ') press(t, i); if (d) while ((i += d) >= 0 && i < q->n) if (q->i[i].kind == 'b') { q->sel = i; break; } redraw(w); return; } if (t->back) { t->back = 0; redraw(w); }
 	if (base >= 0x10000) { static const char s[] = "ABCDHF56238"; int i = base - K_UP; if (i < 6) { b[n++] = 27; if (k & 0xe0000) { b[n++] = '['; b[n++] = '1'; b[n++] = ';'; b[n++] = '1' + !!(k & K_SHIFT) + 2 * !!(k & K_ALT) + 4 * !!(k & K_CTRL); } else b[n++] = t->app ? 'O' : '['; b[n++] = s[i]; } else if (i < 10) b[n++] = 27, b[n++] = '[', b[n++] = i == 6 ? '5' : i == 7 ? '6' : i == 8 ? '2' : '3', b[n++] = '~'; else if (base == K_BTAB) b[n++] = 27, b[n++] = '[', b[n++] = 'Z'; else return; }
 	else { if (k & K_ALT) b[n++] = 27; if (base < 128) b[n++] = base; else if (base < 2048) b[n++] = 192 | base >> 6, b[n++] = 128 | (base & 63); else b[n++] = 224 | base >> 12, b[n++] = 128 | (base >> 6 & 63), b[n++] = 128 | (base & 63); }
 	sys(NR_write, t->fd, b, n);
 }
 static void tmouse(struct win *w, int what, int x, int y)
 { struct vt *t = V(w); if (t->mouse && !t->form && !t->dead && !t->back) { char b[24]; if (what == MOVE) return; answer(t, fmt(b, "\033[<%d;%d;%d%c", what == WHEELUP ? 64 : what == WHEELDOWN ? 65 : 0, x + 1, y + 1, what == UP ? 'm' : 'M')); return; }	/* the program wants to hear of it */
-  if (t->form) { int i; if (what == DOWN || what == TWICE) for (i = 0; i < t->form->n; i++) { struct item *p = t->form->i + i; if (p->kind == 'b' && y == p->y && x >= p->x && x < p->x + p->w) { press(t, i); redraw(w); break; } } return; } if (what != WHEELUP && what != WHEELDOWN) return; if (t->other) { int i; for (i = 0; i < 3; i++) tkey(w, what == WHEELUP ? K_UP : K_DOWN); return; } t->back += what == WHEELUP ? 3 : -3; if (t->back < 0) t->back = 0; redraw(w); }
+  if (t->form) { int i; if (what == DOWN || what == TWICE) for (i = 0; i < t->form->n; i++) { struct item *p = t->form->i + i; if (p->kind == 'b' && y == p->y && x >= p->x && x < p->x + p->w) { press(t, i); redraw(w); break; } } return; } if (what != WHEELUP && what != WHEELDOWN) { int at = lim(y, 0, t->h - 1) * t->w + lim(x, 0, t->w - 1), a = at, z = at; if (t->back) return; if (what == DOWN) t->ma = t->mz = at; else if (what == MOVE) t->mz = at; else if (what == TWICE) { while (a % t->w && CHAR(t->g[a - 1].ch) > ' ') a--; while ((z + 1) % t->w && CHAR(t->g[z + 1].ch) > ' ') z++; if (CHAR(t->g[at].ch) != ' ') t->ma = a, t->mz = z; } else if (what == UP) { if (t->ma != t->mz) chosen(t); } redraw(w); return; } t->ma = t->mz = 0; if (t->other) { int i; for (i = 0; i < 3; i++) tkey(w, what == WHEELUP ? K_UP : K_DOWN); return; } t->back += what == WHEELUP ? 3 : -3; if (t->back < 0) t->back = 0; redraw(w); }
 static void tclose(struct win *w) { struct vt *t = V(w); int st, i; if (t->fd >= 0) { sys(NR_close, t->fd); sys(NR_kill, -t->pid, 1); for (i = 0; i < 20 && sys(NR_wait4, t->pid, &st, 1, 0) == 0; i++) nap(10); if (i == 20) sys(NR_kill, -t->pid, 9), sys(NR_wait4, t->pid, &st, 0, 0); } unform(t); giveback(t->other, t->bytes); giveback(t->g, t->bytes); giveback(t, 4096); }
 int term_dead(struct win *w) { return V(w)->dead; }
 static int about(const char *b, const char *file, char *msg, int max) { u32 n = strlen(file); const char *p; int l; for (p = b; (p = strstr(p, file)); p++) if ((p == b || p[-1] == '/' || p[-1] == ' ') && p[n] == ':' && p[n + 1] >= '0' && p[n + 1] <= '9') { l = num(p + n + 1, &p); while (*p == ':' || *p == ' ' || (*p >= '0' && *p <= '9')) p++; while (*p && *p != '\n' && --max > 0) *msg++ = *p++; *msg = 0; return l; } return 0; }

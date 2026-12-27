@@ -2,25 +2,33 @@
  * and the way to a definition. Included by apps.c. All of it lives in the rest of the window's own page. */
 struct pop { u8 n, sel, miss; u32 at; char s[8][52]; };		/* the names offered; at: where the word begins */
 struct undo { u32 pos; u16 n; u8 del, join; };			/* behind the text that was cut; join: goes together with the one before */
-struct more { u32 un, max; struct pop p; char find[40], with[40]; u8 log[]; };
-static u8 joined;
+struct more { u32 un, re, max; struct pop p; char find[40], with[40]; u8 log[]; };
+static u8 joined, again_;	/* again_: what was undone is done once more */
 static void note(struct edit *e, u32 pos, u32 n, int del)	/* n letters are about to be cut at pos, or have been put in there */
 {
-	struct more *m = e->m; struct undo o; u32 need = (del ? n : 0) + sizeof o, p, k; u8 *t; if (!n) return;
-	if (m->un && !joined && n < 5 && e->b[pos] != '\n') { t = m->log + m->un - sizeof o; memcpy(&o, t, sizeof o);
+	struct more *m = e->m; struct undo o; u32 need = (del ? n : 0) + sizeof o, max, p, k; u8 *t; if (!n) return; if (!again_) m->re = 0; max = m->max - m->re;
+	if (m->un && !joined && !again_ && n < 5 && e->b[pos] != '\n') { t = m->log + m->un - sizeof o; memcpy(&o, t, sizeof o);
 		if (!del && !o.del && o.pos + o.n == pos && e->b[pos] != ' ') { o.n += n; memcpy(t, &o, sizeof o); return; }
 		if (del && o.del && (pos + n == o.pos || pos == o.pos) && m->un + n <= m->max) { if (pos == o.pos) memcpy(t, e->b + pos, n); else { memmove(t - o.n + n, t - o.n, o.n); memcpy(t - o.n, e->b + pos, n); } o.pos = pos; o.n += n; memcpy(t + n, &o, sizeof o); m->un += n; return; } }
-	if (need > m->max) { m->un = 0; return; }
-	if (m->un + need > m->max) { for (p = m->un; p; p -= k) { memcpy(&o, m->log + p - sizeof o, sizeof o); k = sizeof o + (o.del ? o.n : 0); if (m->un - p + k + need > m->max) break; } memmove(m->log, m->log + p, m->un - p); m->un -= p; }	/* the oldest are forgotten */
+	if (need > max) { m->un = 0; return; }
+	if (m->un + need > max) { for (p = m->un; p; p -= k) { memcpy(&o, m->log + p - sizeof o, sizeof o); k = sizeof o + (o.del ? o.n : 0); if (m->un - p + k + need > max) break; } memmove(m->log, m->log + p, m->un - p); m->un -= p; }	/* the oldest are forgotten */
 	if (del) memcpy(m->log + m->un, e->b + pos, n), m->un += n; o = (struct undo){ pos, n, del, joined }; memcpy(m->log + m->un, &o, sizeof o); m->un += sizeof o;
 }
 static void cut_(struct win *w, u32 a, u32 z) { struct edit *e = E(w); note(e, a, z - a, 1); memmove(e->b + a, e->b + z, e->n - z); e->n -= z - a; e->cur = a; e->mark = ~0u; w->busy = 1; }
 static void ins(struct win *w, const char *s, u32 n) { struct edit *e = E(w); u32 a, z; u8 j = joined; sel_(e, &a, &z); if (z) cut_(w, a, z), joined = 1; if (grow(e, n)) { memmove(e->b + e->cur + n, e->b + e->cur, e->n - e->cur); memcpy(e->b + e->cur, s, n); e->n += n; note(e, e->cur, n, 0); e->cur += n; e->mark = ~0u; w->busy = 1; } joined = j; }
+static void later(struct edit *e, struct undo u)	/* the change u is about to be undone: kept at the far end of the log, for redo */
+{ struct more *m = e->m; u32 need = sizeof u + (u.del ? 0 : u.n); u8 *t; if (m->re == ~0u) return; if (m->un + m->re + need > m->max) { m->re = ~0u; return; } m->re += need; t = m->log + m->max - m->re; memcpy(t, &u, sizeof u); if (!u.del) memcpy(t + sizeof u, e->b + u.pos, u.n); }
 static void undo(struct win *w)
 {
 	struct edit *e = E(w); struct more *m = e->m; struct undo u; if (!m->un) { say("Nothing more to undo."); return; }
-	do { m->un -= sizeof u; memcpy(&u, m->log + m->un, sizeof u); if (u.pos + (u.del ? 0 : u.n) > e->n || (u.del && !grow(e, u.n))) { m->un = 0; return; } if (u.del) { m->un -= u.n; memmove(e->b + u.pos + u.n, e->b + u.pos, e->n - u.pos); memcpy(e->b + u.pos, m->log + m->un, u.n); e->n += u.n; e->cur = u.pos + u.n; } else { memmove(e->b + u.pos, e->b + u.pos + u.n, e->n - u.pos - u.n); e->n -= u.n; e->cur = u.pos; } } while (u.join && m->un);
-	e->mark = ~0u; e->want = ~0u; e->follow = 1; w->busy = 1; redraw(w);
+	do { m->un -= sizeof u; memcpy(&u, m->log + m->un, sizeof u); if (u.pos + (u.del ? 0 : u.n) > e->n || (u.del && !grow(e, u.n))) { m->un = m->re = 0; return; } if (!u.del) later(e, u); if (u.del) { m->un -= u.n; memmove(e->b + u.pos + u.n, e->b + u.pos, e->n - u.pos); memcpy(e->b + u.pos, m->log + m->un, u.n); later(e, u); e->n += u.n; e->cur = u.pos + u.n; } else { memmove(e->b + u.pos, e->b + u.pos + u.n, e->n - u.pos - u.n); e->n -= u.n; e->cur = u.pos; } } while (u.join && m->un);
+	if (m->re == ~0u) m->re = 0; e->mark = ~0u; e->want = ~0u; e->follow = 1; w->busy = 1; redraw(w);
+}
+static void redo(struct win *w)
+{
+	struct edit *e = E(w); struct more *m = e->m; struct undo u; const u8 *t; if (!m->re) { say("Nothing more to redo."); return; } again_ = 1;
+	do { t = m->log + m->max - m->re; memcpy(&u, t, sizeof u); if (u.pos + (u.del ? u.n : 0) > e->n || (!u.del && !grow(e, u.n))) { m->re = m->un = 0; break; } joined = u.join; m->re -= sizeof u; if (u.del) cut_(w, u.pos, u.pos + u.n); else { e->cur = u.pos; e->mark = ~0u; m->re -= u.n; ins(w, (const char *)t + sizeof u, u.n); } if (m->re) memcpy(&u, m->log + m->max - m->re, sizeof u); } while (m->re && u.join);
+	again_ = joined = 0; e->mark = ~0u; e->want = ~0u; e->follow = 1; redraw(w);
 }
 /* ---- find and replace; capitals do not matter ---- */
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c | 32 : c; }

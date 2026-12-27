@@ -37,7 +37,7 @@ static void gdraw(struct win *w, int x, int y, int cw, int ch)
 static void gsave(struct win *w)	/* the numbers as text, one line each */
 {
 	struct graph *g = &G(w)->g; char p[32], *b = get(12288), q[20]; u32 n = 0; int i, s; struct stat64 st; if (!b) return; for (i = 0; i < g->n; i++) { for (s = 0; s < g->ns; s++) if (g->v[s][i] != NONE) { g_text(q, g->v[s][i], g->unit); if (n + strlen(q) + 2 > 12288) break; if (s) b[n++] = ','; memcpy(b + n, q, strlen(q)); n += strlen(q); } if (n < 12288) b[n++] = '\n'; }
-	for (i = 1; i < 100 && sys(NR_stat64, fmt(p, "/root/plot-%d.csv", i), &st) >= 0; i++) ; i = store(p, b, n); giveback(b, 12288); { char m[60]; say(i < 0 ? "It cannot be written." : fmt(m, "Saved as %s.", p)); }
+	for (i = 1; i < 100 && sys(NR_stat64, fmt(p, "/root/plot-%d.csv", i), &st) >= 0; i++) ; i = put_file(p, b, n); giveback(b, 12288); { char m[60]; say(i < 0 ? "It cannot be written." : fmt(m, "Saved as %s.", p)); }
 }
 static void gkey(struct win *w, int k)
 {

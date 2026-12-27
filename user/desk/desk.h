@@ -32,9 +32,9 @@ struct app { const char *name; short w, h; int (*open)(struct win *, const char 
 extern const struct app *const app[NAPPS]; extern const struct app app_term, app_files, app_edit, app_mon, app_pins, app_pics, app_code, app_set, app_web, app_plot;
 enum { DOWN = 1, MOVE, UP, WHEELUP, WHEELDOWN, TWICE };
 struct win *launch(int app, const char *arg); void redraw(struct win *w); void shut(struct win *w); void retitle(struct win *w, const char *t); struct win *focused(void); void say(const char *msg);
-void set_theme(int t); void all(void); void quit(void);
+int dock_h(void); void set_theme(int t); void all(void); void quit(void);
 void icon(int x, int y, int app, int small);	/* 8 by 4, or 4 by 2 */
-int ends(const char *s, const char *with); void keep_settings(void);
+int ends(const char *s, const char *with); void keep_settings(void); int put_file(const char *path, const char *b, u32 n);
 #define inner_w(w) ((w)->w)
 #define inner_h(w) ((w)->h - 1)
 /* keys above the characters */
@@ -42,6 +42,7 @@ enum { K_UP = 0x10000, K_DOWN, K_RIGHT, K_LEFT, K_HOME, K_END, K_PGUP, K_PGDN, K
 /* what the board says; -1 or 0 when it says nothing */
 struct facts { int temp, cpu, mem, total, wifi, up; char clock[8], date[16], net[40], ip[20]; }; extern struct facts f;
 int level(u32 pin); extern int pasting, curx, cury;
+void clip_put(const char *b, u32 n); u32 clip_get(const char **b);	/* what was copied last, in the editors and in terminals */
 /* terminal windows are fed from here */
 struct win *term_run(const char *cmd, const char *title); int term_fd(struct win *w); int term_dead(struct win *w); int term_find(struct win *w, const char *file, char *msg, int max);	/* the line that a message FILE:LINE: .. is about, or 0 */
 #define CODE_NAME "CodeLyne"

@@ -1,6 +1,6 @@
 /* The desktop itself: keys and mouse, windows, the bar at the top, the dock and the launcher. */
 #include "desk.h"
-__asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets: .word 9f-., desktop_main-., 0, 0\n9: .asciz \"desktop\", \"[-l] [-w 0..2] [PROGRAM]|a desktop in this terminal, with mouse and windows; -l: light\"\n.popsection\n");
+__asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets: .word 9f-., desktop_main-., 0, 0\n9: .asciz \"desktop\", \"[-d] [-l] [-w 0..3] [PROGRAM]|a desktop in this terminal, with mouse and windows; -d: dark, -l: light, from now on\"\n.popsection\n");
 #define NWIN 8
 static struct win win[NWIN]; static struct win *order[NWIN]; static int nwin;	/* the last of order is in front */
 int curx, cury, pasting; struct facts f; static struct termios was; static int raw_, ending, menu, prefix, moving, pick; static u32 toast_end; static char toast[80], line[64];
@@ -11,7 +11,7 @@ int ends(const char *s, const char *w) { u32 a = strlen(s), b = strlen(w); retur
 static u32 ms(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 1000 + (u32)t.ns / 1000000; }
 /* ---- windows ---- */
 static int big(void) { return H >= 32 && W >= NAPPS * 9 + 6; }	/* room for the large dock */
-static int dock_h(void) { return big() ? 6 : 2; }
+int dock_h(void) { return big() ? 6 : 2; }
 static int dock_w(void) { return big() ? NAPPS * 9 + 3 : NAPPS * 6 + 1; }
 static struct win *front(void) { int i; for (i = nwin - 1; i >= 0; i--) if (!order[i]->min) return order[i]; return NULL; }
 struct win *focused(void) { struct win *w = menu || prefix ? NULL : front(); return w && w->app == APP_CODE ? code_focus(w) : w; }
@@ -65,16 +65,18 @@ static void draw_win(struct win *w)
 #define MH 17
 static void menu_box(int *x, int *y) { *x = (W - MW) / 2; *y = 1 + (H - 1 - MH) / 3; if (*y < 1) *y = 1; if (*x < 0) *x = 0; }
 static void spot_menu(void) { int x, y; menu_box(&x, &y); dirty(x, y, MW + 2, MH + 1); }
+static int named(void)	/* the program whose name begins like the line, three letters at least; or -1 */
+{ int i, j; for (i = 0; i < NAPPS; i++) { for (j = 0; line[j] && (line[j] | 32) == (app[i]->name[j] | 32); j++) ; if (j > 2 && !line[j]) return i; } return -1; }
 static void draw_menu(void)
 {
-	int x, y, i; menu_box(&x, &y); shadow(x, y, MW, MH); rounded(x, y, MW, MH, SIDE, SIDE); fill(x + 3, y + 1, MW - 6, 1, FIELD); i = text(x + 4, y + 1, line[0] ? line : "Type a command, or choose", line[0] ? TEXT : DIM, FIELD, MW - 9); if (line[0]) curx = x + 4 + i, cury = y + 1; else curx = x + 4, cury = y + 1;
-	for (i = 0; i < NAPPS; i++) { int cx = x + 3 + i % 5 * 11, cy = y + 3 + i / 5 * 6; const char *s = app[i]->name; if (i == pick && !line[0]) fill(cx, cy + 4, 11, 1, SELECT); icon(cx + 1, cy, i, 0); text(cx + (11 - strlen(s)) / 2, cy + 4, s, i == pick && !line[0] ? SELTEXT | B : TEXT, -1, 11); }
+	int x, y, i, on = line[0] ? named() : pick; menu_box(&x, &y); shadow(x, y, MW, MH); rounded(x, y, MW, MH, SIDE, SIDE); fill(x + 3, y + 1, MW - 6, 1, FIELD); i = text(x + 4, y + 1, line[0] ? line : "Type a command, or choose", line[0] ? TEXT : DIM, FIELD, MW - 9); if (line[0]) curx = x + 4 + i, cury = y + 1; else curx = x + 4, cury = y + 1;
+	for (i = 0; i < NAPPS; i++) { int cx = x + 3 + i % 5 * 11, cy = y + 3 + i / 5 * 6; const char *s = app[i]->name; if (i == on) fill(cx, cy + 4, 11, 1, SELECT); icon(cx + 1, cy, i, 0); text(cx + (11 - strlen(s)) / 2, cy + 4, s, i == on ? SELTEXT | B : TEXT, -1, 11); }
 	text(x + 3, y + MH - 1, "Enter opens   Esc closes", DIM, SIDE, 26); text(x + MW - 12, y + MH - 1, "Quit  F10", ACCENT | B, SIDE, 9);
 }
 static void draw_hint(void)
 {
-	static const char *const h[] = { "1-9 0", "open", "n", "next", "m", "min", "x", "max", "a", "arrange", "c", "close", "t", "theme", "Space", "all", "q", "quit" }; int i, x = 1; fill(0, H - 1, W, 1, DEEP);
-	if (moving) { text(1, H - 1, "Arrows move, Shift and arrows or + - < > change the size, Enter ends", WHITE | B, DEEP, W - 2); return; } for (i = 0; i < 18; i += 2) { x += text(x, H - 1, h[i], WHITE | B, DEEP, W - x) + 1; x += text(x, H - 1, h[i + 1], BLUSH, DEEP, W - x) + 2; }
+	static const char *const h[] = { "1-9 0", "open", "n", "next", "m", "min", "x", "max", "a", "arrange", "c", "close", "t", "theme", "Space", "all", "q", "quit", "v", "paste" }; int i, x = 1; fill(0, H - 1, W, 1, DEEP);
+	if (moving) { text(1, H - 1, "Arrows move, Shift and arrows or + - < > change the size, Enter ends", WHITE | B, DEEP, W - 2); return; } for (i = 0; i < (W > 90 ? 20 : 18); i += 2) { x += text(x, H - 1, h[i], WHITE | B, DEEP, W - x) + 1; x += text(x, H - 1, h[i + 1], BLUSH, DEEP, W - x) + 2; }
 }
 void layers(void)	/* from the back to the front; what a window hides completely is not painted */
 {
@@ -115,7 +117,7 @@ static void arrange(void)	/* all windows side by side */
 static void act(int k)
 {
 	struct win *w = front(); switch (k) { case ' ': case K_F1: menu_on(!menu); break; case 'n': case K_F1 + 1: case 9: next_(); break; case 'm': case K_F1 + 2: if (w) minimise(w); break; case 'c': case K_F1 + 3: if (w) ask_shut(w); break; case 'x': case K_F1 + 4: if (w) maximise(w); break;
-	case 'r': case K_F1 + 5: if (w && !w->max) moving = 1, hint_line(); break; case 'a': case K_F1 + 6: arrange(); break; case 't': case K_F1 + 8: other_theme(); break; case 'q': case K_F1 + 9: quit(); break; default: if (k >= '0' && k <= '9') launch((k + 1) % 10, NULL); }
+	case 'r': case K_F1 + 5: if (w && !w->max) moving = 1, hint_line(); break; case 'a': case K_F1 + 6: arrange(); break; case 't': case K_F1 + 8: other_theme(); break; case 'v': if (w) app[w->app]->key(w, w->app == APP_TERM || w->app == APP_WEB ? K_INS | K_SHIFT : 22); break; case 'q': case K_F1 + 9: quit(); break; default: if (k >= '0' && k <= '9') launch((k + 1) % 10, NULL); }
 }
 static void key(int k)
 {
@@ -125,7 +127,7 @@ static void key(int k)
 	if (prefix) { prefix = 0; hint_line(); dock(); if (w) redraw(w); if (k == 0x1d) { if (w) app[w->app]->key(w, k); } else act(k | (k < 128 && k >= 'A' && k <= 'Z' ? 32 : 0)); return; } if (k == 0x1d) { menu_on(0); prefix = 1; hint_line(); if (w) redraw(w); return; }
 	if (k >= K_F1 && k <= K_F1 + 9 && k != K_F1 + 7 && !(k == K_F1 + 4 && w && w->app == APP_CODE && !menu)) { act(k); return; }
 	if (menu) {
-		if (k == 27) menu_on(0); else if (k == '\r') { char c[64]; memcpy(c, line, 64); menu_on(0); if (c[0]) term_run(c, c); else launch(pick, NULL); } else if (n && (k == 127 || k == 8)) line[n - 1] = 0; else if (k >= 32 && k < 127 && n < 38 && (n || k != ' ')) { if (!n && k >= '0' && k <= '9') { menu_on(0); launch((k + 1) % 10, NULL); return; } line[n] = k; line[n + 1] = 0; }
+		if (k == 27) menu_on(0); else if (k == '\r') { char c[64]; int a = named(); memcpy(c, line, 64); menu_on(0); if (a >= 0) launch(a, NULL); else if (c[0]) term_run(c, c); else launch(pick, NULL); } else if (n && (k == 127 || k == 8)) line[n - 1] = 0; else if (k >= 32 && k < 127 && n < 38 && (n || k != ' ')) { if (!n && k >= '0' && k <= '9') { menu_on(0); launch((k + 1) % 10, NULL); return; } line[n] = k; line[n + 1] = 0; }
 		else if (!n) { if (k == K_RIGHT || k == 9) pick++; else if (k == K_LEFT || k == K_BTAB) pick--; else if (k == K_DOWN || k == K_UP) pick += pick < 5 ? 5 : -5; pick = pick < 0 ? NAPPS - 1 : pick >= NAPPS ? k == K_DOWN || k == K_UP ? NAPPS - 1 : 0 : pick; } spot_menu(); return; }
 	if (w) app[w->app]->key(w, k); else if (k == '\r' || k == ' ') menu_on(1);
 }
@@ -159,14 +161,16 @@ out:	if (n > nin) n = nin; memmove(in, in + n, nin - n); nin -= n; return 1;
 }
 /* ---- beginning and end ---- */
 static void leave(int sig) { if (raw_) { restore(); sys(NR_ioctl, 0, 0x5402, &was); raw_ = 0; } if (sig) sys(NR_exit, 128 + sig); }
-static void settings(void) { char b[16]; long n = load("/etc/desktop", b, 15); if (n >= 2 && b[0] >= '0' && b[0] <= '1') theme = b[0] - '0'; if (n >= 2 && b[1] >= '0' && b[1] <= '2') wallpaper = b[1] - '0'; }
-void keep_settings(void) { char b[4]; fmt(b, "%d%d\n", theme, wallpaper); store("/etc/desktop", b, 3); }
+int put_file(const char *p, const char *b, u32 n) { int fd = sys(NR_open, p, 01101, 0644); long r; if (fd < 0) return fd; r = sys(NR_write, fd, b, n); sys(NR_close, fd); return r == (long)n ? 0 : -1; }	/* a small file, without a word on the screen when it fails */
+static char *mine(char *p) { const char *h = env("HOME"); fmt(p, "%s/.desktop", h && strlen(h) < 80 ? h : "/root"); return p; }	/* what each person has chosen: dark or light, the wallpaper */
+static void settings(void) { char b[16], p[96]; long n = load(mine(p), b, 15); if (n < 2) return; if (b[0] == '1') theme = 1; if (b[1] >= '0' && b[1] <= '3') wallpaper = b[1] - '0'; }
+void keep_settings(void) { char b[8], p[96]; fmt(b, "%d%d\n", theme, wallpaper); put_file(mine(p), b, 3); }
 int desktop_main(int c, char **v)
 {
-	struct termios t; int i, n, start = -1; u32 tick, last = 0; settings(); for (i = 1; i < c; i++) if (!strcmp(v[i], "-l")) theme = 1; else if (!strcmp(v[i], "-w") && i + 1 < c) wallpaper = v[++i][0] % 3; else if (v[i][0] != '-') { for (n = 0; n < NAPPS; n++) { int j; for (j = 0; v[i][j] && (v[i][j] | 32) == (app[n]->name[j] | 32); j++) ; if (j && !v[i][j] && start < 0) start = n; } if (start < 0) return usage(); } else return usage();
+	struct termios t; int i, n, start = -1, chosen = 0; u32 tick, last = 0; settings(); for (i = 1; i < c; i++) if (!strcmp(v[i], "-l") || !strcmp(v[i], "-d")) theme = v[i][1] == 'l', chosen = 1; else if (!strcmp(v[i], "-w") && i + 1 < c && v[i + 1][0] >= '0' && v[i + 1][0] <= '3') wallpaper = v[++i][0] - '0', chosen = 1; else if (v[i][0] != '-') { for (n = 0; n < NAPPS; n++) { int j; for (j = 0; v[i][j] && (v[i][j] | 32) == (app[n]->name[j] | 32); j++) ; if (j && !v[i][j] && start < 0) start = n; } if (start < 0) return usage(); } else return usage();
 	if (env("DESKTOP")) return bad("this is a window of the desktop already"); if (!term(0, &was) || !term(1, NULL)) return bad("this needs a terminal; with ssh, use ssh -t"); if (screen() < 0) return bad("not enough memory");
 	{ static const u8 s[] = { 1, 2, 3, 4, 6, 7, 8, 11, 15 }; u32 sa[5] = { (u32)leave, 0, 0, 0, 0 }; for (i = 0; i < (int)sizeof s; i++) sys(NR_sigaction, s[i], sa, 0, 8); sa[0] = 1; sys(NR_sigaction, 13, sa, 0, 8); }
-	t = was; t.i = 0; t.o &= ~1; t.l = 0; t.c |= 0x30; t.cc[6] = 1; t.cc[5] = 0; now = ms(); set_theme(theme); raw_ = 1; sys(NR_ioctl, 0, 0x5404, &t); begin(); forget(); facts(); tick = now; if (start >= 0) launch(start, NULL); else pick = 0;
+	t = was; t.i = 0; t.o &= ~1; t.l = 0; t.c |= 0x30; t.cc[6] = 1; t.cc[5] = 0; now = ms(); if (chosen) keep_settings(); set_theme(theme); raw_ = 1; sys(NR_ioctl, 0, 0x5404, &t); begin(); forget(); facts(); tick = now; if (start >= 0) launch(start, NULL); else pick = 0;
 	while (!ending) {
 		struct { int fd; short want, got; } p[NWIN + 1]; struct win *of[NWIN + 1]; int wait; now = ms(); if (toast[0] && (int)(now - toast_end) >= 0) toast[0] = 0, dirty(0, H - dock_h() - 4, W, 3);
 		if (now - tick >= 1000) { tick = now; facts(); for (i = 0; i < nwin; i++) if (app[order[i]->app]->tick && !order[i]->min) app[order[i]->app]->tick(order[i]); if ((i = screen())) { if (i < 0) break; forget(); held = NULL; hold = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]; if (w->max) w->w = W, w->h = H - 1; fit(w); } os("\033[0m\033[2J"); } }
