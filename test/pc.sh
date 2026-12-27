@@ -3,7 +3,7 @@
 #   test/pc.sh DIR && DIR/run.sh -c 'echo hello'      a shell without -c
 #   test/cases.py compare DIR/run.sh
 set -e
-D=$(cd "$(dirname "$0")" && pwd); O=${1:?directory}; mkdir -p "$O"; O=$(cd "$O" && pwd); R=$O/r; umount "$R/proc" 2>/dev/null || true
+D=$(cd "$(dirname "$0")" && pwd); O=${1:?directory}; mkdir -p "$O"; O=$(cd "$O" && pwd); R=$O/r; umount "$R/proc" "$R/dev/pts" 2>/dev/null || true
 rm -rf "$R"; mkdir -p "$R"/{bin,dev,proc,tmp,etc,root,data/local/bin,mnt,usr/share,lib,lib64}
 cat > "$O/start.S" <<'S'
 	.syntax unified
