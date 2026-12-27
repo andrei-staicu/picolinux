@@ -23,6 +23,16 @@ for s in S:
         if i & 255 == 2:                       # R_ARM_ABS32
             assert tgt == '.data', f'absolute relocation in text at {a:#x}'
             if a >= got: rel.append(a)
+# An address in the table (GOT) is moved with the code when it is below the end of the code, and with the data otherwise.
+# The compiler may use a point behind the end of a section, so make sure that all of them are on the side where they belong.
+sy = by['.symtab']; ti = S.index(by['.text'])
+for s in S:
+    if s[1] != 9 or nm(S[s[7]]) != '.text': continue
+    for o in range(s[4], s[4]+s[5], 8):
+        a, i = struct.unpack_from('<II', d, o)
+        if i & 255 == 26:                      # R_ARM_GOT_BREL
+            v, _, _, _, x = struct.unpack_from('<IIBBH', d, sy[4] + (i >> 8)*16 + 4)
+            assert x != ti or v < tl, f'the address {v:#x}, used at {a:#x}, is behind the code'
 H = 64
 hdr = b'bFLT' + struct.pack('>9I', 4, H + (entry & ~1) | 1, H + tl, H + tl + len(data), H + end,
       stack, H + tl + len(data), len(rel), 2) + struct.pack('>I', 0) + b'\0'*20
