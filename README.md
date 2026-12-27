@@ -250,6 +250,7 @@ PicoLinux and [PicoLyne](picolyne/README.md) are created by [Andrei-Alexandru St
 - [pi-pico2-linux](https://github.com/Mr-Bossman/pi-pico2-linux) by Jesse Taube: the first native Linux on the RP2350 (RISC-V cores, 2024), needs external PSRAM
 - [rp2350-native-linux](https://github.com/jvanderberg/rp2350-native-linux): Linux 6.12 on the Cortex-M33 with Wi-Fi and SSH, needs 8 MB of PSRAM and 16 MB of flash
 - [pico-rv32ima](https://github.com/tvlad1234/pico-rv32ima): Linux inside a RISC-V emulator on a Pico, needs external RAM
+- [pico-linux](https://github.com/ElectroBoy404NotFound/pico-linux): based on it, for the first Pico, with an SD card and external RAM. Not related to this project, in spite of the similar name
 
 ## Licenses of the parts
 Linux and the changes to it: GPL-2.0. pico-sdk and lwIP: BSD-3-Clause. Monocypher: BSD-2-Clause or CC0. The CYW43 radio firmware has its own license, see `lib/cyw43-driver` in pico-sdk. The digit network was trained on MNIST (Yann LeCun, Corinna Cortes).
