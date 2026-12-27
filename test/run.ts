@@ -119,6 +119,7 @@ function batch() {
     }
     else if (STRICT) for (let i = 0; i < 20000; i++) { mcu.step(); strict(); }
     else for (let i = 0; i < 20000; i++) step1();
+    if (process.env.BOOTCUT && LOW === 0 && mcu.flash[0] === 255 && mcu.flash[1] === 255) { before = Uint8Array.from(mcu.flash.subarray(0, 0x400000)); cutPower(); }	// while `update` replaces the boot stage
     if (CUT) { if (cutAt === Infinity && out.includes('\n' + WORD)) cutAt = mcu.clock.nanos + CUT * 1e6;
       if (mcu.clock.nanos >= cutAt && before && (CUT % 4 === 0 || Buffer.compare(mcu.flash.subarray(LOW, 0x400000), before))) cutPower(); if (mcu.clock.nanos > cutAt - 1e6) before = Uint8Array.from(mcu.flash.subarray(LOW, 0x400000)); }
     if (net) net();

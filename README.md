@@ -66,6 +66,10 @@ OpenSSH 10.1 and newer print a warning about a missing post-quantum key exchange
 
 `hostname NAME` changes the name, also on the network (NAME.local).
 
+Where there is no router, the board makes a network itself, for up to six guests. A phone that joins it is led to the board's page; SSH works the same way at 192.168.4.1. There is no internet behind it, and `wifi join` ends it:
+
+    wifi own "Rover 1"         # asks for a password for the guests; remembered, also after a restart
+
 Whoever knows the SSH password controls the board completely, and the web page is open to everybody on the network until you give it a password of its own with `web password`: it offers only the board's status, the LED, the photo filters, the digit reader, the oscilloscope, the pins that you name with `web on 15 16`, and what you put into `/root/www`. Do not forward either port to the internet.
 
 What stands between the board and others on the network:
@@ -152,7 +156,13 @@ New boards all start as `pico.local`, so name them one after another.
     nano /etc/pkg.conf                    # the address of a repository, and its key
     pkg update; pkg search game; pkg install life; pkg upgrade; pkg remove life
 
-There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (`packages/` has two recipes): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
+`apt` is another name for `pkg`. There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (the recipes are in `packages/`): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
+
+### A new version of the system
+    sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
+    ssh root@pico.local update - < picolinux.up           # from another computer; `update -n FILE` only looks
+
+Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. A `.up` file by itself carries only a checksum, so take it from where you trust; the repository's list is signed.
 
 ### Servers and applications
     serve 7000 ./program                  # everyone who connects to port 7000 talks to the program
@@ -162,6 +172,14 @@ There is no public repository yet. `tools/mkrepo.py` makes one, out of programs 
 ![A station in the browser](docs/station.png)
 
 (Made-up numbers.)
+
+### Robots: topics of ROS 2
+    pkg install ros
+    echo 10.0.0.5:8888 > /etc/ros         # the computer with the micro-ROS agent, started with: tcp4 --port 8888
+    ros sub /cmd_vel Twist                # one line for every message: metres and radians per second
+    ./wheels | ros pub /odom Odometry     # one message for every line: x y heading forward turn
+
+The board becomes a node, over Wi-Fi. Several topics go through one `ros`, and `packages/ros/ros.h` does the same inside a C program. It has been tried with the original agent and with DDS at the other end, not yet with a complete ROS 2 installation. Messages have the fields that a small robot needs: `ros types` lists them.
 
 [What to build with it](docs/ideas.md) has more: an MQTT broker, a store that speaks the protocol of Redis, a chat room.
 
@@ -211,9 +229,9 @@ What is different from a big distribution: you log in as root; programs that you
 ## How it fits
 | Where | What |
 |---|---|
-| flash 0x10000000, 343 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
+| flash 0x10000000, 348 KB | boot stage, USB, Wi-Fi, TCP/IP, SSH, radio firmware |
 | flash 0x1007f000 | device tree |
-| flash 0x10080000, 769 KB | kernel, executed in place |
+| flash 0x10080000, 778 KB | kernel, executed in place |
 | flash 0x10148000, 46 KB | C library for programs made on the board or with the kit, one copy for all |
 | flash 0x10155000, up to 684 KB | read-only root file system; programs also run straight from flash |
 | flash 0x10200000, 2 MB | `/data` (jffs2) |
@@ -257,6 +275,9 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/run.sh build/picolinux.uf2 commands.txt
     test/pc.sh /tmp/pc && test/cases.py compare /tmp/pc/run.sh   # the programs alone, on the PC; root, qemu-user
     test/power-cut.sh build/picolinux.uf2
+    test/update-cut.sh OLD.uf2 NEW.up NEW.bin            # power cuts while the system is renewed; mtd-utils
+    test/own-net.sh build/picolinux.uf2                  # the board as an access point, with a guest
+    test/ros.sh ADDRESS; test/apps.sh ADDRESS            # the packages on a running board; the micro-ROS agent, cyclonedds, redis-tools
     RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass, sshd, mosquitto; through a simulated CYW43439
     test/pkg.sh /tmp/pc/r /tmp/pc/run.sh; test/keys.py /tmp/pc/run.sh
 

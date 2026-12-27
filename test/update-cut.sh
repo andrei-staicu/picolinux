@@ -26,4 +26,7 @@ for i in $(seq ${4:-8}); do
 	FLASHIN=$F FLASHOUT=$T/g "$D/run.sh" "$1" $T/look 400 > $T/log2 2>&1; end=$(state $T/g "$3")
 	if [ "$end" = new ] && grep -aq "^keep me" $T/log2; then echo "ok   $i: $how: $mid, then $end"; else echo "FAIL $i: $how: $mid, then $end"; bad=1; cp $T/log2 /tmp/updcut.$i; cp $F /tmp/updcut.f$i; fi
 done
+# the worst moment: the boot stage's first sector is gone. The chip then waits as a USB drive; a .uf2 by hand brings the system back, and /data was never touched
+BOOTCUT=1 FLASHIN=$T/start FLASHOUT=$T/f "$D/run.sh" "$1" $T/go 400 > $T/log 2>&1; mid=$(state $T/f "$3"); WHOLE= FLASHIN=$T/f "$D/run.sh" "$1" $T/look 300 > $T/log2 2>&1
+if [ "$mid" = no-boot-sector ] && grep -aq "^keep me" $T/log2; then echo "ok   in the last seconds: $mid; after a .uf2 by hand /data is as it was"; else echo "FAIL in the last seconds: $mid"; bad=1; cp $T/log2 /tmp/updcut.last; fi
 rm -r $T; exit $bad

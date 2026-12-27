@@ -257,11 +257,12 @@ static bool local_name(const char *h)
 static int b64(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
 static const char *web_refusal(struct web *w, int end)	/* NULL: the request may pass */
 {
-	static const char foreign[] = "HTTP/1.0 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthis request comes from the page of another site, or under a name that is not of this network\n",
+	static const char home[] = "HTTP/1.0 302 Found\r\nLocation: http://192.168.4.1/\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",	/* in our own network every name leads here: a phone that tries whether there is internet shows the page */
+		foreign[] = "HTTP/1.0 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthis request comes from the page of another site, or under a name that is not of this network\n",
 		ask[] = "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"PicoLinux\", charset=\"UTF-8\"\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nthe board wants its web password; any user name will do\n",
 		later[] = "HTTP/1.0 429 Too Many Requests\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntoo many wrong passwords, wait a little\n";
 	char b[200], o[96], *p; uint8_t h[32]; struct sha256 c; uint32_t ip = addr_of(w->pcb), a = 0; int n, i, v, bits = 0; bool same;
-	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && (n > 78 || !local_name(b))) return foreign;	/* 79: it was cut, and what is missing may matter */
+	if ((n = header(w->q, end, "host:", b, 80)) >= 0 && (n > 78 || !local_name(b))) return own ? home : foreign;	/* 79: it was cut, and what is missing may matter */
 	if (header(w->q, end, "origin:", o, sizeof o) >= 0 && (n < 0 || !(p = strstr(o, "//")) || strcasecmp(p + 2, b))) return foreign;
 	if (!have_web) return NULL;
 	if (locked(ip)) return later;
