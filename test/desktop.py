@@ -26,6 +26,9 @@ def render(scr, out, w=10, cursor=True):
             elif o in quad:
                 for b in range(4):
                     if quad[o] >> b & 1: g.rectangle((X+(b & 1)*w//2, Y+(b >> 1)*w, X+(b & 1)*w//2+w//2-1, Y+(b >> 1)*w+w-1), fill=fg)
+            elif 0x2800 <= o <= 0x28ff:	# braille: dots, as terminals draw them
+                for b, (i, j) in enumerate(((0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3))):
+                    if o >> b & 1: r = max(1, w*0.17); X2, Y2 = X + w*(.25+.5*i), Y + h*(.125+.25*j); g.ellipse((X2-r, Y2-r, X2+r, Y2+r), fill=fg)
             elif o != 32: g.text((X, Y), c.data, font=fonts[c.bold], fill=fg)
             if c.underscore: g.line((X, Y+h-2, X+w-1, Y+h-2), fill=fg)
     if cursor and not scr.cursor.hidden: X, Y = scr.cursor.x*w, scr.cursor.y*h; g.rectangle((X, Y, X+1, Y+h-1), fill=(255, 61, 139))
