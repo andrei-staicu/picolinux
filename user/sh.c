@@ -28,10 +28,11 @@ static int pending(void)		/* Ctrl-C, which is held back while the shell itself i
 /* ---- variables (all exported) ---- */
 static char **sofar; static int nsofar;	/* A=1 B=$A: the first one counts already */
 static char *getvar(const char *n, u32 l)
-{ int i; for (i = nsofar; i--; ) if (!strncmp(sofar[i], n, l) && sofar[i][l] == '=') return sofar[i] + l + 1; for (i = 0; env_[i]; i++) if (!strncmp(env_[i], n, l) && env_[i][l] == '=') return env_[i] + l + 1; return NULL; }
+{ int i; for (i = nsofar; i--; ) if (!strncmp(sofar[i], n, l) && sofar[i][l] == '=') return sofar[i] + l + 1; for (i = 0; env_[i]; i++) if (*env_[i] == *n && !strncmp(env_[i], n, l) && env_[i][l] == '=') return env_[i] + l + 1; return NULL; }
 static void setvar(const char *kv)	/* NAME=VALUE, or NAME to remove it; the buffer is packed again */
 {
 	char *eq = strchr(kv, '='), *q = envbuf; u32 l = eq ? eq - kv : strlen(kv); int i, n = 0;
+	for (i = 0; eq && env_[i]; i++) if (*env_[i] == *kv && !strncmp(env_[i], kv, l + 1)) { if (strlen(env_[i]) != strlen(kv)) break; memmove(env_[i], kv, strlen(kv) + 1); return; }	/* as long as the old one: a counter, mostly */
 	for (i = 0; env_[i]; i++) {
 		u32 len = strlen(env_[i]) + 1; char *e = env_[i];
 		if (!strncmp(e, kv, l) && e[l] == '=') continue;
@@ -229,7 +230,7 @@ static char *expand(char *w, const char *prev)
 	if (!seek(o, w, prev, 0)) { ap = o; if (prev) return NULL; puts_(w, 1); put(0); plain(o); return o; }
 	put(0); return o;
 }
-static int isend(int c) { return !c || strchr(" \t\r\n;&|<>()", c) != NULL; }
+static int isend(int c) { return c < 63 ? c >= 0 && ((c < 32 ? 0x2601u : 0x58000341u) >> (c & 31) & 1) : c == '|'; }	/* NUL and blanks, newline, ; & | < > ( ) */
 /* Reads one expanded word into the arena; NULL at an operator or the end. */
 static char *word(void)
 {
@@ -256,7 +257,7 @@ static char *word(void)
 	put(0); split = sp;
 	return w;
 }
-static int peek(const char *k) { u32 l = strlen(k); return !strncmp(p, k, l) && (!isalpha_(*k) || isend(p[l])) && (*k != '{' || isend(p[1])); }
+static int peek(const char *k) { const char *a = p, *b = k; while (*b && *a == *b) a++, b++; return !*b && (!isalpha_(*k) || isend(*a)) && (*k != '{' || isend(p[1])); }
 static int eat(const char *k) { blanks(); if (!peek(k)) return 0; p += strlen(k); return 1; }
 static void space(void) { for (;;) { blanks(); if (*p == '\n') { if (p == hd_nl) p = hd_end, hd_nl = NULL; else p++; } else if (*p == ';' && p[1] != ';') p++; else return; } }
 
@@ -384,7 +385,10 @@ static int syntax(void)
 	if (!more && !dry) { char near[16]; u32 i; flush(); for (i = 0; i < 15 && p[i] && p[i] != '\n'; i++) near[i] = p[i]; near[i] = 0; ofd = 2; pf("sh: syntax error near '%s'\n", near); flush(); ofd = 1; status = 2; if (!interactive) exiting = 1; }
 	intr = 1; return -1;
 }
-static int iscompound(void) { return peek("if") || peek("while") || peek("until") || peek("for") || peek("case") || peek("{"); }
+static struct { const char *from, *to; } whole;	/* text of a loop or a function that was read to its end already, and starts nothing in the background */
+static void known(const char *a, const char *b)
+{ const char *c; whole.from = a; whole.to = b; for (c = a; c < b; c++) if (*c == '&') { if (c[1] == '&') c++; else if (c[1] != '>' && (c == a || (c[-1] != '>' && c[-1] != '<'))) whole.to = a; } }
+static int iscompound(void) { return strchr("iwufc{", *p) && peek("if") || peek("while") || peek("until") || peek("for") || peek("case") || peek("{"); }
 static char *cut, cutc;			/* source text cut short while a sub-shell reads it */
 static const char *ctop;		/* a loop, an if, ..: where it begins */
 /* $(..) or `..`: p is behind the opening. What the text prints becomes part of the word, without the last newlines. */
@@ -545,7 +549,14 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 }
 static const char names[] = "cd\0pwd\0exit\0export\0set\0unset\0wait\0:\0.\0source\0read\0shift\0break\0continue\0return\0eval\0exec\0type\0command\0history\0local\0umask\0logout\0alias\0unalias\0jobs\0fg\0bg\0true\0false\0echo\0printf\0test\0[\0";
 #define APPLET 28			/* from here on they exist as programs too */
-static int own(const char *n) { const char *q; int k = 0; for (q = names; *q && strcmp(q, n); q += strlen(q) + 1) k++; return *q ? k : -1; }
+static int own(const char *n)	/* the number of a command that the shell has itself, or -1; the last four answers are kept */
+{
+	static struct { char n[7]; signed char k; } last[4]; static u8 turn; const char *q = names; int k, i, l, r = -1;
+	for (i = 0; i < 4; i++) if (*last[i].n == *n && *n && !strcmp(last[i].n, n)) return last[i].k;
+	for (k = 0; *q; k++) { const char *a = n; while (*q && *q == *a) q++, a++; if (*q == *a) { r = k; break; } while (*q++) ; }
+	if ((l = strlen(n)) < 7) memcpy(last[turn].n, n, l + 1), last[turn].k = r, turn = (turn + 1) & 3;
+	return r;
+}
 static int __attribute__((noinline)) cd(const char *d)
 {
 	char b[108], t[100]; int r;
@@ -657,7 +668,7 @@ static int __attribute__((noinline)) pipeline(int run)
 	char nm[19]; nm[0] = 0; grp = 0; c.argv = words; c.max = NARG;
 	while (eat("!")) not ^= 1;
 	q = p;
-	if (run) {	/* walk to the end first: is it in the background? */
+	if (run && (q < whole.from || q >= whole.to)) {	/* walk to the end first: is it in the background? */
 		const char *hn = hd_nl, *he = hd_end; if (pipeline(0) < 0) return -1;
 		bg = *p == '&' && p[1] != '&'; p = q; hd_nl = hn; hd_end = he;
 	}
@@ -832,7 +843,7 @@ static int __attribute__((noinline)) block(int run)		/* a function's definition,
 	ap = mark; blanks();
 	if (*p && (strchr("<>", *p) || ((*p == '1' || *p == '2') && p[1] == '>') || ((*p == '&' || *p == '|') && p[1] != *p))) return redirected_block(run, top, p);
 	if (!run) return 0;
-	q = p; p = top; if (compound(1) < 0) return -1;
+	q = p; p = top; { __typeof__(whole) was = whole; int k; known(top, q); k = compound(1); whole = was; if (k < 0) return -1; }
 	p = q; ap = mark; return 0;
 }
 static int command_(int run)
