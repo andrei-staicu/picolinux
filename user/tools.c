@@ -116,8 +116,8 @@ int centi(void)	/* chip temperature in 1/100 C */
 }
 int temp_main(int c, char **v)
 {
-	int t = centi(); (void)c; (void)v;
-	pf("%s%d.%d C\n", t < 0 ? "-" : "", (t < 0 ? -t : t) / 100, (t < 0 ? -t : t) / 10 % 10);
+	int t = centi();
+	pf("%s%d.%d%s\n", t < 0 ? "-" : "", (t < 0 ? -t : t) / 100, (t < 0 ? -t : t) / 10 % 10, c > 1 && !strcmp(v[1], "-n") ? "" : " C");
 	return 0;
 }
 int adc_main(int c, char **v)
@@ -250,7 +250,7 @@ A("sftp-server", sftp_main, "\\001|the other end of sftp and scp; ssh starts it"
 GROUP("Board")
 A("gpio", gpio_main, "[PIN [0 | 1 | in | up | down]]|reads and drives pins") A("adc", adc_main, "0 | 1 | 2|measures the voltage on GP26, 27 or 28") A("pwm", pwm_main, "PIN HERTZ PERCENT | PIN servo DEGREES | PIN off|pulses: brightness, sound, servos")
 A("i2c", i2c_main, "scan | read ADDR REG [N] | write ADDR BYTE..|sensors and displays") A("oled", oled_main, "[-a ADDRESS] [-b] [TEXT | at LINE TEXT | img | clear | invert | normal | off]|a small display, SSD1306, on GP4 and GP5; without TEXT it shows the input like a terminal; -b: big") A("uart", uart_main, "BAUD [PIN]|serial port") A("scope", scope_main, "0 | 1 | 2 [RATE]|draws what GP26, 27 or 28 sees")
-A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_main, "[wait]|the BOOTSEL button") A("temp", temp_main, "|chip temperature") A("peek", peek_main, "ADDR [COUNT]|reads registers") A("poke", poke_main, "ADDR VALUE|writes a register")
+A("led", led_main, "on | off | toggle|the LED on the board") A("button", button_main, "[wait]|the BOOTSEL button") A("temp", temp_main, "[-n]|chip temperature; -n: only the number") A("peek", peek_main, "ADDR [COUNT]|reads registers") A("poke", poke_main, "ADDR VALUE|writes a register")
 A("img", img_main, "FILE.pgm FILTER..|image processing; run it alone for the filters") A("digit", digit_main, "FILE.pgm|recognizes a handwritten digit") A("update", update_main, "[-n] FILE | URL | -|puts a new version of PicoLinux in place of this one and restarts; /data stays") A("selftest", selftest_main, "|checks the board: flash, RAM, clock, radio")
 A("bench", bench_main, "|how fast the board is, in numbers") A("rx", rx_main, "\\001FILE SIZE|receives a file over USB, used by send.py") A("crash", crash_main, "\\001[stack | jump | write | kernel]|breaks on purpose")
 GROUP("Programs")	/* in a binary of their own, ../cc */

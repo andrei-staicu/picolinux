@@ -1,0 +1,4 @@
+version 1.0
+text Sensors and switches of the board in Home Assistant, by themselves, through MQTT
+system 1.11
+bin homeassistant.sh
