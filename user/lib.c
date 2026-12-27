@@ -72,7 +72,7 @@ static const char errs[] =
 	"\025" "Is a directory\0" "\026" "Invalid argument\0" "\031" "Not a terminal\0"
 	"\034" "No space left on device\0" "\036" "Read-only file system\0" "\040" "Broken pipe\0"
 	"\044" "File name too long\0" "\046" "Function not implemented\0" "\047" "Directory not empty\0" "\050" "Too many levels of symbolic links\0"
-	"\107" "Not an HTTP answer\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
+	"\107" "Not an HTTP answer\0" "\142" "Address already in use\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
 	"\156" "Connection timed out\0" "\157" "Connection refused\0" "\161" "Name or service not known\0" "\177" "command not found\0";
 const char *me = "";
 static void to2(const char *what, const char *a, const char *b)	/* one line for standard error, in one piece: dmesg makes a line of each */

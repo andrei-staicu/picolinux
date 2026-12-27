@@ -6,11 +6,11 @@
 #define LWIP_SOCKET 0
 #define LWIP_NETCONN 0
 #define MEM_ALIGNMENT 4
-#define MEM_SIZE 9500
+#define MEM_SIZE 9380
 #define MEMP_NUM_PBUF 8
 #define MEMP_NUM_UDP_PCB 5
 #define MEMP_NUM_TCP_PCB 12
-#define MEMP_NUM_TCP_PCB_LISTEN 2
+#define MEMP_NUM_TCP_PCB_LISTEN 5	/* SSH, the page, and three servers of the user's */
 #define MEMP_NUM_TCP_SEG 48
 #define MEMP_NUM_REASSDATA 1
 #define MEMP_NUM_ARP_QUEUE 2
@@ -23,6 +23,7 @@
 #define TCP_QUEUE_OOSEQ 0
 #define TCP_LISTEN_BACKLOG 1	/* too many web requests at once: the browser asks again a second later */
 #define LWIP_TCP_KEEPALIVE 1
+#define SO_REUSE 1	/* a server that starts again takes its port back at once */
 #define LWIP_ARP 1
 #define ARP_TABLE_SIZE 5
 #define IP_REASSEMBLY 0

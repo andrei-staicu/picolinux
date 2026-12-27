@@ -327,6 +327,8 @@ static void term_pull(int i)
 }
 
 /* Core 1 rings the inter-core doorbell for new input, drained output and init. */
+static DECLARE_WAIT_QUEUE_HEAD(heard_wq);	/* servers sleep here until somebody calls */
+static unsigned int heard;
 static irqreturn_t shm_irq(int irq, void *dev)
 {
 	int i;
@@ -340,10 +342,18 @@ static irqreturn_t shm_irq(int irq, void *dev)
 		struct port *p = &SHM->port[i];
 
 		term_pull(i);
+		if (p->gone) {
+			p->gone = 0;
+			tty_port_tty_hangup(&term_port[i], false);
+		}
 		if (p->stall && (!p->open || p->out_w - p->out_r < p->osz)) {
 			p->stall = 0;
 			tty_port_tty_wakeup(&term_port[i]);
 		}
+	}
+	if (SHM->heard != heard) {
+		heard = SHM->heard;
+		wake_up_interruptible(&heard_wq);
 	}
 	if (SHM->wake) {
 		SHM->wake = 0;
@@ -862,13 +872,67 @@ static int ctl_release(struct inode *i, struct file *f)
 /* What users other than root may ask for: the LED, the button, measuring, and calls to other computers */
 static bool ctl_harmless(const char *q)
 {
-	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0dial \0line \0scan\0newkey\0";
+	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0dial \0line \0accept \0scan\0newkey\0";
 	const char *p;
 
 	for (p = ok; *p; p += strlen(p) + 1)
 		if (!strncmp(q, p, strlen(p)))
 			return true;
 	return false;
+}
+
+/*
+ * "accept PORT [MS]": sleeps until somebody calls that port, or for so long; the answer is empty when nobody did. Others can use the device meanwhile. Both locks are held on
+ * the way in and out. A port belongs to the user who has asked for it in the last seconds.
+ */
+static int ctl_accept(struct shm *s, unsigned int port, unsigned long ms)
+{
+	static struct { u16 port, uid; unsigned long last; } own[3];
+	u16 uid = __kuid_val(current_euid());
+	int i, k = -1, ret;
+
+	if (!port || port > 65535 || (port < 1024 && !capable(CAP_NET_BIND_SERVICE)))
+		return port && port < 1024 ? -EACCES : -EINVAL;
+	for (i = 0; i < ARRAY_SIZE(own); i++) {
+		bool now = own[i].port && time_before(jiffies, own[i].last + 6 * HZ);
+
+		if (now && own[i].port == port && own[i].uid != uid)
+			return -EADDRINUSE;
+		if (!now || own[i].port == port)
+			k = k < 0 || own[i].port == port ? i : k;
+	}
+	if (k < 0)
+		return -EMFILE;
+	own[k].port = port;
+	own[k].uid = uid;
+	for (;;) {
+		unsigned int seen = s->heard;
+		long e;
+
+		own[k].last = jiffies;
+		snprintf(s->req, sizeof(s->req), "accept %u", port);
+		s->reply[0] = 0;
+		ret = request(s);
+		if (ret || s->reply[0] || !ms)
+			return ret;
+		mutex_unlock(&cmd_lock);
+		mutex_unlock(&req_lock);
+		e = wait_event_interruptible_timeout(heard_wq, s->heard != seen,
+						     min(msecs_to_jiffies(ms), (unsigned long)HZ));
+		ms = ms == ULONG_MAX ? ms : ms > 1000 ? ms - 1000 : 0;
+		mutex_lock(&req_lock);
+		mutex_lock(&cmd_lock);
+		if (e < 0)
+			return -EINTR;
+	}
+}
+
+static int ctl_accept_req(struct shm *s)
+{
+	char *e;
+	unsigned int port = simple_strtoul(s->req + 7, &e, 10);
+
+	return ctl_accept(s, port, *e == ' ' ? simple_strtoul(e + 1, NULL, 10) : ULONG_MAX);
 }
 
 static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t *p)
@@ -918,8 +982,8 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		}
 		snprintf(s->req + n, 12, " %lu", (unsigned long)f->private_data);
 	}
-	ret = request(s);
-	if (!ret && !strncmp(s->req, "dial ", 5) && s->reply[0] > '0' && s->reply[0] < '0' + NPORT)
+	ret = strncmp(s->req, "accept ", 7) ? request(s) : ctl_accept_req(s);
+	if (!ret && (!strncmp(s->req, "dial ", 5) || !strncmp(s->req, "accept ", 7)) && s->reply[0] > '0' && s->reply[0] < '0' + NPORT)
 		term_owner[s->reply[0] - '0'] = __kuid_val(current_euid());
 	mutex_unlock(&cmd_lock);
 	f->f_pos = 0;

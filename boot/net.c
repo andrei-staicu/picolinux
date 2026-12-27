@@ -9,6 +9,7 @@
 #include "hardware/adc.h"
 #include "hardware/dma.h"
 #include "lwip/tcp.h"
+#include "lwip/priv/tcp_priv.h"
 #include "lwip/mem.h"
 #include "lwip/dhcp.h"
 #include "lwip/dns.h"
@@ -70,7 +71,7 @@ static struct conn *take(uint8_t kind)
 	while (e->lend == LEND_WANT && time_us_32() - t0 < 20000) tight_loop_contents();
 	__dmb(); if (e->lend != LEND_LENT) { if (e->lend == LEND_REFUSED) e->lend = LEND_NONE; poor = ssh_ms() | 1; return NULL; }
 	m = e->mem; memset(c, 0, sizeof *c); memset(&m->s, 0, LEAN); c->s = &m->s; c->s->slot = i; c->kind = kind;
-	p->osz = sizeof m->out; p->isz = sizeof m->in; p->out = m->out; p->in = m->in; p->eof = 0; p->size = 0; e->cmd = (char *)m->s.rx + SSH_RX - CMDLEN;
+	p->osz = sizeof m->out; p->isz = sizeof m->in; p->out = m->out; p->in = m->in; p->eof = p->gone = 0; p->size = 0; e->cmd = (char *)m->s.rx + SSH_RX - CMDLEN;
 	return c;
 }
 static void give(int i)
@@ -342,13 +343,40 @@ static int out_dial(const char *q, char *r)	/* HOST PORT */
 	if (e == ERR_OK) out_call(c, &ip); else if (e != ERR_INPROGRESS) c->peer_gone = true;
 	r[0] = '1' + i; r[1] = 0; return 0;
 }
+/* ---- servers: programs that wait for calls ("accept PORT"). The port is open as long as somebody goes on asking for it. A call is
+ * then the same as one that a program here has made, apart from its end: what the program still says is sent after the caller has finished. */
+#define WAITS 0x10000u			/* in peer_chan, over the port: nobody has taken it yet */
+#define CAME 0x20000u
+#define NCAME 5				/* so many at once; the other places are for people */
+static err_t in_came(void *arg, struct tcp_pcb *pcb, err_t err)
+{
+	int came = 0, free_ = 0; struct conn *c; if (err != ERR_OK || !pcb) return ERR_VAL;
+	for (int i = 0; i < NSLOT; i++) came += conn[i].s && conn[i].kind == OUT && conn[i].s->peer_chan > 0xffff, free_ += idle(i);
+	if (came >= NCAME || free_ < 2 || !(c = take(OUT))) { tcp_abort(pcb); return ERR_ABRT; }
+	c->pcb = pcb; c->left = ssh_ms(); c->s->peer_chan = pcb->local_port | WAITS; c->s->started = true; port_of(c->s)->open = 1;
+	tcp_arg(pcb, c); tcp_recv(pcb, on_recv); tcp_err(pcb, on_err); tcp_nagle_disable(pcb); ip_set_option(pcb, SOF_KEEPALIVE); pcb->keep_idle = 60000; pcb->keep_intvl = 10000; pcb->keep_cnt = 3;
+	mbx->heard++; __dmb(); net_bell(); return ERR_OK;
+}
+static struct tcp_pcb_listen *in_port(uint32_t port) { struct tcp_pcb_listen *l; for (l = tcp_listen_pcbs.listen_pcbs; l && l->local_port != port; l = l->next) ; return l; }
+static int in_accept(const char *q, char *r)
+{
+	uint32_t port = strtoul(q, NULL, 10); struct tcp_pcb_listen *l; struct tcp_pcb *p; if (!port || port > 65535) return -22; if (!lwip_up) return -101;
+	if (!(l = in_port(port))) { if (!(p = tcp_new_ip_type(IPADDR_TYPE_ANY))) return -12; ip_set_option(p, SOF_REUSEADDR); if (tcp_bind(p, IP_ANY_TYPE, port) != ERR_OK) { tcp_close(p); return -98; } if (!(l = (void *)tcp_listen_with_backlog(p, 3))) { tcp_close(p); return -12; } tcp_accept((struct tcp_pcb *)l, in_came); }
+	if (l->accept != in_came) return -98;
+	l->callback_arg = (void *)ssh_ms();
+	for (int i = 0; i < NSLOT; i++) { struct conn *c = &conn[i]; if (c->s && c->kind == OUT && c->s->peer_chan == (port | WAITS)) { c->s->peer_chan = port | CAME; c->left = ssh_ms(); if (!c->pcb) continue; sprintf(r, "%d %s %u", i + 1, ipaddr_ntoa(&c->pcb->remote_ip), c->pcb->remote_port); return 0; } }
+	r[0] = 0; return 0;
+}
+static void in_poll(void) { struct tcp_pcb_listen *l; for (l = tcp_listen_pcbs.listen_pcbs; l; l = l->next) if (l->accept == in_came && ssh_ms() - (uint32_t)l->callback_arg > 5000) { tcp_close((struct tcp_pcb *)l); return; } }
 static void out_service(struct conn *c, struct port *p)
 {
-	uint8_t b[256]; size_t n;
+	uint8_t b[256]; size_t n; bool came = c->s->peer_chan > 0xffff;
 	while (c->q && c->ready && (n = MIN(c->q->len, ch_room(c->s)))) { ch_put(c->s, c->q->payload, n); if (c->pcb) tcp_recved(c->pcb, n); c->q = pbuf_free_header(c->q, n); }
 	if (c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
 	if (c->s->started) while (c->pcb && (n = MIN(ssh_room(c->s), sizeof b)) && (n = ch_get(c->s, b, n))) ssh_out(c->s, b, n);
-	if (c->peer_gone && c->pcb && !c->q) { tcp_arg(c->pcb, NULL); tcp_err(c->pcb, NULL); if (tcp_close(c->pcb) != ERR_OK) tcp_abort(c->pcb); c->pcb = NULL; }
+	if (came && c->peer_gone && !c->q && !p->eof) { p->eof = 1; __dmb(); net_bell(); }	/* the program reads an end */
+	if (came && !c->pcb && p->used && !c->s->dead) { c->s->dead = true; p->gone = 1; __dmb(); net_bell(); }
+	if (c->peer_gone && c->pcb && !c->q && !came) { tcp_arg(c->pcb, NULL); tcp_err(c->pcb, NULL); if (tcp_close(c->pcb) != ERR_OK) tcp_abort(c->pcb); c->pcb = NULL; }
 	if (!c->pcb && c->s->started && p->out_r != p->out_w) { p->out_r = p->out_w; __dmb(); net_bell(); }	/* nobody is there to read it */
 	if (p->used) c->s->chan = true;		/* the program has opened the terminal... */
 	if (c->s->chan ? !p->used && (p->out_r == p->out_w || !c->pcb) : ssh_ms() - c->left > 10000) {	/* ...and left */
@@ -498,6 +526,7 @@ void net_poll(void)
 	radio_poll();
 	for (int i = 0; i < NSLOT; i++) ssh_service(&conn[i], i);
 	for (int i = 0; i < NWEB; i++) web_poll(&web[i]);
+	in_poll();
 	if (!want_wifi) return;
 	st = link_state();
 	if (st == CYW43_LINK_UP && !services) {
@@ -642,6 +671,7 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strncmp(q, "ping ", 5)) return echo_send(q + 5);
 	if (!strcmp(q, "pinged")) { if (echo.sent) strcpy(r, "-"); else sprintf(r, "%lu %u", (unsigned long)echo.took, echo.ttl); return 0; }
 	if (!strncmp(q, "dial ", 5)) return out_dial(q + 5, r);
+	if (!strncmp(q, "accept ", 7)) return in_accept(q + 7, r);
 	if (!strncmp(q, "line ", 5)) {		/* state of a call; the first question lets the data through */
 		int i = q[5] - '1'; if (i < 0 || i >= NSLOT || conn[i].kind != OUT || !conn[i].s) return -9;
 		struct conn *c = &conn[i]; struct port *p = &mbx->port[1 + i]; c->ready = true;

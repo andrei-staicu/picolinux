@@ -30,6 +30,7 @@
 struct port {				/* ring sizes are powers of two; counters run free */
 	volatile unsigned int out_w, out_r, in_w, in_r, open, stall, used, eof;	/* stall: Linux waits for room; used: a program has it open; eof: no more input */
 	volatile unsigned int size;	/* of the terminal: columns, rows << 16; 0 when unknown */
+	volatile unsigned int gone;	/* the other side of a connection to a server has vanished: hang up */
 	unsigned int osz, isz;
 	unsigned char *out, *in;
 };
@@ -62,6 +63,7 @@ struct shm {
 	struct sess sess[NSLOT];
 	volatile unsigned int cmd, a0, a1, a2, parked, wake, epoch, attached;
 	volatile unsigned int safe;		/* three restarts after errors in a row */
+	volatile unsigned int heard;		/* counts connections that came in for servers */
 	volatile unsigned int ping, pong;	/* core 1 asks once a second, Linux must echo */
 	volatile int cmd_ret;
 	void (*park)(void);		/* in RAM: holds Linux while flash is busy */
