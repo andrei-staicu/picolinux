@@ -13,6 +13,7 @@ link() { # NAME STACK SOURCES..
 link sh 3584 tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c pack.c sftp.c pkg.c daemon.c mcp.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c
 link init 2400 initapp.c init.c
 link cc 16384 -DAPPS -I../picolyne/src ../cc/apps.c ../picolyne/src/gen.c ../cc/c.c ../picolyne/src/picolyne.c ../cc/awk.c text.c; ln $R/bin/cc $R/bin/picolyne; ln $R/bin/cc $R/bin/awk
+link weblyne 5120 web/weblyne.c	# the browser; curl fetches for it
 mkdir -p $R/usr/include $R/usr/lib; cp -r ../libc/include/* $R/usr/include/; cp $O/libc.names $R/usr/lib/
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | grep -v other_main | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
 cp -r etc share/* $S/; cp ../picolyne/examples/* $S/examples/; sed -i "s/@VERSION@/$VERSION/" $S/os-release; chmod 755 $S/examples/*.sh $S/etc/rc.local
