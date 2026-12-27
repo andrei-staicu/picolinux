@@ -3,3 +3,5 @@ NAME="PicoLinux"
 VERSION_ID="@VERSION@"
 VERSION="@VERSION@"
 ID=picolinux
+VENDOR_NAME="Andrei-Alexandru Staicu"
+HOME_URL="https://github.com/andrei-staicu/picolinux"

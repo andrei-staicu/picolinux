@@ -69,7 +69,7 @@ enum { DISCONNECT = 1, IGNORE, UNIMPLEMENTED, DEBUG, SERVICE_REQUEST, SERVICE_AC
 	AUTH_REQUEST = 50, AUTH_FAILURE, AUTH_SUCCESS, KEY_OK = 60, GLOBAL_REQUEST = 80, REQUEST_SUCCESS, REQUEST_FAILURE, CHANNEL_OPEN = 90, OPEN_CONFIRM,
 	OPEN_FAILURE, WINDOW_ADJUST, CHANNEL_DATA, CHANNEL_EXT, CHANNEL_EOF, CHANNEL_CLOSE, CHANNEL_REQUEST, CHANNEL_SUCCESS, CHANNEL_FAILURE };
 enum { S_VERSION, S_KEXINIT, S_ECDH, S_NEWKEYS, S_RUN };
-#define IDENT "SSH-2.0-PicoLinux_1.7"
+#define IDENT "SSH-2.0-PicoLinux_1.8"
 
 static uint8_t tx[SSH_TX]; static size_t tn;	/* one packet at a time, shared by all sessions */
 static void b(uint8_t v) { if (tn < SSH_TX - 32) tx[tn++] = v; }
@@ -158,7 +158,7 @@ static void derive(uint8_t out[64], const uint8_t *k, size_t kn, const uint8_t h
 static void on_ecdh(struct ssh *s, const uint8_t *p, size_t n)
 {
 	struct rd r = { p + 1, p + n, false }; uint32_t l; const uint8_t *qc = gs(&r, &l);
-	uint8_t sk[32], qs[32], k[32], mk[37], h[32], sig[64], z = 0; size_t mn, i;
+	uint8_t sk[32], qs[32], k[32], mk[37], h[32], sig[64], out[64], z = 0; size_t mn, i;
 	if (r.bad || l != 32) { bye(s, 3, "bad key exchange"); return; }
 	ssh_rand(sk, 32);
 	crypto_x25519_public_key(qs, sk); crypto_x25519(k, sk, qc); crypto_wipe(sk, 32);
@@ -173,10 +173,10 @@ static void on_ecdh(struct ssh *s, const uint8_t *p, size_t n)
 	if (!s->have_sid) memcpy(s->sid, h, 32), s->have_sid = true;
 	crypto_ed25519_sign(sig, ssh_host_key, h, 32);
 	str(qs, 32); u32(4 + 11 + 4 + 64); cstr("ssh-ed25519"); str(sig, 64); send(s);
-	derive(s->next_in, mk, mn, h, 'C', s->sid); derive(s->next_out, mk, mn, h, 'D', s->sid);
+	derive(s->next_in, mk, mn, h, 'C', s->sid); derive(out, mk, mn, h, 'D', s->sid);
 	crypto_wipe(k, 32); crypto_wipe(mk, sizeof mk);
 	begin(NEWKEYS); send(s);
-	memcpy(s->key_out, s->next_out, 64); s->enc_out = true; if (s->strict) s->seq_out = 0;
+	memcpy(s->key_out, out, 64); crypto_wipe(out, 64); s->enc_out = true; if (s->strict) s->seq_out = 0;
 	s->state = S_NEWKEYS;
 }
 
@@ -203,7 +203,7 @@ static void on_key(struct ssh *s, const uint8_t *p, struct rd *r)
 	}
 	if (!has_sig) { begin(KEY_OK); str(a, al); str(k, kl); send(s); return; }
 	g = gs(r, &gl);
-	if (!r->bad && gl == 83 && !memcmp(g, HEAD "\x40", 19) && signed_by(k + 19, g + 19, s, p, end - p)) auth_ok(s); else auth_wrong(s);
+	if (!r->bad && gl == 83 && !memcmp(g, HEAD "\x40", 19) && signed_by(k + 19, g + 19, s, p, end - p)) s->only = ssh_only(k + 19), auth_ok(s); else auth_wrong(s);
 }
 static void on_auth(struct ssh *s, const uint8_t *p, size_t n)
 {
@@ -224,6 +224,12 @@ static void on_request(struct ssh *s, const uint8_t *p, size_t n)
 {
 	struct rd r = { p + 1, p + n, false }; uint32_t l, k; const uint8_t *t, *c; bool want, ok = false;
 	g32(&r); t = gs(&r, &l); want = g8(&r);
+	if (s->only) {		/* whatever was asked for, the command of the key runs */
+		if (!s->started && (is(t, l, "shell") || is(t, l, "exec") || is(t, l, "subsystem"))) ok = s->started = true;
+		if (want) { begin(ok ? CHANNEL_SUCCESS : CHANNEL_FAILURE); u32(s->peer_chan); send(s); }
+		if (ok) { char only[] = "sshkey run 0"; only[11] += s->only; ch_start(s, only, 12); }
+		return;
+	}
 	if (is(t, l, "pty-req")) { gs(&r, &k); l = g32(&r); k = g32(&r); s->pty = ok = !r.bad; ch_size(s, l, k); l = 7; }
 	else if (is(t, l, "shell") && !s->started) { ok = s->started = true; }
 	else if (is(t, l, "exec") && !s->started) { c = gs(&r, &k); if (!r.bad && k && k < 600) { ok = s->started = true; } }
@@ -252,7 +258,7 @@ static void on_packet(struct ssh *s, const uint8_t *p, size_t n)
 	if (p[0] == ECDH_INIT && s->state == S_ECDH) { if (s->skip_guess) { s->skip_guess = false; return; } on_ecdh(s, p, n); return; }
 	if (p[0] == NEWKEYS && s->state == S_NEWKEYS) {
 		memcpy(s->key_in, s->next_in, 64); s->enc_in = true; if (s->strict) s->seq_in = 0;
-		crypto_wipe(s->next_in, 64); crypto_wipe(s->next_out, 64); s->state = S_RUN; return;
+		crypto_wipe(s->next_in, 64); s->state = S_RUN; return;
 	}
 	if (s->state != S_RUN || !s->enc_in) { bye(s, 2, "unexpected message"); return; }
 	switch (p[0]) {
@@ -282,6 +288,12 @@ static void on_packet(struct ssh *s, const uint8_t *p, size_t n)
 	begin(UNIMPLEMENTED); u32(s->seq_in - 1); send(s);
 }
 
+size_t ssh_refusal(const char *why, const uint8_t **p)
+{
+	size_t n = strlen(IDENT) + 2, len, pad; uint8_t *q = tx + n;
+	begin(DISCONNECT); u32(12); cstr(why); cstr(""); pad = 8 - tn % 8; if (pad < 4) pad += 8; memset(tx + tn, 0, pad); len = tn - 4 + pad; wr32(tx, len); tx[4] = pad;
+	memmove(q, tx, 4 + len); memcpy(tx, IDENT "\r\n", n); *p = tx; return n + 4 + len;
+}
 void ssh_open(struct ssh *s, int slot)
 {
 	memset(s, 0, sizeof *s); s->slot = slot; s->born = ssh_ms();
@@ -290,7 +302,7 @@ void ssh_open(struct ssh *s, int slot)
 size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n)
 {
 	size_t used = 0;
-	while (used < n && !s->dead && !s->fail_due && ssh_room(s) >= 700) {
+	while (used < n && !s->dead && !s->fail_due && ssh_room(s) >= 400) {
 		if (s->state == S_VERSION) {
 			uint8_t c = d[used++];
 			if (c != '\n') { if (s->rlen >= 255) { s->dead = true; break; } s->rx[s->rlen++] = c; continue; }
@@ -328,18 +340,18 @@ size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n)
 }
 void ssh_poll(struct ssh *s)
 {
-	size_t n; int st;
+	size_t n, room; int st;
 	if (s->dead) return;
 	if (!s->authed && ssh_ms() - s->born > 60000) { bye(s, 2, "login timeout"); return; }
 	if (s->fail_due && (int32_t)(ssh_ms() - s->fail_at) >= 0) {
 		s->fail_due = false; if (s->tries >= 4) { bye(s, 2, "too many attempts"); return; } auth_fail(s);
 	}
-	if (!s->started || s->state != S_RUN || s->sent_close || ssh_room(s) < SSH_TX + 200) return;
+	if (!s->started || s->state != S_RUN || s->sent_close || (room = ssh_room(s)) < 420) return;
 	/* give the client back the room the shell has freed */
 	n = ch_room(s);
 	if (n > s->my_win && n - s->my_win >= 128) { begin(WINDOW_ADJUST); u32(s->peer_chan); u32(n - s->my_win); send(s); s->my_win = n; }
 	st = ch_exit(s);
-	n = s->peer_win < SSH_CHUNK ? s->peer_win : SSH_CHUNK; if (n > s->peer_max) n = s->peer_max;
+	room = room - 120 < SSH_CHUNK ? room - 120 : SSH_CHUNK; n = s->peer_win < room ? s->peer_win : room; if (n > s->peer_max) n = s->peer_max;
 	if (n) {
 		size_t got = ch_get(s, tx + 5 + 9, n);
 		if (got) { begin(CHANNEL_DATA); u32(s->peer_chan); u32(got); tn += got; s->peer_win -= got; send(s); return; }

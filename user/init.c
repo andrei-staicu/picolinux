@@ -64,13 +64,21 @@ static void network(void)
 	memcpy(b, "pwhash ", 8); if ((n = load("/etc/ssh_password", b + 7, 97)) == 96) pico(b, NULL, 0);
 	if ((n = sys(NR_open, "/etc/ssh_keys", 0, 0)) >= 0) {
 		memcpy(b, "sshkey 0 ", 10);
-		for (; sys(NR_read, n, b + 9, KEYREC) == KEYREC; b[7]++) b[73] = 0, pico(b, NULL, 0);
+		for (; sys(NR_read, n, b + 9, KEYREC) == KEYREC; b[7]++) b[73] = b[74] == '!' ? '!' : 0, b[74] = 0, pico(b, NULL, 0);	/* ! means that a command follows, see sshkey */
 		sys(NR_close, n);
 	}
 	memcpy(b, "country ", 9); if (load("/etc/country", b + 8, 3) == 2) pico(b, NULL, 0);
 	memcpy(b, "join\n", 6); if ((n = load("/etc/wifi", b + 5, 100)) > 0) pico(b, NULL, 0);
 	if (spare("/etc/web")) pico("web 1", NULL, 0);
 	memset(b, 0, sizeof b);
+}
+/* A terminal has gone: everything that was started there hears of it, also programs in the background and those
+ * that a program has put aside. nohup makes one stay. */
+static void __attribute__((noinline)) hangup(int sid)
+{
+	char d[256]; long r, o; int fd = sys(NR_open, "/proc", 0, 0);
+	while ((r = sys(NR_getdents64, fd, d, sizeof d)) > 0) for (o = 0; o < r; ) { struct dirent64 *e = (void *)(d + o); int pid = num(e->name, NULL); o += e->reclen; if (pid > 1 && sys(147, pid) == sid) sys(NR_kill, pid, 1), sys(NR_kill, pid, 18); }
+	sys(NR_close, fd);
 }
 /* ---- services: every executable file in /etc/init.d ---- */
 static u32 uptime(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return t.s; }
@@ -199,7 +207,7 @@ int init_main(int c, char **v)
 				RING_CORE1();
 			} else if (s->hup) {
 				s->hup = 0;
-				if (spid[i]) sys(NR_kill, -spid[i], 1), sys(NR_kill, -spid[i], 9); else if (s->st) s->st = 3, RING_CORE1();
+				if (spid[i]) hangup(spid[i]), sys(NR_kill, -spid[i], 9); else if (s->st) s->st = 3, RING_CORE1();
 			}
 		}
 		if (mbx->epoch) { t.s = mbx->epoch; t.ns = 0; mbx->epoch = 0; sys(NR_clock_settime, 0, &t); }

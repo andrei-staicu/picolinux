@@ -27,7 +27,6 @@
 #define usb	(&mbx->port[0])
 #define BACKLOG	2048u
 _Static_assert(sizeof(struct shm) <= 4096, "mailbox must fit SCRATCH_X");
-void net_init_ports(void);
 
 #define core1_stack ((uint32_t *)SRAM_SCRATCH_Y_BASE)	/* all 4 KB */
 static char backlog[BACKLOG];
@@ -288,7 +287,6 @@ static void __attribute__((noreturn, noinline, used)) start(void)
 	usb->out = mbx->out0; usb->osz = sizeof mbx->out0;
 	usb->in = mbx->in0; usb->isz = sizeof mbx->in0;
 	usb->open = 1;
-	net_init_ports();
 	mbx->park = park;
 	mbx->magic = SHM_MAGIC;
 	multicore_launch_core1_with_stack(core1_main, core1_stack, 4096);

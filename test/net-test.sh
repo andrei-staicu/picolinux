@@ -32,13 +32,15 @@ ok "wrong password refused" "$(sshpass -p wrong ssh $O -o NumberOfPasswordPrompt
 for i in 1 2; do ssh-keygen -q -t ed25519 -N '' -C "tester $i" -f $W/id$i; done; $S sshkey add < $W/id1.pub > /dev/null
 K="ssh $O -o BatchMode=yes -o IdentitiesOnly=yes"; ok "login with a key" "$($K -i $W/id1 root@$IP echo in)" in
 $K -i $W/id2 root@$IP true 2>/dev/null; ok "unknown key refused" $? 255
-if [ "$PART" != 2 ]; then	# PART=1 and PART=2 do one half each
+$S sshkey add --only "'cat /etc/hostname'" < $W/id2.pub > /dev/null; ok "a key tied to a command" "$(for c in 'echo no' '' 'sh -c id'; do echo id | $K -i $W/id2 root@$IP $c 2>/dev/null; done; echo pwd | sftp -i $W/id2 -o BatchMode=yes -o IdentitiesOnly=yes $O root@$IP 2>&1 | grep -c Connected; $S 'sshkey; sshkey del 2' | sed -n '2s, *$,,p')" "$(printf 'pico\npico\npico\n0\n2  only: cat /etc/hostname')"
+if [ "$PART" = 3 ]; then python3 "$D/users.py" $IP; ok "six people at once" $? 0; exit $bad; fi	# PART=1, 2 and 3 do one part each; 3 only so
+if [ "$PART" != 2 ]; then
 $S 'crash' >/dev/null 2>&1; ok "crash over SSH stays in its session" $? 139
 # the emulator runs slower than real time, so wait for the clients, not for a fixed time
 printf 'echo S1 $$; sleep 12; free; exit\n' | timeout 120 $S -tt > $W/s1 2>&1 & A=$!
 printf 'echo S2 $$; ps; sleep 12; exit\n' | timeout 120 $S -tt > $W/s2 2>&1 & B=$!
 until grep -aq 'S1 [0-9]' $W/s1 && grep -aq 'S2 [0-9]' $W/s2; do sleep 0.5; done
-$S 'echo third' >/dev/null 2>&1; ok "third session refused" $? 255; wait $A $B
+ok "a third session" "$($S 'echo third')" third; wait $A $B
 ok "session 1" "$(clean $W/s1 | grep -c '^S1 [0-9]')" 1; ok "session 2" "$(clean $W/s2 | grep -c '^S2 [0-9]')" 1
 clean $W/s1 | grep -a Mem: | tail -1
 $S 'sleep 100' & sleep 8; ok "a program running" "$($S ps | grep -c sleep)" 1; pkill -9 -f 'ssh .*sleep 100'; sleep 4
@@ -98,6 +100,8 @@ if which mosquitto > /dev/null; then
 	printf "listener 1883 $GW\nallow_anonymous true\n" > $W/mq.conf; mosquitto -c $W/mq.conf > $W/mq.log 2>&1 & M=$!; sleep 1
 	ok "mqtt" "$($S "(sleep 3; mqtt pub -h $GW -t a/b -m 'hello there'; seq 2 | mosquitto_pub -h $GW -t a/n -l; mqtt pub -h $GW -t keep -m 21.5 -r)& mqtt sub -h $GW -t 'a/#' -v -C 3; wait; mqtt sub -h $GW -t keep -C 1" | tr '\n' '|')" "a/b hello there|a/n 1|a/n 2|21.5|"; kill $M
 fi
+ok "mcp" "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_picolyne","arguments":{"program":"print 6 * 7"}}}' '{"jsonrpc":"2.0","id":3,"method":"ping"}' | (cat; sleep 8) | $S mcp | python3 -c 'import json, sys; a = [json.loads(l)["result"] for l in sys.stdin]; print(a[0]["protocolVersion"], a[1]["content"][0]["text"].split(), a[2])')" "2025-06-18 ['42', '[exit', 'code', '0]'] {}"
+if [ -n "$MCP" ]; then "$MCP" "$D/mcp_test.py" $K -i $W/id1 root@$IP mcp; ok "mcp with the official client" $? 0; fi	# MCP=python with the package mcp
 for f in hello basics tricky; do ok "cc: $f.c" "$($S "cat > /tmp/t.c; cd /tmp; cc t.c -o t && ./t" < "$D/c/$f.c" 2>&1 | diff - "$D/c/$f.out" | wc -l)" 0; done
 for f in first funcs more shared events calls dicts kinds guide moving; do ok "our language: $f" "$($S "cat > /tmp/t.lyne; cd /tmp; picolyne t.lyne; rm -f t t.c" < "$D/../picolyne/test/$f.lyne" 2>&1 | diff - "$D/../picolyne/test/$f.out" | wc -l)" 0; done
 $S 'cat > /tmp/tools.lyne' < "$D/../picolyne/test/tools.lyne"; ok "our language: modules" "$($S 'cat > /tmp/t.lyne; cd /tmp; picolyne t.lyne; rm -f t.lyne tools.lyne' < "$D/../picolyne/test/parts.lyne" 2>&1 | diff - "$D/../picolyne/test/parts.out" | wc -l)" 0
