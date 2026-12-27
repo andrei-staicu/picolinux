@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#define SSH_RX 2560		/* largest packet accepted (a client KEXINIT is ~1.6 KB) */
+#define SSH_RX 2060		/* largest packet accepted (a client KEXINIT is ~1.6 KB); the end also holds the command, see net.c */
 #define SSH_TX 1100		/* largest packet sent */
 #define SSH_CHUNK 1000		/* channel data per packet */
 
@@ -15,16 +15,17 @@ void sha256_end(struct sha256 *s, uint8_t out[32]);
 void pw_hash(uint8_t out[32], const char *pw, size_t n, const uint8_t salt[16]);
 
 struct ssh {
-	uint8_t slot, state, tries, offers;
+	uint8_t slot, state, tries, offers, only;	/* only: number of a key that may do one thing */
 	bool enc_in, enc_out, strict, skip_guess, have_sid, authed;
 	bool chan, started, eof_in, closing, sent_close, got_close, len_ok, dead, pty, fail_due;
 	uint32_t seq_in, seq_out, need, rlen;
 	uint32_t peer_chan, peer_win, peer_max, my_win, fail_at, born;
-	uint8_t key_in[64], key_out[64], next_in[64], next_out[64], sid[32];
+	uint8_t key_in[64], key_out[64], next_in[64], sid[32];
 	struct sha256 vh, kh;		/* version strings; running exchange hash */
 	uint8_t rx[SSH_RX];
 };
 void ssh_open(struct ssh *s, int slot);
+size_t ssh_refusal(const char *why, const uint8_t **p);		/* what to send instead of a session, for all to see */
 size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n);	/* returns bytes consumed */
 void ssh_poll(struct ssh *s);					/* timers, shell output, exit */
 
@@ -42,6 +43,7 @@ void ch_size(struct ssh *s, uint32_t cols, uint32_t rows);
 int ch_exit(struct ssh *s);			/* exit status, or -1 while running */
 bool ssh_check_pw(const uint8_t *pw, size_t n);
 bool ssh_check_key(const uint8_t key[32]);	/* may this ed25519 key log in? */
+int ssh_only(const uint8_t key[32]);		/* 0, or the number of a key that is tied to a command */
 const char *ssh_methods(void);			/* ways to log in, for the client */
 void ssh_rand(void *d, size_t n);
 uint32_t ssh_ms(void);

@@ -1,4 +1,4 @@
-/* lwIP sized for two SSH sessions, two calls or web requests, DHCP, DNS, NTP and mDNS in ~14 KB. */
+/* lwIP sized for eight connections, which get less room each when they are many, DHCP, DNS, NTP and mDNS in ~14 KB. */
 #ifndef LWIPOPTS_H
 #define LWIPOPTS_H
 #define NO_SYS 1
@@ -6,15 +6,15 @@
 #define LWIP_SOCKET 0
 #define LWIP_NETCONN 0
 #define MEM_ALIGNMENT 4
-#define MEM_SIZE 6900
+#define MEM_SIZE 9500
 #define MEMP_NUM_PBUF 8
 #define MEMP_NUM_UDP_PCB 5
-#define MEMP_NUM_TCP_PCB 8
+#define MEMP_NUM_TCP_PCB 12
 #define MEMP_NUM_TCP_PCB_LISTEN 2
-#define MEMP_NUM_TCP_SEG 28
+#define MEMP_NUM_TCP_SEG 48
 #define MEMP_NUM_REASSDATA 1
 #define MEMP_NUM_ARP_QUEUE 2
-#define PBUF_POOL_SIZE 10
+#define PBUF_POOL_SIZE 12
 #define TCP_MSS 536
 #define PBUF_POOL_BUFSIZE 608
 #define TCP_WND (4 * TCP_MSS)

@@ -1,3 +1,2 @@
 # Read by every login shell. For example: export EDITOR=vi
 cat /etc/motd
-alias ll='ls -l'

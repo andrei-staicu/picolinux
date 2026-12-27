@@ -1,4 +1,4 @@
-= ls
+= ls ll
 -l  one file per line, with permissions, size and date
 -a  hidden files too          -A  the same without . and ..
 -h  sizes as 1.5K, 2M         -1  one name per line
@@ -138,7 +138,7 @@ P by processor, M by memory, T by time, k asks for a number to end, space shows 
 kill PID asks a program to end, kill -9 PID ends it at once. -l lists the signals; -1 (HUP), -2 (INT, Ctrl-C),
 -19 (STOP) and -18 (CONT). killall takes the whole name, pkill a part of it.
 = free
-free is what programs can still have; buff/cache are files in /tmp. Linux manages 416 KB of the 520: the rest
+free is what programs can still have; buff/cache are files in /tmp. Linux manages 420 KB of the 520: the rest
 belongs to core 1, the USB, Wi-Fi and SSH side. A running command takes 8 KB.
 = date
 -u  in UTC      -d TIME  another time: @1700000000, '2026-05-01 12:00', 18:30        -r FILE  when it was changed
@@ -161,6 +161,13 @@ A line has  minute hour day month weekday command :
     0 0 1,15 * *       ...                              at midnight on the 1st and 15th
     @reboot  @hourly  @daily  @weekly  @monthly  @yearly
 Commands begin in /root. What they print goes to dmesg. % needs no backslash, but may have one.
+= mcp
+For AI models: an MCP client (Claude, editors, programs of your own) starts   ssh root@pico.local mcp   and gets tools
+to run commands and PicoLyne programs, read and write files, and use the pins. SSH does the encryption and the login:
+nothing else is opened. Whoever may use it is root on the board.
+--read-only   only board_status, read_file, read_pins and read_analog. Tie a key to it, because a key that may log in
+              could start a shell as well:   sshkey add --only "mcp --read-only" < id.pub
+The protocol is JSON-RPC, a message in each line. The revisions 2026-07-28 and 2024-11-05 to 2025-11-25 are spoken.
 = service systemctl
 A service is a script /etc/init.d/NAME that goes on running. init starts it with the word "start", and again when it
 fails (after 1, 2, 4.. 64 seconds); one that ends without an error is done. What it prints goes to dmesg.
@@ -190,7 +197,7 @@ curl prints what it gets.   -o FILE, -O  into a file     -d TEXT  sends a form; 
 -H 'Name: value'  a line for the header     -u NAME:PASSWORD     -i  shows the header     -I  only the header
 -f  an error is an error     -L  follows     -s  no words     -k  as above
 Example: curl -H 'Content-Type: application/json' -d '{"t": 21}' http://192.168.1.5/api
-Two connections to other computers fit at the same time, more when nobody is logged in over SSH.
+Eight connections fit at the same time: people over SSH (six at most), web pages, and calls such as this one.
 = mqtt mosquitto_pub mosquitto_sub
 pub  -t TOPIC -m TEXT    -r  the server keeps it for those who come later     -l  a message for each line of the input
      -s  the whole input is the message
@@ -210,6 +217,7 @@ nc HOST PORT < request     After the input has ended it stays until the other si
 = passwd sshkey
 passwd sets the password for SSH, which is off until then. sshkey add < id_ed25519.pub lets a key in; passwd off
 then turns the password off. sshkey lists the keys, sshkey del N removes one.
+sshkey add --only "mcp --read-only" < key.pub   a key that can do this one thing and nothing else
 = web
 on           http://NAME.local for everybody on the network, without a password
 on 15 16     and lets the page switch the pins 15 and 16
