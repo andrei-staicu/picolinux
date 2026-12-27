@@ -1,0 +1,5 @@
+version 1.0
+text Everything for a robot: parts, a base with two wheels, ROS 2
+needs robot-parts rover ros
+system 1.11
+file README share/robot/README

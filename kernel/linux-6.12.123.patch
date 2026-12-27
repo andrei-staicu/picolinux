@@ -999,6 +999,21 @@ index 7047e3609..40657fb38 100644
  	[CPUHP_OFFLINE] = {
  		.name			= "offline",
  		.startup.single		= NULL,
+diff --git a/kernel/fork.c b/kernel/fork.c
+index c46e7fbf1..b986bc1cf 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -2173,6 +2173,10 @@ __latent_entropy struct task_struct *copy_process(
+ 	const u64 clone_flags = args->flags;
+ 	struct nsproxy *nsp = current->nsproxy;
+ 
++#ifdef CONFIG_PICOLINUX_RP2350
++	if (!(clone_flags & CLONE_VM) && !args->kthread)	/* without an MMU a copy would have no memory at all */
++		return ERR_PTR(-EINVAL);
++#endif
+ 	/*
+ 	 * Don't allow sharing the root directory with processes in a different
+ 	 * namespace
 diff --git a/kernel/irq/proc.c b/kernel/irq/proc.c
 index 2ad08b9a4..04e40497e 100644
 --- a/kernel/irq/proc.c
