@@ -29,6 +29,8 @@ export class Cyw43 {
     g[25].addListener(() => this.select(!!g[25].outputEnable && !g[25].outputValue));
     g[29].addListener((s: number) => { if (s === 1) this.clock(); });
   }
+  /** What waits, for a look at a board that no longer answers. */
+  state() { return `${this.queue.length} frames wait, first ${this.queue[0]?.length ?? 0} bytes, interrupts ${this.f0[4]}/${this.f0[6]}, line ${this.lastLine}, joined ${this.joined?.ssid ?? 'nothing'}`; }
   private now() { return this.mcu.clock.nanos / 1000; }
   private alarm: any;
   private arm() { const t = Math.min(...this.later.map((x) => x.t)); if (t < Infinity) this.alarm.schedule(Math.max(0, t - this.now()) * 1000 + 10); }
