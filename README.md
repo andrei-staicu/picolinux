@@ -378,5 +378,7 @@ PicoLinux and [PicoLyne](picolyne/README.md) are created by [Andrei-Alexandru St
 - [pico-rv32ima](https://github.com/tvlad1234/pico-rv32ima): Linux inside a RISC-V emulator on a Pico, needs external RAM
 - [pico-linux](https://github.com/ElectroBoy404NotFound/pico-linux): based on it, for the first Pico, with an SD card and external RAM. Not related to this project, in spite of the similar name
 
-## Licenses of the parts
-Linux and the changes to it: GPL-2.0. pico-sdk and lwIP: BSD-3-Clause. Monocypher: BSD-2-Clause or CC0. The CYW43 radio firmware has its own license, see `lib/cyw43-driver` in pico-sdk. The digit network was trained on MNIST (Yann LeCun, Corinna Cortes).
+## License
+PicoLinux and PicoLyne are free software under the [GNU General Public License, version 2](LICENSE). The programs that you write in PicoLyne are yours: what the compiler puts into them of its own sets no condition on how you share them. One more permission: the boot stage (`boot/`, with `kernel/shm.h`) may be combined with pico-sdk and the CYW43 driver, and the result shared, under the licenses that those have.
+
+The parts by others keep their licenses. Linux and the changes to it: GPL-2.0. pico-sdk and lwIP: BSD-3-Clause. Monocypher: BSD-2-Clause or CC0. The CYW43 driver and the firmware of the radio: the license in `lib/cyw43-driver/LICENSE.RP` of pico-sdk, for chips by Raspberry Pi only. The digit network was trained on MNIST (Yann LeCun, Corinna Cortes).
