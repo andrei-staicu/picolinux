@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Small scripts for the shell and the text tools, from cases.txt.
-cases.py script        one script that runs them all, for the board; cases.out has the right answers
+cases.py script [0|1]  one script that runs them all or one half, for the board; cases.out has the right answers
 cases.py compare RUN   runs each with `RUN -c TEXT` and with bash, and shows what differs (see pc.sh)"""
 import base64, os, re, shutil, subprocess, sys
 D = os.path.dirname(os.path.abspath(__file__)); src = open(D + '/cases.txt').read().split('\n'); cases = []; i = 0
@@ -17,7 +17,9 @@ while i < len(src):			# a case is a line, with its here documents and open quote
     cases.append('\n'.join(block))
 if sys.argv[1] == 'script':
     print("echo r:x:y:z > /etc/passwd2; cd /tmp")
+    half = sys.argv[2:]		# 0 or 1: only that half, for the script lies in the board's memory twice, as a file and in the shell
     for n, c in enumerate(cases):
+        if half and (n >= len(cases) // 2) != (half[0] == '1'): continue
         b = base64.b64encode((c + '\n').encode()).decode()
         print(f"echo '=== {n}'; rm -rf w; mkdir w; cd w; printf 'one\\ntwo\\n' > t1; : > ../c")
         for k in range(0, len(b), 600): print(f"echo {b[k:k + 600]} >> ../c")

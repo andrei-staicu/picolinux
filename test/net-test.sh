@@ -69,7 +69,7 @@ ok "ping" "$($S "ping -c 2 $GW" | grep -c 'time=')" 2; ok "names" "$($S 'nslooku
 (cd $W && exec python3 -m http.server 8123 --bind $GW > /dev/null 2>&1) & H=$!; sleep 1
 $S "cd /tmp; wget -q http://$GW:8123/bin; cat bin; rm bin" | cmp - $W/bin; ok "wget" $? 0; $S "curl -s http://$GW:8123/bin" | cmp - $W/bin; ok "curl" $? 0; kill $H; pkill -f 'http.server 8123'
 fi; [ "$PART" != 1 ] || exit $bad
-ok "the shell and the text tools" "$(python3 "$D/cases.py" script | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null; rm cases' | diff - "$D/cases.out" | wc -l)" 0
+ok "the shell and the text tools" "$(for i in 0 1; do python3 "$D/cases.py" script $i | $S 'cat > /tmp/cases; cd /tmp; sh cases 2>/dev/null; rm cases'; done | diff - "$D/cases.out" | wc -l)" 0
 python3 - $W $GW <<'P'	# from yesterday on: the simulated board's clock falls behind
 import datetime as d, ipaddress, sys
 from cryptography import x509; from cryptography.hazmat.primitives import hashes, serialization as z; from cryptography.hazmat.primitives.asymmetric import ec

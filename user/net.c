@@ -285,7 +285,7 @@ static int lookup(const char *name, char *ip)		/* 0 or a negative error */
 }
 long datagram(const char *host, u32 port, const void *d, u32 n)	/* sent, or a negative error; no more than MAXUDP bytes */
 {
-	static char ip[20]; static const char *for_; char q[244], *p = q + 4; u32 v[2] = { port, n }, i, l; long r; int fd;
+	char *const ip = scratch + 1880; static const char *for_; char q[244], *p = q + 4; u32 v[2] = { port, n }, i, l; long r; int fd;
 	if (for_ != host) { if ((r = lookup(host, ip)) < 0) return r; for_ = host; }
 	memcpy(q, "udp ", 4); l = strlen(ip); memcpy(p, ip, l); p += l;
 	for (i = 0; i < 2; i++) { char b[11], *e = b + 11; u32 x = v[i]; do *--e = '0' + x % 10; while (x /= 10); *p++ = ' '; memcpy(p, e, b + 11 - e); p += b + 11 - e; }
