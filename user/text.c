@@ -413,15 +413,20 @@ int tail_main(int c, char **v)
 {
 	int by = 0, plus = 0, follow = 0, i = 0, r, ret = 0, hdr = 0; u32 n = count(&c, &v, &by, &plus, &follow), len, room, k, m, at = 0; long w; struct stat64 st;
 	while ((r = input(c, v, &i))) {
-		char *b; int whole = plus; if (r < 0) { ret = 1; continue; }
+		char *b; int ch; if (r < 0) { ret = 1; continue; }
 		if (c > 1) pf("%s==> %s <==\n", hdr++ ? "\n" : "", v[i - 1]), flush();
-		if (sys(197, rfd, &st) >= 0 && ISREG(st.mode) && (whole = 1) && !plus) {	/* a file: only its end is read */
-			u32 back = by ? n : 65536; if ((u32)st.size > back) sys(NR_lseek, rfd, (u32)st.size - back, 0);
+		if (plus) { for (m = n ? n - 1 : 0; m && (ch = gc()) >= 0; ) if (by || ch == '\n') m--; while ((ch = gc()) >= 0) pc(ch); flush(); at = (u32)sys(NR_lseek, rfd, 0, 1); continue; }
+		if (sys(197, rfd, &st) >= 0 && ISREG(st.mode)) {	/* a file is read from its end, piece by piece */
+			u32 size = (u32)st.size, off = size; if (by) off = size > n ? size - n : 0;
+			else for (m = n; m && off; ) {
+				u32 k2 = off > 1024 ? 1024 : off; sys(NR_lseek, rfd, off - k2, 0); if (sys(NR_read, rfd, scratch, k2) != (long)k2) break;
+				for (k = k2; k; k--) if (scratch[k - 1] == '\n' && off - k2 + k != size && !--m) break;
+				off -= k2 - k;
+			}
+			sys(NR_lseek, rfd, off, 0); while ((w = sys(NR_read, rfd, scratch, 1024)) > 0) sys(NR_write, 1, scratch, w); at = (u32)sys(NR_lseek, rfd, 0, 1); continue;
 		}
-		if (!(b = whole ? readall(rfd, &len, &room) : ending(rfd, &len, &room, n, by))) return fail(c ? v[i - 1] : "standard input", 12);
-		if (plus) { for (k = 0, m = n ? n - 1 : 0; k < len && m; k++) if (by || b[k] == '\n') m--; }
-		else k = last_ones(b, len, n, by);
-		for (; k < len && (w = sys(NR_write, 1, b + k, len - k)) > 0; k += w) ;
+		if (!(b = ending(rfd, &len, &room, n, by))) return fail(c ? v[i - 1] : "standard input", 12);
+		for (k = last_ones(b, len, n, by); k < len && (w = sys(NR_write, 1, b + k, len - k)) > 0; k += w) ;
 		sys(NR_munmap, b, room); at = (u32)sys(NR_lseek, rfd, 0, 1);
 	}
 	if (follow && c == 1 && !ret) {

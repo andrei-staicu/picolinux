@@ -105,7 +105,7 @@ The words of a command complete with Tab (`wifi j`Tab), `man NAME` explains the 
     nc -z 192.168.1.5 20-25; echo hi | nc -u 192.168.1.5 7777
 
 ### A browser in the terminal
-    weblyne                               # a start page; g asks for an address or for words to search
+    weblyne                               # a start page; g asks for an address or for words to look up in Wikipedia
     weblyne https://www.kernel.org
     weblyne -d page.html | grep -i pico   # the page as text, for scripts
 
