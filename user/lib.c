@@ -27,14 +27,27 @@ u32 num(const char *s, const char **end)
 	if (end) *end = s;
 	return v;
 }
-static char obuf[192]; static u32 on; u8 ofd = 1;
+/* A file in flash gets whole pages: each write is a record there, with a head of its own, and takes as long as 1 KB of data. */
+int isfile(int fd) { struct stat64 st; return sys(197, fd, &st) >= 0 && ISREG(st.mode); }
+static char *page4(void) { long m = sys(NR_mmap2, 0, 4096, 3, 0x22, -1, 0); return BADPTR(m) ? NULL : (char *)m; }
+static char *gb; static u32 gn;
+long gather(int fd, const char *p, u32 n)	/* n bytes for this file; p NULL: that was all for now. 0, or what went wrong */
+{
+	long r; if (!p) { r = gn ? sys(NR_write, fd, gb, gn) : 0; n = gn; gn = 0; return r == (long)n ? 0 : r < 0 ? r : -28; }
+	if (!gb && !(gb = page4())) return (r = sys(NR_write, fd, p, n)) == (long)n ? 0 : r < 0 ? r : -28;
+	while (n) { u32 k = 4096 - gn; if (k > n) k = n; memcpy(gb + gn, p, k); gn += k; p += k; n -= k; if (gn == 4096 && (r = gather(fd, NULL, 0))) return r; }
+	return 0;
+}
+static char obuf_[192], *obuf = obuf_; static u32 on, osize = sizeof obuf_; static long oerr; u8 ofd = 1;
 void flush(void)
 {
-	u32 i = 0; long r;
+	u32 i = 0; long r = 0;
 	while (i < on && (r = sys(NR_write, ofd, obuf + i, on - i)) > 0) i += r;
+	if (i < on && ofd == 1 && r != -32 && r != -4) oerr = r ? r : -28;
 	on = 0;
 }
-void pc(int c) { obuf[on++] = c; if (on == sizeof obuf) flush(); }
+static void full(void) { char *m; if (osize == sizeof obuf_ && ofd == 1 && isfile(1) && (m = page4())) memcpy(m, obuf, on), obuf = m, osize = 4096; else flush(); }
+void pc(int c) { obuf[on++] = c; if (on == osize) full(); }
 void ps(const char *s) { while (*s) pc(*s++); }
 void pf(const char *f, ...)
 {
@@ -157,7 +170,7 @@ int cmain(int argc, char **argv, char **envp)
 		for (q = pins; *q && strcmp(q, me); q += strlen(q) + 1) ;
 		if (*q) { for (k = sys(205, 8, g), i = 0; i < k && g[i] != 997; i++) ; if (i >= k) return bad("only root and members of the group gpio may use the pins"); }
 	}
-	r = APP_RUN(a)(argc, argv); flush();
+	r = APP_RUN(a)(argc, argv); flush(); if (oerr) { long e = oerr; oerr = 0; fail("standard output", e); if (!r) r = 1; }
 	/* let the terminal take the last bytes before it is closed */
 	if (sys(NR_ioctl, 1, 0x540f, &fg) >= 0 && fg == sys(NR_getpgid, 0)) sys(NR_ioctl, 1, 0x5409, 1);
 	return r;

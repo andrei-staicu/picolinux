@@ -16,7 +16,7 @@ struct state { u8 bold, in, pre, head; u16 item; u8 code; };
 struct line { u32 at; struct state s; };
 struct place { u32 hash, at; };	/* where an id stands, for addresses with # */
 static struct page {
-	char *txt[NPAGE], *str; u32 n, nstr, npages, nl, title_n;
+	char *txt[NPAGE], *str; u32 n, nstr, npages, nl, title_n, main;
 	struct item *items, *last; struct form *forms, *lastf; u16 nitem, nform;
 	struct place *ids; u32 nids;
 	struct line *rows[16]; u32 nrow, wide;	/* 512 lines in each */
@@ -167,6 +167,7 @@ static void tag(void)
 	if (*t == '/') end = 1, t++; for (k = 0; t[k] && t[k] != ' ' && t[k] != '/' && k < 11; k++) n[k] = low(t[k]); n[k] = 0; if (!k) return;
 	if (!end && (attr("id", v, 200) || (n[0] == 'a' && !n[1] && attr("name", v, 200))) && (P->ids || (P->ids = more2()))) { if (P->nids < 1024) P->ids[P->nids].hash = hash(v), P->ids[P->nids++].at = P->n; }
 	if (!end && among("script style template svg math iframe object audio video canvas noembed", n)) { if (P->ntag && P->tag[P->ntag - 1] == '/' && (n[0] == 's' || n[0] == 'm')) return; copy((char *)P->skip, n, 9); P->st = 3; P->amp = 0; return; }
+	if (!end && !P->main && (!strcmp(n, "main") || (attr("role", v, 8) && same(v, "main")))) P->main = P->n;	/* where the page itself begins, behind its menus */
 	if (!strcmp(n, "title")) { P->title_on = !end && !P->title_n; return; }
 	if (!strcmp(n, "body")) { P->title_on = 0; return; }
 	if (!strcmp(n, "base")) { if (attr("href", v, URLLEN)) { resolve(w, P->url, v); copy(P->base, w, URLLEN); } return; }
@@ -312,9 +313,9 @@ static void bottom(const char *s) { if (!tty_) return; pf("\033[%u;1H\033[0;48;5
 static int draw(void);
 static int key(int ms_);
 static void begin(const char *url) { drop(); if (!(P = get(sizeof *P))) { P = NULL; return; } copy(P->url, url, URLLEN); copy(P->base, url, URLLEN); P->html = 1; cur = -1; top = 0; }
-static const char start[] = "<title>WebLyne</title><h1>WebLyne</h1><p>A small browser for the terminal: text, links and forms, without JavaScript.<p><b>g</b> asks for an address or for words to search, <b>Tab</b> goes from link to link, <b>Enter</b> follows, <b>b</b> goes back, <b>m</b> keeps a page in this list, <b>h</b> tells the rest."
-	"<h2>Pages</h2><ul><li><a href=https://en.wikipedia.org/wiki/Main_Page>Wikipedia</a><li><a href=https://text.npr.org/>NPR, news as text</a><li><a href=https://www.kernel.org/>The Linux kernel</a><li><a href=https://www.raspberrypi.com/documentation/microcontrollers/>Raspberry Pi microcontrollers</a>";
-static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link or field; n p do the same\nEnter, right     follows a link, changes a field, presses a button\nb, left          back\ng                an address, or words to search with DuckDuckGo\n/ and .          finds a text, finds it again\n] and [          the next heading, the one before\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page, or takes it out again\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
+static const char start[] = "<title>WebLyne</title><h1>WebLyne</h1><p>A small browser for the terminal: text, links and forms, without JavaScript.<p><b>g</b> asks for an address or for words to look up in Wikipedia, <b>Tab</b> goes from link to link, <b>Enter</b> follows, <b>b</b> goes back, <b>m</b> keeps a page in this list, <b>h</b> tells the rest."
+	"<form action=https://wiby.me/><p>Search small, simple pages with Wiby: <input name=q> <input type=submit value=Search></form><h2>Pages</h2><ul><li><a href=https://en.wikipedia.org/wiki/Main_Page>Wikipedia</a><li><a href=https://text.npr.org/>NPR, news as text</a><li><a href=https://www.kernel.org/>The Linux kernel</a><li><a href=https://www.raspberrypi.com/documentation/microcontrollers/>Raspberry Pi microcontrollers</a>";
+static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link or field; n p do the same\nEnter, right     follows a link, changes a field, presses a button\nb, left          back\ng                an address, or words to look up in Wikipedia\n/ and .          finds a text, finds it again\n] and [          the next heading, the one before\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page, or takes it out again\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
 #define MARKS "/root/.bookmarks"
 static void inside(const char *s) { while (*s && !P->full) feed(*s++); }
 static void marks(void) { int fd = sys(NR_open, MARKS, 0, 0); char c; if (fd < 0) return; while (sys(NR_read, fd, &c, 1) == 1) feed(c); sys(NR_close, fd); }
@@ -406,6 +407,7 @@ static void visit(const char *url, const char *post, int remember)
 	char u[URLLEN + 4]; copy(u, url, URLLEN);
 	if (remember && P) push();
 	load_page(u, post); if (P && !post && strchr(u, '#')) { char note[100]; copy(note, P->note, 100); place(P->url); if (note[0]) copy(P->note, note, 100); }
+	else if (P && P->main && P->main < P->n) { int r = row_of(P->main); if (r > (H - 2) / 2) { top = r; if (!P->note[0]) copy(P->note, "the menus of this page are above", 90); } }
 }
 static void send_form(struct item *by)
 {
@@ -436,7 +438,7 @@ static void address(char *b)	/* what was typed: an address, a file, or words to 
 {
 	char u[URLLEN + 4]; u32 n; struct stat64 st; if (!b[0]) return; if (begins(b, "http://") || begins(b, "https://") || begins(b, "about:") || !strcmp(b, "-")) { visit(b, NULL, 1); return; }
 	{ char *f = strchr(b, '#'); int ok; if (f) *f = 0; ok = sys(NR_stat64, b, &st) >= 0 && ISREG(st.mode); if (f) *f = '#'; if (ok) { visit(b, NULL, 1); return; } }
-	if (strchr(b, ' ') || !strchr(b, '.')) { n = 36; memcpy(u, "https://lite.duckduckgo.com/lite/?q=", 37); push_enc(u, &n, URLLEN, b); visit(u, NULL, 1); return; }
+	if (strchr(b, ' ') || !strchr(b, '.')) { memcpy(u, "https://en.wikipedia.org/w/index.php?ns0=1&search=", 51); n = 50; push_enc(u, &n, URLLEN, b); visit(u, NULL, 1); return; }
 	n = strlen(b); { const char *e = b; while (*e && *e != '/' && *e != ':') e++; int here = e - b > 6 && !strncmp(e - 6, ".local", 6); const char *d = b; while ((*d >= '0' && *d <= '9') || *d == '.') d++; if (d == e) here = 1; copy(u, here ? "http://" : "https://", 9); }	/* the boards of this network have no https */
 	copy(u + strlen(u), b, URLLEN - 10); visit(u, NULL, 1);
 }

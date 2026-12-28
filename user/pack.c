@@ -92,7 +92,7 @@ static int blocks(struct z *z)	/* what gzip and zip have in common */
 }
 static int tofd(struct z *z, const u8 *p, u32 n) { while (n) { long r = sys(NR_write, z->out, p, n); if (r <= 0) { fail("write", r ? r : 28); return 1; } p += r; n -= r; } return 0; }
 /* ---- packing: matches through a small hash table, and the fixed codes, which need no second look ---- */
-struct d { int out; u32 bits, nbits, crc, size, n, on; u8 ob[512]; u16 head[2048]; u8 b[16384]; };
+struct d { int out; u32 bits, nbits, crc, size, n, on; u8 ob[2048]; u16 head[2048]; u8 b[16384]; };
 static void whole(int fd, const void *b, u32 n) { const char *p = b; while (n) { long r = sys(NR_write, fd, p, n); if (r <= 0) { fail("write", r ? r : 28); sys(NR_exit, 1); } p += r; n -= r; } }
 static void db(struct d *d, u32 v, u32 n) { d->bits |= v << d->nbits; d->nbits += n; while (d->nbits >= 8) { d->ob[d->on++] = d->bits; d->bits >>= 8; d->nbits -= 8; if (d->on == sizeof d->ob) whole(d->out, d->ob, d->on), d->on = 0; } }
 static u32 turned(u32 v, u32 n) { u32 r = 0; while (n--) r = r << 1 | (v & 1), v >>= 1; return r; }
