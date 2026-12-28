@@ -37,7 +37,7 @@ static void __attribute__((noinline)) storage(void)
 	if (load("/data/.update", b, 25) >= 24) { b[24] = 0; pf(strcmp(b + 8, VERSION) ? "The update to %s did not take place.\n" : "This is the new version, %s.\n", b + 8); flush(); }	/* what `update` had left for the boot stage */
 	sys(NR_unlink, "/data/.update");
 	if (sys(NR_stat64, "/data/.restored", &st) >= 0 || sys(NR_stat64, "/data/.restore", &st) >= 0) {	/* what `restore` has unpacked and checked; when the power fails here, the next start goes on */
-		static char *const a[] = { "sh", "-c", "rm -rf /data/.restore; cd /data/.restored || exit; for i in * .[!.]*; do [ -e \"$i\" ] && { rm -rf \"/data/$i\"; mv \"$i\" /data/; }; done; cd /data; rm -rf .restored; sync; echo The files of the backup are back.", NULL };
+		static char *const a[] = { "sh", "-c", "rm -rf /data/.restore; cd /data/.restored || exit; echo Putting the backup in its place..; for i in * .[!.]*; do [ -e \"$i\" ] && { rm -rf \"/data/$i\"; mv \"$i\" /data/; }; done; cd /data; rm -rf .restored; sync; echo The files of the backup are back.", NULL };
 		if (!(r = vfork())) { sys(NR_execve, "/bin/sh", a, envp); sys(NR_exit, 127); } if (r > 0) while (sys(NR_wait4, r, 0, 0, 0) == -4) ;
 	}
 	sys(NR_mkdir, "/data/etc", 0755); sys(NR_mkdir, "/data/root", 0700); sys(NR_mkdir, "/data/home", 0755);
