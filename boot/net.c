@@ -105,6 +105,7 @@ void ssh_out(struct ssh *s, const void *d, size_t n)
 	if (c->pcb && tcp_write(c->pcb, d, n, TCP_WRITE_FLAG_COPY) != ERR_OK) s->dead = true;
 }
 static struct port *port_of(struct ssh *s) { return &mbx->port[1 + s->slot]; }
+bool ch_runs(struct ssh *s) { return mbx->sess[s->slot].st == 2; }
 size_t ch_room(struct ssh *s) { struct port *p = port_of(s); struct conn *c = &conn[s->slot]; return p->isz - (p->in_w + c->held - p->in_r); }
 void ch_put(struct ssh *s, const uint8_t *d, size_t n)
 {
@@ -440,7 +441,7 @@ static void ssh_service(struct conn *c, int i)
 	}
 	/* a command's input waits until init has set its terminal up */
 	if (e->st == 2 && c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
-	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s->eof_in && !c->s->pty)) { p->eof = 1; __dmb(); net_bell(); }
+	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s->eof_in && !c->s->hold_n && !c->s->pty)) { p->eof = 1; __dmb(); net_bell(); }
 	if (e->st == 3 && !c->pcb) { p->open = 0; p->in_r = p->in_w; c->held = 0; __dmb(); e->st = 0; }
 	if (!c->pcb && !c->q && !e->st) left(i), give(i);
 }
