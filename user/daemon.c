@@ -1,4 +1,4 @@
-/* service, crontab, logger: what runs without anybody at a terminal. init does the work (see init.c). */
+/* service, crontab, logger, last: what runs without anybody at a terminal. init does the work (see init.c). */
 #include "pico.h"
 #include "../kernel/shm.h"
 #define mbx ((struct shm *)SHM_ADDR)
@@ -61,4 +61,23 @@ int logger_main(int c, char **v)	/* a line for dmesg, or one for each line of th
 	k = strlen(a[0]); if (k > 40) k = 40; memcpy(scratch, a[0], k); scratch[k++] = ':'; scratch[k++] = ' ';
 	if (c) { for (n = k, i = 0; i < (u32)c && n + (l = strlen(v[i])) < 900; i++) memcpy(scratch + n, v[i], l), n += l, scratch[n++] = ' '; if (n > k) n--; scratch[n++] = '\n'; r = sys(NR_write, fd, scratch, n);	/* the new line ends the record */ return r < 0 ? fail("logger", r) : 0; }
 	for (n = k; ; ) { r = sys(NR_read, 0, scratch + n, 1); if (r == 1 && scratch[n] != '\n' && n < 900) { n++; continue; } if (n > k) scratch[n] = '\n', sys(NR_write, fd, scratch, n + 1); n = k; if (r != 1) return 0; }
+}
+/* ---- last, lastb: who has logged in, and who has tried ---- */
+static void address(u32 ip) { char b[20], *p = b; int i; for (i = 0; i < 4; i++, ip >>= 8) { u32 x = ip & 255; if (i) *p++ = '.'; if (x > 99) *p++ = '0' + x / 100; if (x > 9) *p++ = '0' + x / 10 % 10; *p++ = '0' + x % 10; } *p = 0; pf("%-16s", b); }
+int last_main(int c, char **v)
+{
+	struct ts t; struct when w; char rule[80]; const char *z = tzrule(rule); u32 up, i, k, n; (void)c; (void)v;
+	if (pico("mailbox", scratch, 8) < 0) return bad("only root can do this");
+	do n = R32(0x400b0024), up = ((u64)n << 32 | R32(0x400b0028)) / 1000000; while (n != R32(0x400b0024));	/* the clock of core 1 */
+	sys(NR_clock_gettime, 0, &t); t.s -= up;
+	if (me[4]) for (i = 0; i < NVISIT; i++) {	/* lastb: the newest first */
+		struct miss *m, *best = NULL; for (m = mbx->miss, k = 0; k < NVISIT; k++, m++) if (m->n && !(scratch[k + 8] == 'x') && (!best || m->when > best->when)) best = m;
+		if (!best) break; scratch[best - mbx->miss + 8] = 'x'; pf("%-5s", best->how == 'w' ? "web" : "ssh"); address(best->ip); when((u32)t.s + best->when, z, &w); stamp("%a %b %e %H:%M", (u32)t.s + best->when, &w); pf("  %u wrong\n", best->n);
+	}
+	else for (n = mbx->visits, i = 1; i <= NVISIT && i <= n; i++) {
+		struct visit *s = &mbx->visit[(n - i) % NVISIT]; u32 in = (u32)t.s + s->in, out = (u32)t.s + s->out, d = (s->out - s->in) / 60;
+		pf("%-5s", s->how == 'w' ? "web" : "ssh"); address(s->ip); if (s->how > '0' && s->how < '5') pf("key %c     ", s->how); else ps("password  ");
+		when(in, z, &w); stamp("%a %b %e %H:%M", in, &w); if (s->how == 'w') { pc('\n'); continue; } if (!s->out) { ps("   still here\n"); continue; } when(out, z, &w); stamp(" - %H:%M", out, &w); pf("  (%02u:%02u)\n", d / 60, d % 60);
+	}
+	pf("\nsince the start of the board, at most the last %u\n", NVISIT); return 0;
 }

@@ -227,6 +227,10 @@ scp FILE me@pc:        scp me@pc:docs/x.txt .       -P PORT   -i KEYFILE
 From the other computer: scp FILE root@pico.local:   or sftp root@pico.local
 = nc telnet
 nc HOST PORT < request     After the input has ended it stays until the other side is silent for 3 seconds.
+= last lastb
+last shows the logins since the board was started: from where, with the password or which key, how long. For the page it
+shows when its password was given for the last time. lastb shows who has given wrong ones. Both lists are in RAM: a
+restart empties them, and only the last 10 are kept.
 = passwd sshkey
 passwd sets the password for SSH, which is off until then. sshkey add < id_ed25519.pub lets a key in; passwd off
 then turns the password off. sshkey lists the keys, sshkey del N removes one.

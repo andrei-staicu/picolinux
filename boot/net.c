@@ -140,7 +140,7 @@ bool ssh_check_pw(const uint8_t *pw, size_t n)
 { uint8_t h[32]; if (!have_pw || !n) return false; pw_hash(h, (const char *)pw, n, pw_salt); return !crypto_verify32(h, pw_want); }
 static uint8_t login_key[4][32], login_keys, login_only;	/* bit per key in use; and per key with a command of its own */
 int ssh_only(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && login_only >> i & 1 && !memcmp(login_key[i], key, 32)) return i + 1; return 0; }
-bool ssh_check_key(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && !memcmp(login_key[i], key, 32)) return true; return false; }
+int ssh_check_key(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && !memcmp(login_key[i], key, 32)) return i + 1; return 0; }
 const char *ssh_methods(void) { return !login_keys ? "password" : have_pw ? "publickey,password" : "publickey"; }
 void ssh_rand(void *d, size_t n) { uint8_t *p = d; while (n) { uint32_t r = get_rand_32(); size_t k = MIN(n, 4u); memcpy(p, &r, k); p += k; n -= k; } }
 uint32_t ssh_ms(void) { return to_ms_since_boot(get_absolute_time()); }
@@ -153,9 +153,22 @@ static uint32_t locked(uint32_t ip)	/* for how many seconds more */
 	for (unsigned i = 0; i < count_of(strike); i++) if (strike[i].ip == ip && ip) { int32_t left = strike[i].when - ssh_ms(); return left > 0 && left < 330000 ? left / 1000 + 1 : 0; }
 	return 0;
 }
-static void wrong(uint32_t ip)
+/* ---- the list of logins, for `last`: in the mailbox, since there is no room here ---- */
+static uint32_t secs(void) { return time_us_64() / 1000000; }
+static void came_in(uint32_t ip, int how, int slot)	/* the page asks for its password again and again: one line for each address */
 {
-	unsigned i, k = 0, n; uint32_t now = ssh_ms(), age, old = 0;
+	struct visit *v; if (how == 'w') for (v = mbx->visit; v < mbx->visit + NVISIT; v++) if (v->how == how && v->ip == ip) { v->out = secs(); return; }
+	v = &mbx->visit[mbx->visits % NVISIT]; v->in = secs(); v->out = how == 'w' ? v->in : 0; v->ip = ip; v->how = how; v->slot = slot; __dmb(); mbx->visits++;
+}
+static void left(int slot) { for (struct visit *v = mbx->visit; v < mbx->visit + NVISIT; v++) if (v->how && !v->out && v->slot == slot) v->out = secs(); }
+static void missed(uint32_t ip, int how)
+{
+	struct miss *m, *k = mbx->miss; for (m = k; m < mbx->miss + NVISIT; m++) { if (m->how == how && m->ip == ip) { k = m; break; } if (m->when < k->when) k = m; }
+	if (k->how != how || k->ip != ip) k->n = 0; k->ip = ip; k->how = how; k->when = secs(); if (k->n < 65535) k->n++;
+}
+static void wrong(uint32_t ip, int how)
+{
+	unsigned i, k = 0, n; uint32_t now = ssh_ms(), age, old = 0; missed(ip, how);
 	for (i = 0; i < count_of(strike); i++) { if (strike[i].ip == ip) break; age = strike[i].ip ? now - strike[i].when + 330000 : ~0u; if (age >= old) old = age, k = i; }
 	if (i == count_of(strike)) strike[i = k].ip = ip, strike[i].when = 0;	/* in place of the one that has been quiet for longest */
 	n = strike[i].when & 255; if ((int32_t)(now - strike[i].when) > 600000) n = 0;	/* ten quiet minutes and all is forgotten */
@@ -163,7 +176,7 @@ static void wrong(uint32_t ip)
 	strike[i].when = ((now + (n < 5 ? 0 : 5000u << MIN(n - 5, 6u))) & ~255u) | n;
 }
 static void right(uint32_t ip) { for (unsigned i = 0; i < count_of(strike); i++) if (strike[i].ip == ip) strike[i].ip = 0; }
-void ssh_login(struct ssh *s, bool good) { (good ? right : wrong)(addr_of(conn[s->slot].pcb)); }
+void ssh_login(struct ssh *s, int how) { uint32_t ip = addr_of(conn[s->slot].pcb); if (how) right(ip), came_in(ip, how, s->slot); else wrong(ip, 'p'); }
 bool ssh_wait(struct ssh *s) { return locked(addr_of(conn[s->slot].pcb)); }
 
 /* ---- TCP glue ---- */
@@ -273,8 +286,8 @@ static const char *web_refusal(struct web *w, int end)	/* NULL: the request may 
 		for (n = 0, i = 6; (v = b64(b[i])) >= 0; i++) { a = a << 6 | v; if ((bits += 6) >= 8) bits -= 8, b[n++] = a >> bits; }	/* in place: it gets shorter */
 		b[n] = 0; p = strchr(b, ':'); same = false;
 		if (p && p[1]) pw_hash(h, p + 1, strlen(p + 1), web_salt), same = !crypto_verify16(h, web_want);
-		crypto_wipe(b, sizeof b); if (!same) { wrong(ip); return ask; }
-		memcpy(web_seen, seen, 16);	/* wrong ones for SSH are not forgiven here */
+		crypto_wipe(b, sizeof b); if (!same) { wrong(ip, 'w'); return ask; }
+		memcpy(web_seen, seen, 16); came_in(ip, 'w', NSLOT);	/* wrong ones for SSH are not forgiven here */
 	}
 	return NULL;
 }
@@ -427,7 +440,7 @@ static void ssh_service(struct conn *c, int i)
 	if (e->st == 2 && c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
 	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s->eof_in && !c->s->pty)) { p->eof = 1; __dmb(); net_bell(); }
 	if (e->st == 3 && !c->pcb) { p->open = 0; p->in_r = p->in_w; c->held = 0; __dmb(); e->st = 0; }
-	if (!c->pcb && !c->q && !e->st) give(i);
+	if (!c->pcb && !c->q && !e->st) left(i), give(i);
 }
 static void ssh_listen(void)
 {
