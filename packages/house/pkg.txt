@@ -1,0 +1,6 @@
+version 1.0
+text A first page for the house: links, values that commands print, and the machines that lookout watches
+system 1.11
+bin house.c
+file index.html share/house/index.html
+file house.txt share/house/house.txt

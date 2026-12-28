@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Drop</title>
+<style>
+:root{color-scheme:dark;--bg:#15181d;--card:#1f242b;--line:#363e49;--ink:#eaeef3;--dim:#a0abb8;--a:#ff6b88;--on:#23070e;--bad:#ff9079}
+:root.light{color-scheme:light;--bg:#f5f3ef;--card:#fff;--line:#d5d0c7;--ink:#1f242b;--dim:#5a6470;--a:#b3164a;--on:#fff;--bad:#a8301b}
+*{box-sizing:border-box}body{margin:0 auto;max-width:720px;padding:16px 14px 40px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}h1{font-size:21px;margin:0;flex:1}h2{font-size:15px;margin:26px 0 8px;color:var(--dim);font-weight:600}
+button,.pick{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 14px;min-height:44px;cursor:pointer}button.main{background:var(--a);border-color:var(--a);color:var(--on);font-weight:600}
+button:focus-visible,.pick:focus-within,textarea:focus-visible,input:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+.pick{display:block;text-align:center;border:2px dashed var(--line);padding:30px 14px;border-radius:14px}.pick b{color:var(--a);font-size:18px}.pick.over{border-color:var(--a)}.pick span{display:block;color:var(--dim);font-size:14px;margin-top:3px}.pick input{position:absolute;opacity:0;width:1px;height:1px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}li div{flex:1 1 170px;min-width:0;overflow-wrap:anywhere}small{color:var(--dim);display:block;font-size:13.5px}
+progress{width:100%;height:8px;accent-color:var(--a)}textarea,input[type=password]{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:10px 12px}textarea{min-height:110px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}#say{min-height:24px;color:var(--bad);margin:8px 0 0}#gate{max-width:360px;margin:9vh auto 12px}[hidden]{display:none!important}@media(max-width:480px){li div{flex-basis:100%}}
+</style>
+<header><h1>Drop</h1><button id="mode" type="button">Light</button></header>
+<form id="gate" hidden><label for="key">Password of this page</label><input id="key" type="password" autocomplete="current-password" style="margin:8px 0"><button class="main">Open</button></form>
+<p id="say" role="status"></p>
+<main id="all" hidden>
+<label class="pick" id="pick"><input type="file" id="file" multiple><b>Choose files</b><span id="free"></span></label>
+<ul id="up"></ul><h2>Files</h2><ul id="list"></ul>
+<h2><label for="text">Text for the other device</label></h2><textarea id="text" maxlength="2000" placeholder="An address, a number, a few lines"></textarea>
+<div class="row"><button class="main" id="save" type="button">Save</button><button id="copy" type="button">Copy</button><small id="saved"></small></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),R=document.documentElement;let key=localStorage.dropkey||'',before='',room=1e12;
+function mode(l){R.classList.toggle('light',l);$('mode').textContent=l?'Dark':'Light';localStorage.light=l?1:''}mode(!!localStorage.light);$('mode').onclick=()=>mode(!R.classList.contains('light'));
+const size=n=>n<1024?n+' bytes':n<1048576?(n/1024).toFixed(n<10240?1:0)+' KB':(n/1048576).toFixed(1)+' MB';
+function ago(t){const s=Date.now()/1e3-t;return s<90?'just now':s<5400?Math.round(s/60)+' minutes ago':s<129600?Math.round(s/3600)+' hours ago':new Date(t*1e3).toLocaleDateString()}
+function gate(why){$('all').hidden=true;$('gate').hidden=false;$('say').textContent=why;$('key').focus()}
+async function ask(what,...parts){let r;try{r=await fetch('api?'+what,{method:'POST',body:new Blob([key+'\n',...parts])})}catch(e){throw Error('The board does not answer.')}
+if(r.status==403){const w=(await r.text()).trim();gate(w=='password'?'':'This password is wrong.');throw null}if(!r.ok)throw Error((await r.text()).trim());return r}
+function fail(e){if(e)$('say').textContent=e.message}
+function button(t,f,c){const b=document.createElement('button');b.type='button';b.textContent=t;if(c)b.className=c;b.onclick=()=>f(b);return b}
+function show(d){$('gate').hidden=true;$('all').hidden=false;$('say').textContent='';room=d.free*1024;$('free').textContent=d.free>0?`or drop them here. ${size(d.free*1024)} free`:'The board is full. Delete something first.';
+if(document.activeElement!=$('text')||$('text').value==before){$('text').value=before=d.text}
+const l=$('list');l.textContent='';if(!d.files.length)l.innerHTML='<li><small>Nothing here yet.</small></li>';
+for(const[n,s,t]of d.files.sort((a,b)=>b[2]-a[2])){const e=document.createElement('li'),i=document.createElement('div'),m=document.createElement('small');i.textContent=n;m.textContent=size(s)+', '+ago(t);i.append(m);
+e.append(i,button('Download',async b=>{b.disabled=true;b.textContent='Coming…';try{const r=await ask('get',n+'\n'),a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}catch(x){fail(x)}b.disabled=false;b.textContent='Download'}),
+button('Delete',async b=>{if(b.textContent=='Delete'){b.textContent='Really?';setTimeout(()=>b.textContent='Delete',4000);return}try{show(await(await ask('del',n+'\n')).json())}catch(x){fail(x)}}));l.append(e)}}
+async function look(){try{show(await(await ask('list')).json())}catch(e){fail(e)}}
+function send(f){return new Promise(done=>{const e=document.createElement('li'),i=document.createElement('div'),p=document.createElement('progress');i.textContent=f.name;p.max=1;p.value=0;i.append(p);e.append(i);$('up').append(e);
+const end=t=>{if(t){p.remove();const m=document.createElement('small');m.textContent=t;m.style.color='var(--bad)';i.append(m);e.append(button('OK',()=>e.remove()))}else e.remove();done()};
+if(f.size>room){end('There is no room for it: it has '+size(f.size)+'.');return}const x=new XMLHttpRequest;x.open('POST','api?put');x.upload.onprogress=v=>{p.value=v.loaded/v.total};x.onload=()=>end(x.status==200?'':x.responseText.trim()||'It did not arrive.');x.onerror=()=>end('The connection broke. Try again.');
+x.send(new Blob([key+'\n'+f.name.replace(/[\\/"<>|?*\x00-\x1f]/g,'_').replace(/^\.+/,'')+'\n',f]))})}
+async function take(l){for(const f of[...l])await send(f);look()}
+$('file').onchange=e=>{take(e.target.files);e.target.value=''};const D=document.body;D.ondragover=e=>{e.preventDefault();$('pick').classList.add('over')};D.ondragleave=()=>$('pick').classList.remove('over');D.ondrop=e=>{e.preventDefault();$('pick').classList.remove('over');take(e.dataTransfer.files)};
+$('save').onclick=async()=>{try{const t=$('text').value;show(await(await ask('text',t)).json());before=t;$('saved').textContent='Saved.';setTimeout(()=>$('saved').textContent='',3000)}catch(e){fail(e)}};
+$('copy').onclick=()=>{$('text').select();document.execCommand('copy');$('saved').textContent='Copied.';setTimeout(()=>$('saved').textContent='',3000)};
+$('gate').onsubmit=e=>{e.preventDefault();key=localStorage.dropkey=$('key').value;$('say').textContent='';look()};
+document.onvisibilitychange=()=>{if(!document.hidden&&$('gate').hidden)look()};look()
+</script></html>

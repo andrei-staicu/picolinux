@@ -79,7 +79,7 @@ def build(recipes, out, keyfile, *systems):
     for s in systems:
         d = signed(open(s, 'rb').read(), key, s); v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
         open(f'{out}/{n}-{v}.up', 'wb').write(d); print(f'  {n}-{v}.up: {len(d)} bytes')
-        lines.append(({'name': n, 'version': v, 'system': '1.11', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
+        lines.append(({'name': n, 'version': v, 'system': '1.12', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
     b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text']]) + '\n' for r, n, h in lines]).encode()
     open(out + '/index.new', 'wb').write(b + b'signature ' + key.sign(b).hex().encode() + b'\n'); os.replace(out + '/index.new', out + '/index')
     print(f'{len(lines)} packages in {out}\nfor /etc/pkg.conf:\n  repo https://ADDRESS/OF/THIS/FOLDER\n  key {public(key)}')

@@ -30,7 +30,8 @@ u+x (the owner may execute), a-w (nobody may write), +x.     -R  everything belo
 -name PATTERN  names, with * ? [..]; put it in quotes       -iname  capitals or not
 -type f | d | l   files, directories, links      -maxdepth N   how deep to go
 -size +10k | -10k   larger or smaller             -newer FILE   changed later than FILE
--empty   nothing in it        !   not the next condition
+-empty   nothing in it        -mtime -7, -mmin +30  changed less than 7 days, more than 30 minutes ago
+A -o B   one or the other     !  not the next condition     \( \)  together
 -exec CMD {} \;   runs CMD for each, {} is the path       -delete   removes them
 Example: find / -name '*.sh' -size -2k -exec wc -l {} \;
 = du
@@ -54,6 +55,18 @@ c  makes an archive     x  unpacks     t  lists     f FILE  its name, - for stan
 z  packed as with gzip     v  says what it does     O  unpacks to standard output     -C DIR  works there
 Examples: tar czf - /etc | ssh pc 'cat > etc.tgz'
           tar xzf site.tgz -C /root/www
+= unzip
+-l  only lists     -o  replaces what is there     -d DIR  works there     -p  to standard output     -  reads the input
+unzip x.zip 'photos/*'  only these. tar czf x.tgz DIR packs, and every computer can open that.
+= backup restore
+From another computer, with everything that is yours: files, settings, passwords, users, packages:
+    ssh root@pico.local backup > pico.tgz            an ordinary .tgz: tar tzf pico.tgz lists it
+    ssh root@pico.local restore -n < pico.tgz        only looks whether it is complete and undamaged
+    ssh root@pico.local restore < pico.tgz           on this board or another one; the board starts again
+restore unpacks beside what is there and checks to the last byte; before that nothing is replaced, and a power cut does no
+harm. For this it needs room in /data. When there is none:  restore -f  writes over the files one after the other; look
+with -n before. What the backup does not have in /etc, /root, /home and /usr/local is gone afterwards; with -f it stays.
+The file has your Wi-Fi password and keys in it: keep it where others do not look.
 = gzip gunzip zcat
 -d  unpacks     -c  to standard output, the file stays     -k  keeps the file     -f  replaces     -v  sizes
 = stat readlink realpath basename dirname truncate
@@ -125,6 +138,9 @@ Example: find . -name '*.log' | xargs rm
 = expr
 A + B  - \* / %  = != \< \> \<= \>=  A : PATTERN  \( \)    length T   substr T FROM N   index T LETTERS
 In scripts $((2 + 3)) is faster.
+= bc
++ - * / % ^ ( ), sqrt log exp sin cos (radians), about 7 digits. 1/3 is 0.3333333; scale=2 rounds to two places.
+Example: bc "$(temp -n) * 1.8 + 32"
 = od xxd hexdump
 xxd FILE, xxd -p only digits, xxd -r makes bytes of them again.    od -c letters, od -An -tx1 bytes, od -x words
 = md5sum sha256sum sha512sum
@@ -182,6 +198,16 @@ fails (after 1, 2, 4.. 64 seconds); one that ends without an error is done. What
 Example, /etc/init.d/thermo:  #!/bin/sh
                               while sleep 60; do temp | mqtt pub -h 192.168.1.5 -t pico/temp -s; done
 At most eight. A script that ends in `exec PROGRAM` takes 8 KB less.
+= session screen tmux
+A shell, or a long job, that goes on when Wi-Fi or the computer at the other end is gone.
+    session              back to the session that waits; when there is none, a new one
+    session NAME         the one with this name, new or old          session NAME COMMAND..   runs a command in it
+    session -d NAME COMMAND..   begins it without looking at it
+    session ls           all of them       kill NAME   ends one       leave NAME   lets go of it from elsewhere
+Ctrl-A d leaves a session, and it goes on. Ctrl-A a is a Ctrl-A for the program in it. Coming back shows the last 3 KB.
+Whoever comes takes it over from the one who looks at it now. Four are the most, less those that the
+desktop has open; each takes 40 KB, with a shell 60.
+They end with the board. screen -S NAME, -r, -ls and tmux new -s NAME, attach, ls (with Ctrl-B d) work too.
 = dmesg logread logger
 -w  goes on showing what comes (logread -f too)      -c  empties it afterwards     -C  only empties it
 The log has 4 KB, the oldest lines go first, and it begins anew with every start. logger TEXT writes to it.
@@ -220,6 +246,8 @@ nc HOST PORT          connects and passes on what is typed and what comes      n
 serve [-v] PORT COMMAND..    runs the command once for everyone who connects; the caller is its input and output,
 $REMOTE_ADDR says who. Three ports, five callers at a time; ports below 1024 are for root. serve goes on until it is stopped.
 Example: serve 7000 ./guess.lyne &   then, on another computer: nc pico.local 7000
+= ssh-copy-id
+ssh-copy-id me@192.168.1.5     asks for the password there once; from then on ssh and scp from this board need none
 = ssh
 -p PORT   -i KEYFILE   -y  trusts a new computer without asking   -t  a terminal for the command   -T  none
 ssh NAME@HOST COMMAND runs it there; input and output go through. ~. at the beginning of a line hangs up.
@@ -229,6 +257,7 @@ ssh-keygen makes a key; put its public half into ~/.ssh/authorized_keys over the
 scp FILE me@pc:        scp me@pc:docs/x.txt .       -P PORT   -i KEYFILE
 From the other computer: scp FILE root@pico.local:   or sftp root@pico.local
 = nc telnet
+nc -z HOST PORT[-PORT]     only looks whether somebody answers there
 nc HOST PORT < request     After the input has ended it stays until the other side is silent for 3 seconds.
 nc -u HOST PORT            the same with UDP: every line is a datagram, at most 200 bytes; one program at a time
 = wol

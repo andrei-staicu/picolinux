@@ -10,7 +10,7 @@ link() { # NAME STACK SOURCES..
 	python3 ../tools/mkflat.py $O/$n.elf $R/bin/$n $st; chmod 755 $R/bin/$n
 }
 # data + bss + stack + arguments must stay under 8 KB, or every process takes 12
-link sh 3584 tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c pack.c sftp.c pkg.c daemon.c mcp.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c
+link sh 3584 tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c pack.c sftp.c pkg.c daemon.c session.c usual.c mcp.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c
 link init 2400 initapp.c init.c
 link cc 16384 -DAPPS -I../picolyne/src ../cc/apps.c ../picolyne/src/gen.c ../cc/c.c ../picolyne/src/picolyne.c ../cc/awk.c text.c; ln $R/bin/cc $R/bin/picolyne; ln $R/bin/cc $R/bin/awk
 link weblyne 5120 web/weblyne.c	# the browser; curl fetches for it

@@ -167,6 +167,7 @@ const char *search(const char *re, const char *s, const char *bol, const char **
 }
 /* ---- grep ---- */
 enum { G_i = 1, G_v = 2, G_n = 4, G_c = 8, G_l = 16, G_q = 32, G_E = 64, G_F = 128, G_w = 256, G_o = 512, G_h = 1024, G_H = 2048, G_r = 4096, G_R = 8192, G_s = 16384, G_e = 32768, G_A = 65536, G_x = 1 << 17 };
+int matches(const char *re, const char *s) { char b[300]; const char *e; ic_ = 0; return compile(re, b, sizeof b, 1, 0) ? 2 : !search(b, s, s, &e); }	/* for [[ X =~ RE ]] */
 #define RE (scratch + 1024)
 static u32 gf, gafter; static int ghit, gname, gcolor;
 static const char *found(const char *s, const char **e)
@@ -368,9 +369,9 @@ static u32 count(int *c, char ***v, int *bytes, int *plus, int *follow)
 {
 	u32 n = 10; char **a = *v + 1;
 	for (; *a && a[0][0] == '-' && a[0][1]; a++) {
-		const char *p = a[0] + 1;
+		const char *p = a[0] + 1; if (!strncmp(p, "-lines=", 7) || !strncmp(p, "-bytes=", 7)) { *bytes = p[1] == 'b'; p += 7; }
 		for (; *p; p++) {
-			if (*p == 'f' && follow) { *follow = 1; continue; }
+			if ((*p == 'f' || *p == 'F') && follow) { *follow = 1; continue; }
 			if (*p == 'q') continue;
 			if (*p == 'n' || *p == 'c') { *bytes = *p == 'c'; if (!*++p) { if (!a[1]) break; p = *++a; } }
 			if (*p == '+' && plus) *plus = 1, p++;
@@ -467,16 +468,17 @@ static int cmpnum(const char *a, const char *b)	/* signs, digits of any length, 
 static int cmpline(const char *a, const char *b)
 {
 	const char *x = keyof(a), *y = keyof(b); int r;
-	if (sf_ & S_n) r = cmpnum(x, y);
+	if (sf_ & 256) { while (*x && *y) { if (*x >= '0' && *x <= '9' && *y >= '0' && *y <= '9') { u32 m = num(x, &x), n = num(y, &y); if (m != n) { r = m < n ? -1 : 1; goto end; } } else if (*x != *y) break; else x++, y++; } r = (u8)*x - (u8)*y; }	/* file2 before file10 */
+	else if (sf_ & S_n) r = cmpnum(x, y);
 	else if (sf_ & S_f) { while (*x && lower(*x) == lower(*y)) x++, y++; r = lower((u8)*x) - lower((u8)*y); }
 	else r = strcmp(x, y);
 	if (!r && !(sf_ & S_u)) r = strcmp(a, b);
-	return sf_ & S_r ? -r : r;
+end:	return sf_ & S_r ? -r : r;
 }
 int sort_main(int c, char **v)
 {
 	const char *a[2] = { NULL, NULL }; int i = 0, r, ret = 0; u32 len = 0, room = 0, n = 0, k, j, gap; char *b = NULL, **at;
-	sf_ = opts(&c, &v, "nrufk:t:hb", a); if (a[0]) skey = num(a[0], NULL); if (a[1]) ssep = a[1][0] == '\\' && a[1][1] == 't' ? '\t' : a[1][0];
+	sf_ = opts(&c, &v, "nrufk:t:hbV", a); if (a[0]) skey = num(a[0], NULL); if (a[1]) ssep = a[1][0] == '\\' && a[1][1] == 't' ? '\t' : a[1][0];
 	if (a[0]) for (const char *q = a[0]; *q; q++) if (*q == 'n') sf_ |= S_n; else if (*q == 'r') sf_ |= S_r;
 	if (sf_ & S_h) sf_ |= S_n;
 	while ((r = input(c, v, &i))) {

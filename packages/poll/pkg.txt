@@ -1,0 +1,5 @@
+version 1.0
+text Questions for a class or a meeting: telephones answer in the browser, the result grows on the big screen
+system 1.11
+bin poll.c
+file index.html share/poll/index.html

@@ -1,0 +1,5 @@
+version 1.0
+text Files and a piece of text between the board, telephones and computers, in the browser, with a password
+system 1.11
+bin drop.c
+file index.html share/drop/index.html

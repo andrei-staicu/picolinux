@@ -1,0 +1,5 @@
+version 1.0
+text What is in the workshop or in the cupboard: where it lies, how many there are, and what has to be bought
+system 1.11
+bin stock.c
+file index.html share/stock/index.html

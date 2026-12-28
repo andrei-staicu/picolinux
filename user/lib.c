@@ -104,12 +104,26 @@ static void describe(void)
 	pf("\n%s\n", w);
 }
 int usage(void) { flush(); ofd = 2; describe(); flush(); ofd = 1; return 1; }
+static int longopt(const char *s, const char **e)	/* --all is -a and so on, where a command knows the letter; *e is where its name ends */
+{
+	static const char t[] = "aall\0rrecursive\0fforce\0vverbose\0iignore-case\0iinteractive\0hhuman-readable\0rreverse\0nnumeric-sort\0uunique\0ssummarize\0dmax-depth\0nlines\0cbytes\0ccount\0qquiet\0qsilent\0pparents\0vinvert-match\0nline-number\0wword-regexp\0lfiles-with-matches\0oonly-matching\0Eextended-regexp\0Ffixed-strings\0kkey\0tfield-separator\0dunpack\0ddecompress\0ddecode\0kkeep\0cstdout\0uutc\0Iiso-8601\0rreference\0ddate\0Vversion-sort\0aarchive\0ssymbolic\0iin-place\0nquiet\0directory\0uunified\0qbrief\0ccheck\0ooutput\0AAll\0Aalmost-all\0kkilobytes\0";
+	const char *q; for (q = t; *q; q += strlen(q) + 1) { u32 l = strlen(q + 1); if (!strncmp(s, q + 1, l) && (!s[l] || s[l] == '=')) { *e = s + l; return *q; } } return 0;
+}
+static void forward(char **a, const char *set)	/* ls DIR -l: options that come late move to the front, with their values */
+{
+	static const char who[] = " ls ll cp mv rm mkdir ln cat grep egrep fgrep sort wc du df unzip file touch uniq tree gzip gunzip chown "; const char *w = who; char **p, **front = a; u32 l = strlen(me);
+	while ((w = strstr(w, me)) && (w[-1] != ' ' || w[l] != ' ')) w++; if (!w) return;
+	for (p = a; *p && strcmp(*p, "--"); p++) if (**p == '-' && (*p)[1]) {
+		int two = 0; const char *q = *p + 1, *s; char *x = *p, *y = p[1]; for (; *q && *q != '-' && (s = strchr(set, *q)); q++) if (s[1] == ':') { two = !q[1] && y; break; }
+		if (p != front) { memmove(front + 1 + two, front, (p - front) * sizeof *p); front[0] = x; if (two) front[1] = y; } front += 1 + two; p += two;
+	}
+}
 u32 opts(int *c, char ***v, const char *set, const char **val)
 {
-	char **a = *v + 1; u32 got = 0;
+	char **a = *v + 1; u32 got = 0; forward(a, set);
 	for (; *a && a[0][0] == '-' && a[0][1]; a++) {
 		const char *p = a[0] + 1, *q; int bit, k;
-		if (*p == '-') { if (!p[1]) { a++; break; } if (!strncmp(p, "-color", 6)) continue; goto unknown; }
+		if (*p == '-') { if (!p[1]) { a++; break; } if (!strncmp(p, "-color", 6) || !strncmp(p, "-time-st", 8) || !strncmp(p, "-group-d", 8)) continue; { int l = longopt(p + 1, &p); for (q = set, bit = k = 0; l && *q && *q != l; q++) { if (q[1] == ':') q++, k++; bit++; } if (!l || !*q || (q[1] == ':') != (*p == '=')) goto unknown; got |= 1u << bit; if (*p) val[k] = p + 1; continue; } }
 		for (; *p; p++) {
 			for (q = set, bit = k = 0; *q && *q != *p; q++) { if (q[1] == ':') q++, k++; bit++; }
 			if (!*q || *p == ':') goto unknown;
@@ -234,18 +248,16 @@ void when(u32 t, const char *p, struct when *w)
 	p = edge(p, w->y, west, &a); edge(p, w->y, dw, &b);
 	if (a < b ? t >= a && t < b : t >= a || t < b) { civil(t - dw, w); w->off = -dw; memcpy(w->zone, dn, 8); }
 }
-/* The rule of a named zone, from /usr/share/zones (lines "Europe/Bucharest EET-2EEST,.."); NULL when unknown */
+/* The rule of a named zone, or with z NULL the names of all of them on the screen. In /usr/share/zones a line "/Europe"
+ * comes before "Bucharest EET-2EEST,.."; where the rule is missing, it is the one of the line before. NULL: unknown */
 const char *zone(const char *z, char *b)
 {
-	int fd, i = 0; long r; u32 l = strlen(z), k = 0; char in[64];
-	if ((fd = sys(NR_open, "/usr/share/zones", 0, 0)) < 0) return NULL;
-	for (r = 0; (r = sys(NR_read, fd, in, sizeof in)) > 0; ) {
-		long j; for (j = 0; j < r; j++) {	/* i: characters of the name that fit so far, -1 no, -2 copying the rule */
-			char c = in[j];
-			if (i == -2) { if (c == '\n') { b[k] = 0; sys(NR_close, fd); return b; } if (k < 63) b[k++] = c; }
-			else if (c == '\n') i = 0;
-			else if (i >= 0) i = (u32)i < l && c == z[i] ? i + 1 : (u32)i == l && c == ' ' ? -2 : -1;
-		}
+	char in[64], name[48] = "", rule[64]; int fd = sys(NR_open, "/usr/share/zones", 0, 0); long r, j; u32 n = 0, k = 0, at = 0; int inrule = 0; if (fd < 0) return NULL; rule[0] = 0;	/* at: the length of the region */
+	while ((r = sys(NR_read, fd, in, sizeof in)) > 0) for (j = 0; j < r; j++) {
+		char c = in[j]; if (c == ' ') { inrule = 1; k = 0; continue; }
+		if (c != '\n') { if (inrule) { if (k < 63) rule[k++] = c, rule[k] = 0; } else if (n == at && c == '/') n = at = 0, name[47] = 1; else if (n < 46) name[n++] = c; continue; }
+		name[n] = 0; if (name[47] == 1) { name[n++] = '/'; at = n; name[47] = 0; } else { if (!z) pf("%s\n", name); else if (!strcmp(z, name)) { memcpy(b, rule, sizeof rule); sys(NR_close, fd); return b; } n = at; }
+		inrule = 0;
 	}
 	sys(NR_close, fd); return NULL;
 }
@@ -279,6 +291,7 @@ void stamp(const char *f, u32 t, const struct when *w)
 		case 'M': pf("%02d", w->mi); break;
 		case 'S': pf("%02d", w->s); break;
 		case 's': pf("%u", t); break;
+		case 'N': { struct ts n; sys(NR_clock_gettime, 0, &n); pf("%09u", (u32)n.ns); break; }
 		case 'u': pf("%d", w->wd ? w->wd : 7); break;
 		case 'w': pf("%d", w->wd); break;
 		case 'a': for (i = 0; i < 3; i++) pc(wd[w->wd * 3 + i]); break;
