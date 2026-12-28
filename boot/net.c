@@ -609,7 +609,14 @@ static bool too_much(const struct ip_hdr *i, const struct tcp_hdr *t, const stru
 	for (int j = 0; j < NWEB; j++) HELD(web[j].pcb, web[j].q);
 	return all >= (own ? PBUF_POOL_SIZE - 5 : PBUF_POOL_SIZE - 3);	/* who has nothing waiting comes first */
 }
-/* Looks at every packet that arrives. It takes only what there is no room for, and the first one of a new SSH connection, from an address with
+/* The firewall: may a connection from there to this port begin? */
+static bool shut(uint32_t ip, uint32_t port)
+{
+	uint32_t n = mbx->rules; if (n > NRULE) return true;
+	for (const struct rule *r = mbx->rule; n--; r++) if ((!r->port || r->port == port) && !((ip ^ r->net) & (r->bits ? lwip_htonl(~0u << (32 - r->bits)) : 0))) return !r->allow;
+	return false;
+}
+/* Looks at every packet that arrives. It takes what the firewall keeps out, what there is no room for, and the first one of a new SSH connection, from an address with
  * three others that have not logged in (it asks again a second later), or that has to wait and was told so a moment ago: answering each of a hundred attempts would leave no connection to others. */
 int net_ip4_input(struct pbuf *p, struct netif *n)
 {
@@ -617,6 +624,7 @@ int net_ip4_input(struct pbuf *p, struct netif *n)
 	if (echo.sent && p->len >= IP_HLEN + sizeof *h && IPH_PROTO(i) == IP_PROTO_ICMP && h->type == ICMP_ER && h->id == 0x4c50 && h->seqno == echo.seq) echo.took = time_us_32() - echo.sent, echo.ttl = IPH_TTL(i), echo.sent = 0;
 	const struct tcp_hdr *t = (const void *)h;
 	if (IPH_PROTO(i) != IP_PROTO_TCP || p->len < IPH_HL_BYTES(i) + TCP_HLEN) return 0;
+	if ((TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && shut(i->src.addr, lwip_ntohs(t->dest))) { mbx->turned++; pbuf_free(p); return 1; }
 	if (too_much(i, t, p)) { pbuf_free(p); return 1; }
 	if (t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && (strangers(i->src.addr) > 2 || (ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))))) { pbuf_free(p); return 1; }
 	return 0;

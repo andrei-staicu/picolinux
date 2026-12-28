@@ -67,12 +67,19 @@ static void cases(void)
 	ask_("dial slow.example 80", r); i = r[0] - '1'; clock_us += 11000000; turn(3); ok("an unused call gives its place back", !conn[i].s); { uint16_t id = asked.id, port = asked.port; char was[80]; strcpy(was, dns_name);
 	ask_("dial bank.example 80", r); ok("the next call has the same place", r[0] - '1' == i); c = &conn[i]; asked.id = id; asked.port = port; strcpy(dns_name, was); answer(0x0906070a); turn(2); ok("and does not go where the other one wanted", !c->pcb || addr_of(c->pcb) != 0x0906070a); } quiet();
 }
+static void wall(void)	/* the firewall: attempts from 10.7.0.2, at the port of the page */
+{
+	static const struct { struct rule r[2]; unsigned n; int in; const char *what; } t[] = {
+		{ { }, 0, 1, "no rules: all may come in" }, { { }, FW_SHUT, 0, "rules that could not be read: nobody" }, { { { 0, 0, 0, 0 } }, 1, 0, "deny all" }, { { { 0, 22, 0, 0 } }, 1, 1, "another port" }, { { { 0x0200070a, 80, 32, 0 } }, 1, 0, "one address" }, { { { 0x0300070a, 80, 32, 0 } }, 1, 1, "another address" },
+		{ { { 0x6300070a, 80, 24, 0 } }, 1, 0, "a network" }, { { { 0x0001070a, 0, 24, 0 } }, 1, 1, "another network" }, { { { 0x0300070a, 0, 31, 0 } }, 1, 0, "31 bits" }, { { { 0x0200070a, 80, 32, 1 }, { 0, 0, 0, 0 } }, 2, 1, "the first that fits counts" }, { { { 0, 0, 0, 0 }, { 0x0200070a, 80, 32, 1 } }, 2, 0, "in this order, too" } };
+	for (unsigned i = 0; i < count_of(t); i++) { char w[80]; memcpy(mbx->rule, t[i].r, sizeof t[i].r); mbx->rules = t[i].n; struct peer *p = call(0, 80, 0x0200070a); snprintf(w, sizeof w, "firewall: %s", t[i].what); ok(w, (p->ack != 0) == t[i].in); mbx->rules = 0; quiet(); }
+}
 int LLVMFuzzerInitialize(int *ac, char ***av)
 {
 	uint8_t key[32] = { 1 }; ip4_addr_t a = { BOARD }, m = { 0x00ffffff }, g = { 0x0100070a }; mmap((void *)SHM_ADDR, 0x2000, 3, 0x32, -1, 0); mmap((void *)SRAM_BASE, 0x78000, 3, 0x32, -1, 0);
 	crypto_ed25519_key_pair(ssh_host_key, ssh_host_pub, key); have_key = true; memset(pw_want, 1, 32); have_pw = true; radio_on(); netif_set_addr(nif, &a, &m, &g); netif_set_link_up(nif); ap_serve(nif); dns_setserver(0, (ip_addr_t *)&g); ssh_listen(); web_listen(true); mdns_resp_init(); mdns_resp_add_netif(nif, host); want_wifi = false;
 	{ static const uint8_t arp[42] = { 255, 255, 255, 255, 255, 255, 2, 9, 9, 9, 9, 9, 8, 6, 0, 1, 8, 0, 6, 4, 0, 1, 2, 9, 9, 9, 9, 9, 10, 7, 0, 1, 0, 0, 0, 0, 0, 0, 10, 7, 0, 57 }; memcpy(frame, arp, 42); push(42); memcpy(frame, arp, 42); frame[31] = 2; push(42); }
-	cases(); if (bad) exit(1); return 0;
+	cases(); wall(); if (bad) exit(1); return 0;
 }
 static void quoted(const char *cmd)	/* what reaches the shell is one command, whatever was asked for */
 { const char *e = cmd; if (strncmp(cmd, "web ", 4)) return; if (strncmp(e += 4, "GET '", 5) && strncmp(e, "POST '", 6)) abort(); e = strchr(e, '\'') + 1; while (*e && *e != '\'') if (strchr("`$\\\"\n;|<>&(){}*", *e) && *e != '&') abort(); else e++; if (*e != '\'' || e[1] != ' ' || strspn(e + 2, "0123456789") != strlen(e + 2)) abort(); }

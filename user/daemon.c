@@ -1,4 +1,4 @@
-/* service, crontab, logger, last: what runs without anybody at a terminal. init does the work (see init.c). */
+/* service, crontab, logger, last, firewall: what runs without anybody at a terminal. init does the work (see init.c). */
 #include "pico.h"
 #include "../kernel/shm.h"
 #define mbx ((struct shm *)SHM_ADDR)
@@ -80,4 +80,38 @@ int last_main(int c, char **v)
 		when(in, z, &w); stamp("%a %b %e %H:%M", in, &w); if (s->how == 'w') { pc('\n'); continue; } if (!s->out) { ps("   still here\n"); continue; } when(out, z, &w); stamp(" - %H:%M", out, &w); pf("  (%02u:%02u)\n", d / 60, d % 60);
 	}
 	pf("\nsince the start of the board, at most the last %u\n", NVISIT); return 0;
+}
+/* ---- firewall: rules in /etc/firewall, looked at on core 1 before a connection costs anything ---- */
+#define RULES "/etc/firewall"
+static int rule_(const char *p, struct rule *r)	/* "allow ADDRESS[/BITS]|all [PORT|ssh|web]"; 0: understood, 1: nothing in this line */
+{
+	int i; u32 x; while (*p == ' ' || *p == '\t') p++; if (!*p || *p == '#') return 1; memset(r, 0, sizeof *r);
+	if (!strncmp(p, "allow ", 6)) r->allow = 1, p += 6; else if (!strncmp(p, "deny ", 5)) p += 5; else return -1;
+	while (*p == ' ') p++; if (!strncmp(p, "all", 3)) p += 3;
+	else { for (i = 0; i < 4; i++) { if (*p < '0' || *p > '9' || (x = num(p, &p)) > 255 || (i < 3 && *p++ != '.')) return -1; r->net |= x << 8 * i; } r->bits = 32; if (*p == '/') { if (p[1] < '0' || p[1] > '9' || (x = num(p + 1, &p)) > 32) return -1; r->bits = x; } }
+	if (*p && *p != ' ') return -1; while (*p == ' ') p++;
+	if (!strncmp(p, "ssh", 3)) r->port = 22, p += 3; else if (!strncmp(p, "web", 3)) r->port = 80, p += 3; else if (*p >= '0' && *p <= '9') { x = num(p, &p); if (!x || x > 65535) return -1; r->port = x; }
+	while (*p == ' ') p++; return *p && *p != '#' ? -1 : 0;
+}
+static void rules_(const struct rule *t, u32 n) { u32 i; mbx->rules = FW_SHUT; __asm volatile("dmb"); for (i = 0; i < n && i < NRULE; i++) mbx->rule[i] = t[i]; __asm volatile("dmb"); mbx->rules = n; }
+int firewall_main(int c, char **v)
+{
+	char *const f = scratch, *p, *q; struct rule t[NRULE]; u32 n = 0, l = 0, i, del = 0; long r; const char *k = c > 1 ? v[1] : "";
+	if (pico("mailbox", f, 8) < 0) return bad("only root can do this");
+	if ((r = load(RULES, f, 1400)) < 0) r = 0; if (r == 1399) return bad(RULES " is too long");
+	if (!strcmp(k, "off")) { sys(NR_unlink, RULES); rules_(t, 0); return 0; }
+	if (!strcmp(k, "del") && c == 3) { if (!(del = num(v[2], NULL))) return usage(); } else if ((!strcmp(k, "allow") || !strcmp(k, "deny")) && (c == 3 || c == 4)) { if (r && f[r - 1] != '\n') f[r++] = '\n'; for (i = 1; i < (u32)c; i++) { u32 a = strlen(v[i]); if (a > 40) return usage(); memcpy(f + r, v[i], a); r += a; f[r++] = i + 1 < (u32)c ? ' ' : '\n'; } f[r] = 0; }
+	else if (c > 1 && strcmp(k, "load")) return usage();
+	if (c == 1 && mbx->rules > NRULE) ps("nobody comes in: the rules could not be read\n");
+	for (p = f; *p; p = q) {
+		char end; for (q = p; *q && *q != '\n'; q++) ; end = *q; *q = 0; l++;
+		if ((i = rule_(p, &t[n < NRULE ? n : NRULE - 1])) == ~0u || (!i && n == NRULE)) {	/* a rule that is lost could be the one that counts */
+			flush(); ofd = 2; pf("firewall: " RULES ", line %u: %s: %s\n", l, p, i ? "not understood, as in: deny 192.168.1.0/24 ssh" : "12 rules are the most"); flush(); ofd = 1;
+			if (k[0] == 'l') rules_(t, FW_SHUT), bad("nobody comes in from the network until this is right"); return 1; }
+		if (!i && c == 1) pf("%u  %s\n", n + 1, p);
+		*q = end; if (end) q++; if (!i && ++n == del) { memmove(p, q, strlen(q) + 1); q = p; n--; del = ~0u; }
+	}
+	if (c == 1) { pf(n ? "the first that fits counts, everybody else may come in; %u attempts kept out\n" : "no rules: everybody may come in\n", mbx->turned); return 0; }
+	if (del && del != ~0u) return bad("there is no such rule"); if (k[0] != 'l' && (store(RULES ".new", f, strlen(f)) || (r = sys(NR_rename, RULES ".new", RULES)) < 0)) return 1;
+	rules_(t, n); return 0;
 }
