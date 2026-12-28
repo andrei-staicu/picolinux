@@ -2,7 +2,7 @@
 # Cuts the power at random moments while /data is being written and checks it after every restart.
 #   test/power-cut.sh build/picolinux.uf2 [ROUNDS]
 # Files are written under a temporary name and renamed, so each must be complete: old or new, never half.
-D=$(cd "$(dirname "$0")" && pwd); F=/tmp/cut.flash; rm -f $F; bad=0
+D=$(cd "$(dirname "$0")" && pwd); F=${PICO_TMP:-/tmp}/cut.flash; rm -f $F; bad=0
 cat > /tmp/cut.check <<'X'
 for f in /data/f*; do wc $f; done
 ls /data | wc
