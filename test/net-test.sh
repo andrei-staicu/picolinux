@@ -3,7 +3,7 @@
 # the board's own ssh and mqtt:
 #   RADIO=tap test/net-test.sh build/picolinux.uf2         the release image, through the simulated radio chip
 #   NETSIM=1 ./build.sh && test/net-test.sh build/picolinux.uf2    without a radio, faster
-D=$(cd "$(dirname "$0")" && pwd); W=/tmp/pico-net; bad=0
+D=$(cd "$(dirname "$0")" && pwd); W=${PICO_TMP:-/tmp}/pico-net; bad=0	# two boards of different people do not meet there
 [ ! -e $W ] || mv $W $(mktemp -u $W-old.XXXX); mkdir -p $W; pkill -f run_t.cjs; pkill tapd; sleep 1; "$D/net-up.sh"
 sym() { arm-none-eabi-nm "$D/../build/boot/picoboot.elf" | awk -v n=$1 '$3==n{print $1}'; }
 head -c 3000 /dev/urandom > $W/bin
