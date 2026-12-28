@@ -206,7 +206,7 @@ A shell, or a long job, that goes on when Wi-Fi or the computer at the other end
     session ls           all of them       kill NAME   ends one       leave NAME   lets go of it from elsewhere
 Ctrl-A d leaves a session, and it goes on. Ctrl-A a is a Ctrl-A for the program in it. Coming back shows the last 3 KB.
 Whoever comes takes it over from the one who looks at it now. Four are the most, less those that the
-desktop has open; each takes 40 KB, with a shell 60.
+desktop has open, and only while 90 KB are free: each takes 40 KB, with a shell 60.
 They end with the board. screen -S NAME, -r, -ls and tmux new -s NAME, attach, ls (with Ctrl-B d) work too.
 = dmesg logread logger
 -w  goes on showing what comes (logread -f too)      -c  empties it afterwards     -C  only empties it
