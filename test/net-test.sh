@@ -108,7 +108,8 @@ $S 'cat > /tmp/tools.lyne' < "$D/../picolyne/test/tools.lyne"; ok "our language:
 ok "tar, gzip, diff" "$($S 'cd /tmp; mkdir ta tb; cp /etc/profile /usr/share/moon.pgm ta; tar czf t.tgz ta; tar xzf t.tgz -C tb; diff tb/ta/profile ta/profile && cmp tb/ta/moon.pgm ta/moon.pgm && tar tzf t.tgz | wc -l; rm -r ta tb t.tgz')" 3
 "$D/../kit/picobuild" "$D/fpu.c" -o $W/fpu > /dev/null; ok "floating-point registers of five programs" "$($S 'cat > /tmp/fpu; chmod +x /tmp/fpu; for i in 1 2 3 4 5; do /tmp/fpu $i 40 & done; wait; rm /tmp/fpu' < $W/fpu | grep -c ' 0 wrong')" 5
 ok "awk" "$($S "awk '{ n += \$1; if (\$1 % 7 == 0) k[\$1 % 3]++ } END { print n, length(k), k[0] }'" < <(seq 1 5000))" "12502500 3 238"
-n=$(( 62 - $(date +%s) + CRON )); [ $n -lt 1 ] || sleep $n; ok "crontab ran it" "$($S 'dmesg | grep -c "from cron"; crontab -r' | grep -c '^[1-9]')" 1
+n=$(( 62 - $(date +%s) + CRON )); [ $n -lt 1 ] || sleep $n; for i in $(seq 12); do $S 'dmesg | grep -q "from cron"' && break; sleep 10; done	# the simulated clock may be behind
+ok "crontab ran it" "$($S 'dmesg | grep -c "from cron"; crontab -r' | grep -c '^[1-9]')" 1
 ok "restart ends the session" "$(timeout 60 $S reboot 2>&1 | grep -c 'disconnect.*restarting')" 1
 for i in $(seq 20); do sleep 2; R=$(timeout 30 $K -i $W/id1 root@$IP 'cat /root/bin' 2>/dev/null | cmp -s - $W/bin && echo same); [ "$R" ] && break; done
 ok "back by itself, key and files kept" "$R" same
