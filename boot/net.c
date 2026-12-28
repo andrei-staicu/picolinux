@@ -493,6 +493,13 @@ static int led(bool on) { return 0; }
 static void eager(uint32_t now) { }
 static int scan(char *r, unsigned max, bool start) { return snprintf(r, max, "done\n-50 1 Test Network\n"), 0; }
 #else
+static void station(void)
+{
+	cyw43_arch_enable_sta_mode();
+	nif = &cyw43_state.netif[CYW43_ITF_STA];
+	netif_set_hostname(nif, host);
+	cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM); awake = false;
+}
 static int radio_on(void)
 {
 	int ret;
@@ -500,10 +507,7 @@ static int radio_on(void)
 	watchdog_update();		/* loading the radio firmware takes a while */
 	if ((ret = cyw43_arch_init_with_country(country))) return ret;
 	radio = lwip_up = true;
-	cyw43_arch_enable_sta_mode();
-	nif = &cyw43_state.netif[CYW43_ITF_STA];
-	netif_set_hostname(nif, host);
-	cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM); awake = false;
+	station();
 	return 0;
 }
 static void radio_poll(void) { cyw43_arch_poll(); }
@@ -524,7 +528,7 @@ static int join(void)
 }
 static void leave(void)
 {
-	if (nif == &cyw43_state.netif[CYW43_ITF_AP]) { if (services) mdns_off(), services = false; ap_stop(); cyw43_arch_disable_ap_mode(); nif = &cyw43_state.netif[CYW43_ITF_STA]; return; }
+	if (nif == &cyw43_state.netif[CYW43_ITF_AP]) { if (services) mdns_off(), services = false; ap_stop(); watchdog_update(); cyw43_deinit(&cyw43_state); station(); return; }	/* a real chip that was an access point no longer answers when it shall join: it is switched off and gets its firmware anew */
 	cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); netif_set_link_down(nif);
 }	/* at once, not when the chip says so */
 void net_off(void) { if (radio) leave(), gpio_put(CYW43_PIN_WL_REG_ON, 0); }

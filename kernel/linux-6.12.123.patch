@@ -1874,3 +1874,18 @@ index 52c5d7b74..bb99ee86b 100644
  	pgdat_kswapd_lock(pgdat);
  	if (!pgdat->kswapd) {
  		pgdat->kswapd = kthread_run(kswapd, pgdat, "kswapd%d", nid);
+diff --git a/fs/namei.c b/fs/namei.c
+index 5bca6bc93..cf5c03345 100644
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -1039,8 +1039,8 @@ static inline void put_link(struct nameidata *nd)
+ 		path_put(&last->link);
+ }
+ 
+-static int sysctl_protected_symlinks __read_mostly;
+-static int sysctl_protected_hardlinks __read_mostly;
++static int sysctl_protected_symlinks __read_mostly = 1;	/* PicoLinux: as distributions set it */
++static int sysctl_protected_hardlinks __read_mostly = 1;	/* PicoLinux: as distributions set it */
+ static int sysctl_protected_fifos __read_mostly;
+ static int sysctl_protected_regular __read_mostly;
+ 

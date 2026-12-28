@@ -14,4 +14,5 @@ ok "a phone that looks for the internet is sent to the page" "$(curl -s -m 20 -o
 ok "a login" "$(timeout 40 sshpass -p moonlight ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@192.168.4.1 'echo in; cut -c2- /etc/wifi | head -1')" $'in\nRover 1'
 timeout 40 sshpass -p moonlight ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@192.168.4.1 'nohup sh -c "sleep 1; wifi join \"Test Network\" secret123" > /tmp/w 2>&1 &' ; ip addr flush dev $I; ip addr add 10.7.0.1/24 dev $I; ip link set $I up; sleep 12
 ok "back in a network of others" "$(timeout 40 sshpass -p moonlight ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@10.7.0.57 'grep -c "10.7.0.57" /tmp/w; free | grep Mem' | tr -s ' ' | cut -d' ' -f1 | xargs)" "1 Mem:"
+ok "without a restart" "$(timeout 40 sshpass -p moonlight ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@10.7.0.57 'dmesg | grep -c "last restart"')" 0
 pkill -f '[r]un_t.cjs'; exit $bad
