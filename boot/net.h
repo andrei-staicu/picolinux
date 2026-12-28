@@ -9,6 +9,8 @@ void net_poll(void);
 struct netif;
 void ap_serve(struct netif *n);		/* ap.c: addresses and names for the guests of our own network */
 void ap_stop(void);
+void mdns_on(struct netif *n, const char *host);	/* mdns.c: NAME.local */
+void mdns_off(void);
 void net_hangup(const char *why);	/* ends the SSH sessions */
 int net_request(const char *req, char *reply, unsigned max);
 void net_bell(void);

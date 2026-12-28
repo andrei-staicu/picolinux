@@ -11,8 +11,14 @@ def name(ip):
         s.sendto(q, ('224.0.0.251', 5353))
         try: d, who = s.recvfrom(1500)
         except TimeoutError: continue
-        if who[0] == ip and socket.inet_aton(ip) in d: return 0
-    print('nobody answers to pico.local'); return 1
+        if who[0] == ip and socket.inet_aton(ip) in d: break
+    else: print('nobody answers to pico.local'); return 1
+    # No IPv6 address: it has to say so at once, or a Mac waits five seconds at every connection.
+    for t in 28, 1, 28:
+        n = b'\x04PICO\x05local\x00'; s.settimeout(3)
+        s.sendto(struct.pack('>6H', 7, 0, 1, 0, 0, 0) + n + struct.pack('>2H', t, 1), ('224.0.0.251', 5353)); d = s.recv(1500)
+        if d[:12] != struct.pack('>6H', 7, 0x8400, 1, 5, 0, 0) or b'\x04pico\x05local\x00\x00\x01\x40' not in d: print('wrong answer', t, d); return 1
+    return 0
 
 def pictures(ip, count):
     bad = 0

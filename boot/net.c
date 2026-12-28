@@ -15,7 +15,7 @@
 #include "lwip/dns.h"
 #include "lwip/timeouts.h"
 #include "lwip/apps/sntp.h"
-#include "lwip/apps/mdns.h"
+#include "lwip/priv/tcp_priv.h"
 #include "netif/ethernet.h"
 #include "lwip/etharp.h"
 #include "lwip/icmp.h"
@@ -34,7 +34,7 @@ static char host[24] = "pico";		/* also NAME.local */
 uint8_t ssh_host_key[64], ssh_host_pub[32];
 static uint8_t pw_salt[16], pw_want[32];
 static uint8_t web_salt[16], web_want[16], web_seen[16];	/* the page's password; web_seen: what a browser sent when it was right, so that the slow hash runs once */
-static bool have_key, have_pw, have_web, listening, lwip_up, radio, want_wifi, services;
+static bool have_key, have_pw, have_web, listening, awake, lwip_up, radio, want_wifi, services;
 static char wifi_ssid[33], wifi_pass[64];
 static uint32_t country = CYW43_COUNTRY_WORLDWIDE;
 static bool own;				/* the network is ours: the board is the access point */
@@ -487,6 +487,7 @@ static void leave(void) { dhcp_release_and_stop(nif); netif_set_link_down(nif); 
 static int rssi(void) { return -50; }
 void net_off(void) { }
 static int led(bool on) { return 0; }
+static void eager(uint32_t now) { }
 static int scan(char *r, unsigned max, bool start) { return snprintf(r, max, "done\n-50 1 Test Network\n"), 0; }
 #else
 static int radio_on(void)
@@ -499,10 +500,18 @@ static int radio_on(void)
 	cyw43_arch_enable_sta_mode();
 	nif = &cyw43_state.netif[CYW43_ITF_STA];
 	netif_set_hostname(nif, host);
-	cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM);
+	cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM); awake = false;
 	return 0;
 }
 static void radio_poll(void) { cyw43_arch_poll(); }
+/* While somebody is connected the radio stays awake. Else it sleeps between the beacons of the router and packets wait there for up to a third of a second. */
+static void eager(uint32_t now)
+{
+	static uint32_t last;
+	if (own) return;
+	if (tcp_active_pcbs) last = now;
+	if (awake != (now - last < 5000)) awake = !awake, cyw43_wifi_pm(&cyw43_state, awake ? CYW43_NONE_PM : CYW43_PERFORMANCE_PM);
+}
 static int link_state(void) { return !own ? cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) : netif_is_link_up(&cyw43_state.netif[CYW43_ITF_AP]) ? CYW43_LINK_UP : CYW43_LINK_DOWN; }
 static int join(void)
 {
@@ -512,7 +521,7 @@ static int join(void)
 }
 static void leave(void)
 {
-	if (nif == &cyw43_state.netif[CYW43_ITF_AP]) { if (services) mdns_resp_remove_netif(nif), services = false; ap_stop(); cyw43_arch_disable_ap_mode(); nif = &cyw43_state.netif[CYW43_ITF_STA]; return; }
+	if (nif == &cyw43_state.netif[CYW43_ITF_AP]) { if (services) mdns_off(), services = false; ap_stop(); cyw43_arch_disable_ap_mode(); nif = &cyw43_state.netif[CYW43_ITF_STA]; return; }
 	cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA); netif_set_link_down(nif);
 }	/* at once, not when the chip says so */
 void net_off(void) { if (radio) leave(), gpio_put(CYW43_PIN_WL_REG_ON, 0); }
@@ -557,12 +566,14 @@ void net_poll(void)
 	if (!want_wifi) return;
 	st = link_state();
 	if (st == CYW43_LINK_UP && !services) {
-		static bool once;
 		services = true;
-		if (!once) mdns_resp_init();
-		once = true; mdns_resp_add_netif(nif, host);
-		mdns_resp_add_service(nif, host, "_ssh", DNSSD_PROTO_TCP, 22, NULL, NULL);
+		mdns_on(nif, host);
 		if (!own) { sntp_setoperatingmode(SNTP_OPMODE_POLL); sntp_setservername(0, "pool.ntp.org"); sntp_init(); }
+	}
+	if (st == CYW43_LINK_UP) {
+		static uint32_t was;
+		if (was != ip4_addr_get_u32(netif_ip4_addr(nif))) { if (was) mdns_on(nif, host); was = ip4_addr_get_u32(netif_ip4_addr(nif)); }	/* a new address */
+		eager(now);
 	}
 	if (due) {
 		if ((int32_t)(now - next_try) >= 0) { due = false; next_try = now + 15000; refusal = join() ? CYW43_LINK_FAIL : 0; }
@@ -676,7 +687,7 @@ int net_request(const char *q, char *r, unsigned max)
 		if (!p || p == s || p - s > 32 + (*s == 1) || strlen(p + 1) > 63) return -22;
 		if ((ret = radio_on())) return ret;
 		attempt(want_wifi);
-		if (services && (*s == 1) != own) mdns_resp_remove_netif(nif), services = false;
+		if (services && (*s == 1) != own) mdns_off(), services = false;
 		if ((own = *s == 1)) s++;	/* a name that begins so is that of a network to make */
 		memset(wifi_ssid, 0, sizeof wifi_ssid); memcpy(wifi_ssid, s, p - s); strcpy(wifi_pass, p + 1);
 		want_wifi = true; sae = false; failures = refusal = 0; ssh_listen(); return 0;
@@ -712,8 +723,9 @@ int net_request(const char *q, char *r, unsigned max)
 	}
 	if (!strncmp(q, "host ", 5)) {
 		if (strlen(q + 5) >= sizeof host) return -22;
+		if (services) mdns_off();
 		strcpy(host, q + 5);
-		if (services) mdns_resp_rename_netif(nif, host);
+		if (services) mdns_on(nif, host);
 		return 0;
 	}
 	if (!strncmp(q, "look ", 5)) {
