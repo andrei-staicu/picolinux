@@ -462,7 +462,7 @@ static void await(int pid)
 	if (st & 127) { int s = st & 127; status = 128 + s; if (interactive && s != 2 && s != 13) ps("\033[?1049l\033[?1002l\033[?1006l\033[?2004l\033[?25h\033[0m");	/* a full-screen program did not get to it */
 		if (s == 2) { if (!(trapped & 4)) intr = 1; ps("\n"); } else if (s == 13) ;	/* the reader left, as in `cat x | head` */
 		else if (!interactive && s == 15) ;
-		else if (s == 9) ps("Killed\n"); else if (s == 15) ps("Terminated\n"); else if (s == 11 || s == 7 || s == 4) ps("Segmentation fault (see dmesg)\n"); else pf("Killed by signal %u\n", s); flush(); }
+		else if (s == 9) ps("Killed\n"); else if (s == 15) ps("Terminated\n"); else if (s == 16) ps("Not enough memory to start it (see free)\n"); else if (s == 11 || s == 7 || s == 4) ps("Segmentation fault (see dmesg)\n"); else pf("Killed by signal %u\n", s); flush(); }
 	else status = st >> 8 & 255;
 }
 static void arg(struct cmd *c, char *w) { if (c->argc < c->max) c->argv[c->argc++] = w, c->argv[c->argc] = NULL; else over = 1; }

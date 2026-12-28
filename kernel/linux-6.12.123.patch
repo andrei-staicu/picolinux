@@ -562,7 +562,7 @@ index 35f765610..939590475 100644
  	if (IS_ERR(anon_inode_mnt))
  		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(anon_inode_mnt));
 diff --git a/fs/binfmt_flat.c b/fs/binfmt_flat.c
-index b5b5ca1a4..41a947a4b 100644
+index b5b5ca1a4..fa47ce91f 100644
 --- a/fs/binfmt_flat.c
 +++ b/fs/binfmt_flat.c
 @@ -35,6 +35,9 @@
@@ -575,7 +575,21 @@ index b5b5ca1a4..41a947a4b 100644
  #include <linux/uaccess.h>
  #include <linux/vmalloc.h>
  
-@@ -927,6 +930,12 @@ static int load_flat_binary(struct linux_binprm *bprm)
+@@ -878,8 +881,12 @@ static int load_flat_binary(struct linux_binprm *bprm)
+ 	stack_len = ALIGN(stack_len, FLAT_STACK_ALIGN);
+ 
+ 	res = load_flat_file(bprm, &libinfo, &stack_len);
+-	if (res < 0)
++	if (res < 0) {
++		/* Not a fault of the program: the shell says that there is not enough memory. */
++		if (res == -ENOMEM && bprm->point_of_no_return)
++			force_fatal_sig(SIGSTKFLT);
+ 		return res;
++	}
+ 
+ 	/* Update data segment pointers for all libraries */
+ 	for (i = 0; i < MAX_SHARED_LIBS_UPDATE; i++) {
+@@ -927,6 +934,12 @@ static int load_flat_binary(struct linux_binprm *bprm)
  #endif
  
  	finalize_exec(bprm);

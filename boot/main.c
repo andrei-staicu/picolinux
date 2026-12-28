@@ -63,7 +63,7 @@ static int flash_job(uint32_t cmd)
 	static uint8_t page[FLASH_PAGE_SIZE];
 	uint32_t off = mbx->a0, irq, i, base = off & ~(FLASH_PAGE_SIZE - 1);
 
-	if ((off < 0x200000u || off >= 0x400000u) && (off < STAGE || off >= STAGE + sizeof(struct stage)))
+	if ((off < 0x200000u || off >= 0x3f0000u) && (off < STAGE || off >= STAGE + sizeof(struct stage)))
 		return -22;		/* never touch the system itself */
 	while (!mbx->parked) tight_loop_contents();
 	if (cmd == CMD_PROG) {

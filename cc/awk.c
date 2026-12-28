@@ -39,7 +39,7 @@ static struct v num_(double n) { struct v v = { n, NULL, 1 }; return v; } static
 static int looks(const char *s, double *d) { char *e; while (*s == ' ' || *s == '\t' || *s == '\n') s++; *d = TOD(s, &e); if (e == s) return 0; while (*e == ' ' || *e == '\t' || *e == '\n') e++; return !*e; }
 static struct v outside(char *s) { struct v v = str_(s); if (looks(s, &v.n)) v.t = 3; return v; }
 static double N(struct v v) { return v.t & 1 ? v.n : v.t ? TOD(v.s, NULL) : 0; }
-static char *S(struct v v) { char b[40]; if (v.t & 2) return v.s; if (!v.t) return (char *)""; if (v.n == (double)(int)v.n) FMT(b, 40, "%d", (int)v.n); else FMT(b, 40, "%.6g", v.n); return lend(keep(b, strlen(b))); }
+static char *S(struct v v) { char b[40]; if (v.t & 2) return v.s; if (!v.t) return (char *)""; if (v.n == (double)(int)v.n) FMT(b, 40, "%d", (int)v.n); else if (v.n > -1e16 && v.n < 1e16 && v.n == (double)(long long)v.n) FMT(b, 40, "%.0f", v.n); else FMT(b, 40, "%.6g", v.n); return lend(keep(b, strlen(b))); }
 static int T(struct v v) { return v.t == 1 || v.t == 3 ? v.n != 0 : v.t && *v.s; }
 static void assign(struct cell *c, struct v v) { char *o = c->v.s; if (v.t & 2) v.s = keep(v.s, strlen(v.s)); else v.s = NULL; c->v = v; put(o); }
 /* ---- fields ---- */
@@ -151,7 +151,7 @@ static char *format(struct n *a)	/* printf */
 	while (*f) {
 		int k = 0, w; if (*f != '%') { ROOM(1) o[n++] = *f++; continue; } if (f[1] == '%') { ROOM(1) o[n++] = '%'; f += 2; continue; }
 		sp[k++] = *f++; while (*f && strchr("-+ #0123456789.*lh", *f)) { if (*f == '*') { char t[12]; FMT(t, 12, "%d", a ? (int)N(ev(a)) : 0); if (a) a = a->next; for (w = 0; t[w] && k < 18; ) sp[k++] = t[w++]; } else if (*f != 'l' && *f != 'h' && k < 18) sp[k++] = *f; f++; } sp[k] = *f; sp[k + 1] = 0; if (!*f) break;
-		{ struct v v = a ? ev(a) : str_((char *)""); if (a) a = a->next; else if (0) {} if (*f == 'i') sp[k] = 'd'; if (strchr("dioxXu", *f)) { double d = N(v); w = FMT(b, 64, sp, d > 2147483647. ? (int)(u32)d : (int)d); ROOM(w) if (w < 64) memcpy(o + n, b, w); n += w; } else if (strchr("feEgGF", *f)) { w = FMT(NULL, 0, sp, N(v)); ROOM(w + 1) FMT(o + n, w + 1, sp, N(v)); n += w; } else if (*f == 'c') { ROOM(1) if (v.t != 2) o[n++] = (int)N(v); else if (*S(v)) o[n++] = *S(v); } else if (*f == 's') { char *s = S(v); w = FMT(NULL, 0, sp, s); ROOM(w + 1) FMT(o + n, w + 1, sp, s); n += w; } else { ROOM((u32)k + 1) memcpy(o + n, sp, k + 1); n += k + 1; } f++; }
+		{ struct v v = a ? ev(a) : str_((char *)""); if (a) a = a->next; else if (0) {} if (*f == 'i') sp[k] = 'd'; if (strchr("dioxXu", *f)) { double d = N(v); if ((d > 4294967295. || d < -2147483648.) && strchr("di", sp[k])) { sp[k] = '.'; sp[k + 1] = '0'; sp[k + 2] = 'f'; sp[k + 3] = 0; w = FMT(b, 64, sp, (double)(d > -9e15 && d < 9e15 ? (long long)d : 0) + (d > -9e15 && d < 9e15 ? 0 : d)); } else w = FMT(b, 64, sp, d > 2147483647. ? (int)(u32)d : (int)d); ROOM(w) if (w < 64) memcpy(o + n, b, w); n += w; } else if (strchr("feEgGF", *f)) { w = FMT(NULL, 0, sp, N(v)); ROOM(w + 1) FMT(o + n, w + 1, sp, N(v)); n += w; } else if (*f == 'c') { ROOM(1) if (v.t != 2) o[n++] = (int)N(v); else if (*S(v)) o[n++] = *S(v); } else if (*f == 's') { char *s = S(v); w = FMT(NULL, 0, sp, s); ROOM(w + 1) FMT(o + n, w + 1, sp, s); n += w; } else { ROOM((u32)k + 1) memcpy(o + n, sp, k + 1); n += k + 1; } f++; }
 	}
 	o[n] = 0; return o;
 }
@@ -171,7 +171,7 @@ static struct v builtin(int k, struct n *a)
 		if (!blank_ && !*s) return num_(0); for (;;) { const char *m, *e; if (blank_) { while (*s == ' ' || *s == '\t' || *s == '\n') s++; if (!*s) break; for (m = s; *m && *m != ' ' && *m != '\t' && *m != '\n'; m++) ; e = m; } else if (one) { m = strchr(s, *fs); e = m + 1; } else { const char *re = fs ? b : f->s; m = search(re, s, s, &e); while (m && e == m && *m) m = search(re, m + 1, s, &e); if (m && e == m) m = NULL; } FMT(kb, 12, "%d", ++n); { u32 l = m ? (u32)(m - s) : strlen(s); assign(cell(r, kb, 1), outside(lend(keep(s, l)))); } if (!m) break; s = (char *)e; } return num_(n); }
 	case 5: return replace(a, 0); case 6: return replace(a, 1);
 	case 7: { char b[400]; char *s = S(ev(a)); const char *e, *m = search(pattern(a->next, b), s, s, &e); assign(RSTART, num_(m ? m - s + 1 : 0)); assign(RLENGTH, num_(m ? e - m : -1)); return RSTART->v; }
-	case 8: return str_(lend(format(a))); case 9: { double d = N(ev(a)); return num_(d > -2e9 && d < 2e9 ? (double)(int)d : d); }
+	case 8: return str_(lend(format(a))); case 9: { double d = N(ev(a)); return num_(d > -9e15 && d < 9e15 ? (double)(long long)d : d); }
 	case 10: case 11: case 12: case 14: case 15: { float x = N(ev(a)); float (*f)(float) = k == 10 ? ROM(sqrtf) : k == 11 ? ROM(sinf) : k == 12 ? ROM(cosf) : k == 14 ? ROM(expf) : ROM(logf); return num_(f(x)); } case 13: return num_(((float (*)(float, float))ROM(atan2f))(N(ev(a)), N(ev(a->next))));
 	case 16: rseed = rseed * 1103515245u + 12345; return num_((rseed >> 8 & 0xffffff) / 16777216.); case 17: { u32 o = rseed; struct ts t; if (a) rseed = (u32)N(ev(a)); else sys(NR_clock_gettime, 0, &t), rseed = t.s; return num_(o); }
 	case 18: case 19: { char *s = S(ev(a)), *p; s = lend(keep(s, strlen(s))); for (p = s; *p; p++) if (k == 18 ? *p >= 'A' && *p <= 'Z' : *p >= 'a' && *p <= 'z') *p ^= 32; return str_(s); }

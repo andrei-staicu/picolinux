@@ -554,7 +554,7 @@ static void fpu_forget(struct thread_info *t)
 #define MPU_LAST	7
 #define FLASH_USER	0x10200000	/* /data begins here, with its keys and passwords */
 #define DATA_OFF	0x200000
-#define DATA_SIZE	0x200000
+#define DATA_SIZE	0x1f0000	/* not the last sector: every UF2 image writes a block of 0xef there (RP2350-E10); blocks have 64 KB */
 #define MMF_MAILBOX	MMF_HUGE_ZERO_PAGE	/* init, `service` and `update` asked for the mailbox; a new program does not inherit it */
 static struct mm_struct *mpu_mm;	/* whose regions are loaded */
 static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];

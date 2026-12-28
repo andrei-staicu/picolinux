@@ -218,7 +218,7 @@ static void progress(const char *name, u32 got, u32 want, u32 t0)
 }
 int wget_main(int c, char **v)
 {
-	char *const url = scratch + 1024, *const b = scratch, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
+	char *const url = scratch + 1024, *b = scratch, *big = NULL, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
 	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet, typed = 0; long r, n; u32 got, want, t0, last, f;
 	if (c > 2 && v[1][0] != '-') { char *u = v[1]; memmove(v + 1, v + 2, (c - 2) * sizeof *v); v[c - 1] = u; }	/* the address may come first */
 	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kvu:", a) : opts(&c, &v, "qO:k", a);
@@ -228,7 +228,7 @@ int wget_main(int c, char **v)
 	if (data && *data == '@') { u32 k; fd = data[1] == '-' && !data[2] ? 0 : sys(NR_open, data + 1, 0, 0); if (fd < 0) return fail(data + 1, fd); if (!(data = readall(fd, &k, NULL))) return fail("-d", 12); if (fd) sys(NR_close, fd); }
 	method = curl && a[1] ? a[1] : curl && f & K_I ? "HEAD" : data ? "POST" : "GET"; quiet = curl ? f & K_s : f & W_q;
 again:
-	h = url; port = "80"; got = want = 0;
+	b = scratch; h = url; port = "80"; got = want = 0;
 	if ((tls = !strncmp(h, "https://", 8))) h += 8, port = "443";
 	if (!strncmp(h, "http://", 7)) h += 7;
 	if ((path = strchr(h, '/'))) *path = 0;
@@ -244,7 +244,11 @@ again:
 	  if ((fd = dial(host, port, line)) < 0) return fail(host, fd) + 3;
 	  if (tls && tls_open(fd, line, host, !(f & (curl ? K_k : 4)))) { sys(NR_close, fd); bad(tls_why()); return curl ? 60 : 5; }
 	  if (say1(fd, b, n) || (data && say1(fd, data, strlen(data)))) return fail(host, 32); }
-	for (n = 0, idle = 0, q = NULL; n < 1000 && !q && idle < 75; ) { r = hear1(fd, b + n, 1000 - n, line); if (r < 0) break; idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(b, "\r\n\r\n"); }
+	for (n = 0, idle = 0, q = NULL; !q && idle < 75; ) {
+		if (n == 1000) { if (!big) big = (char *)sys(NR_mmap2, 0, 12288, 3, 0x22, -1, 0); if (BADPTR(big)) break; memcpy(b = big, scratch, n); }	/* some servers have a lot to say before the page */
+		if ((r = hear1(fd, b + n, (b == scratch ? 1000 : 12000) - n, line)) < 0 || n == 12000) break;
+		idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(n - r > 3 ? b + n - r - 3 : b, "\r\n\r\n");
+	}
 	if (!q || n < 12) { hang(fd); return fail(h, 71); }
 	*q = 0; q += 4; code = num(b + 9, NULL);
 	for (p = b; (p = strchr(p, '\n')); ) {
@@ -266,7 +270,7 @@ again:
 	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { hang(fd); return fail(name, out); }
 	bar = !quiet && out != 1 && term(2, NULL);
 	t0 = last = seconds10();
-	for (p = q, r = b + n - q, idle = 0; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear1(fd, b, 1000, line)) {
+	for (p = q, r = b + n - q, idle = 0, b = scratch; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear1(fd, b, 1000, line)) {
 		idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) != r) { fail(out == 1 ? "standard output" : name, n < 0 ? n : 28); hang(fd); return 3; }
 		if (bar && seconds10() - last >= 5) last = seconds10(), progress(name, got, want, t0);
 	}

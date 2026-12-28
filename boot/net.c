@@ -426,6 +426,7 @@ static void ssh_service(struct conn *c, int i)
 			c->q = pbuf_free_header(c->q, u);
 		}
 		if (c->kind == SSH) ssh_poll(c->s);
+		if (c->pcb && !c->q && (c->kind == SSH ? c->s->rlen : c->left)) c->pcb->flags |= TF_ACK_NOW;	/* half a packet: the rest is sent only when this part is acknowledged */
 		if (c->pcb) tcp_output(c->pcb);
 		if (c->s->dead || c->peer_gone) {
 			struct tcp_pcb *pcb = c->pcb;

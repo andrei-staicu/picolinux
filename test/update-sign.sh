@@ -11,7 +11,7 @@ python3 - $T/signed $T/changed <<'P'
 import hashlib, sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[500000] ^= 1; d[40:72] = hashlib.sha256(d[72:]).digest(); open(sys.argv[2], 'wb').write(d)
 P
 for f in plain foreign changed forced signed; do
-	rm -rf $T/d; mkdir -p $T/d/root $T/d/etc; echo "$K" > $T/d/etc/pkg.conf; echo keep me > $T/d/root/note; cp $T/$f $T/d/new.up; mkfs.jffs2 -e 64 -l -n -m none --pad=0x200000 -d $T/d -o $T/j
+	rm -rf $T/d; mkdir -p $T/d/root $T/d/etc; echo "$K" > $T/d/etc/pkg.conf; echo keep me > $T/d/root/note; cp $T/$f $T/d/new.up; mkfs.jffs2 -e 64 -l -n -m none --pad=0x1f0000 -d $T/d -o $T/j
 	python3 - "$1" $T/j $T/start <<'P'
 import struct, sys
 u = open(sys.argv[1], 'rb').read(); f = bytearray(b'\xff' * 0x400000)

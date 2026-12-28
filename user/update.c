@@ -14,9 +14,9 @@ static int stage(u32 ino, u32 size, struct stage *s, struct node *n)	/* 0, or wh
 	for (i = 0; i < 16; i++) { for (c = i, m = 0; m < 4; m++) c = c >> 1 ^ (c & 1 ? 0xedb88320 : 0); t[i] = c; }
 	memset(s, 0, sizeof *s); c = ~0u;
 	for (pos = base = 0; pos < size; base += WINDOW) {
-		for (k = 0, o = 0x200000; o < 0x400000 - 68; ) {
+		for (k = 0, o = 0x200000; o < 0x3f0000 - 68; ) {
 			const u8 *p = FLASHED(o); u32 w = *(const u32 *)p, h[2] = { w | 0x20000000, le(p + 4) }, len = h[1];	/* a node that counts no more has lost this bit; it is passed over as a whole, since a file that somebody has removed may look like nodes inside */
-			if ((w & 0xffff) != 0x1985 || len < 12 || len > 0x400000 - o || crc_(0, (u8 *)h, 8, t) != le(p + 8)) { o += 4; continue; }
+			if ((w & 0xffff) != 0x1985 || len < 12 || len > 0x3f0000 - o || crc_(0, (u8 *)h, 8, t) != le(p + 8)) { o += 4; continue; }
 			if (w >> 16 == 0xe002 && len >= 68 && le(p + 12) == ino && le(p + 52) && le(p + 44) - base < WINDOW) {	/* valid, of this file, not empty */
 				if (p[56] || le(p + 48) != le(p + 52) || le(p + 52) > len - 68 || k == MOST) return 1;	/* packed by JFFS2: not with our settings */
 				n[k].pos = le(p + 44); n[k].len = le(p + 52); n[k].ver = le(p + 16); n[k++].at = o + 68;

@@ -320,7 +320,7 @@ int timedatectl_main(int c, char **v)
 }
 static void took(const char *n, u32 ms) { pf("%s\t%um%u.%03us\n", n, ms / 60000, ms / 1000 % 60, ms % 1000); }
 int time_main(int c, char **v)
-{ struct ts a, b; u32 t[4]; int r; if (c < 2) return usage(); sys(NR_clock_gettime, 1, &a); r = run(v + 1); sys(NR_clock_gettime, 1, &b); sys(NR_times, t); flush(); ofd = 2; pc('\n'); took("real", (u32)(b.s - a.s) * 1000 + ((int)b.ns - (int)a.ns) / 1000000); took("user", t[2] * 10); took("sys", t[3] * 10); flush(); ofd = 1; return r; }
+{ struct ts a, b; u32 t[4], t0[4]; int r; if (c < 2) return usage(); sys(NR_times, t0); sys(NR_clock_gettime, 1, &a); r = run(v + 1); sys(NR_clock_gettime, 1, &b); sys(NR_times, t); flush(); ofd = 2; pc('\n'); took("real", (u32)(b.s - a.s) * 1000 + ((int)b.ns - (int)a.ns) / 1000000); took("user", (t[2] - t0[2]) * 10); took("sys", (t[3] - t0[3]) * 10); flush(); ofd = 1; return r; }
 int watch_main(int c, char **v)
 {
 	const char *a[1] = { "2" }; char *s[] = { "sh", "-c", NULL, NULL }, rb[80]; const char *rule = tzrule(rb); u32 f, l = 0, k, i; struct ts t; struct when w;
