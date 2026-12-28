@@ -294,6 +294,17 @@ static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k    
 #define MARKS "/root/.bookmarks"
 static void inside(const char *s) { while (*s && !P->full) feed(*s++); }
 static void marks(void) { int fd = sys(NR_open, MARKS, 0, 0); char c; if (fd < 0) return; while (sys(NR_read, fd, &c, 1) == 1) feed(c); sys(NR_close, fd); }
+/* A long head: only the lines that matter stay, and of one that has not ended yet, its beginning. */
+static long shorter(char *b, long n)
+{
+	char *in = strchr(b, '\n'), *out, *end = b + n, *e; long k; if (!in) return n;
+	for (out = ++in; in < end; in += k) {
+		e = strchr(in, '\n'); k = e ? e + 1 - in : end - in;
+		if (begins(in, "location:") || begins(in, "content-type:") || (!e && k < 14)) memmove(out, in, k), out += k;
+		else if (!e) { *out++ = 'x'; if (in[k - 1] == '\r') *out++ = '\r'; }
+	}
+	*out = 0; return out - b;
+}
 /* Loads a page and shows it as it grows. 0, or -1 when there is nothing to see */
 static int load_page(const char *want, const char *post)
 {
@@ -315,6 +326,7 @@ again:	begin(url); if (!P) { bad("not enough memory"); return -1; }
 		if (state) { char *q = scratch + 1200; if ((r = sys(NR_read, fd_, q, 700)) <= 0) break; total += r; { char c[700]; memcpy(c, q, r); for (i = 0; i < r; i++) feed(c[i]); }	/* tag() uses scratch */
 			if (P->full) { copy(P->note, "the page is longer than the memory here: this is its beginning", 90); break; }
 			if (tty_ && !painted) { rows(0); if ((int)P->nrow >= H) painted = 1, draw(); } if (tty_ && (total >> 13) != ((total - r) >> 13)) { pf("\033[%u;%uH\033[0;48;5;236;38;5;252m %u KB \033[0m", H, W - 10, total >> 10); flush(); } continue; }
+		if (n >= 1100) n = shorter(b, n);
 		if (n >= 1100 || (r = sys(NR_read, fd_, b + n, 1100 - n)) <= 0) { b[n] = 0; copy(P->title, "This page did not come", 80); P->html = 1; P->pre = 0; inside("<p>"); { char m[200]; copy(m, begins(b, "http/") ? "The answer of the server is of a kind that is not understood." : n ? b : "The server sent nothing.", 200); str(m); } break; }
 		n += r; b[n] = 0; if (n > 5 && !begins(b, "http/")) continue; if (!(h = strstr(b, "\r\n\r\n"))) continue;
 		*h = 0; h += 4; code = num(b + 9, NULL); for (e = b; (e = strchr(e, '\n')); ) {
