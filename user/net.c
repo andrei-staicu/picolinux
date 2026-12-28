@@ -216,7 +216,7 @@ static void progress(const char *name, u32 got, u32 want, u32 t0)
 	if (want) pf("%3u%%  ", want > 100000 ? got / (want / 100) : got * 100 / want);
 	pf("%u KB  %u KB/s\033[K", (got + 1023) / 1024, t ? got / t * 10 / 1024 : 0); flush(); ofd = 1;
 }
-static long body(int fd, const char *p, long n) { static signed char f = -1; long r; if (f < 0) f = isfile(fd); if (f) return gather(fd, p, n); return !p || (r = sys(NR_write, fd, p, n)) == n ? 0 : r < 0 ? r : -28; }
+static long body(int fd, const char *p, long n) { static signed char f = -1; long r; if (f < 0) f = isfile(fd); if (f) return tofile(fd, p, n); return !p || (r = sys(NR_write, fd, p, n)) == n ? 0 : r < 0 ? r : -28; }
 int wget_main(int c, char **v)
 {
 	char *const url = scratch + 1024, *b = scratch, *big = NULL, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
