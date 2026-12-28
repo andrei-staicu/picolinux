@@ -470,7 +470,7 @@ static void __init count_crash(bool crash)
 static void __init last_restart(void)
 {
 	u32 why = readl_relaxed(SCRATCH(0));
-	bool crash = why == WD_FAULT || why == WD_PANIC || (why != WD_CLEAN && readl_relaxed((void __iomem *)WD_REASON));
+	bool crash = why == WD_FAULT || why == WD_PANIC || (why == WD_ARMED && readl_relaxed((void __iomem *)WD_REASON));
 
 	if (why == WD_FAULT)
 		pr_warn("last restart: kernel fault at pc %08x lr %08x address %08x\n", readl_relaxed(SCRATCH(1)),

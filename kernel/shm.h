@@ -8,6 +8,7 @@
 #define WD_REASON	0x400d8008u
 #define WD_SCRATCH	0x400d800cu
 #define WD_CLEAN	0x4b4f5250u	/* "PROK" */
+#define WD_ARMED	0x444d5241u	/* "ARMD": Linux runs and the watchdog watches */
 #define WD_PANIC	0x434e4150u	/* "PANC" */
 #define WD_FAULT	0x544c4650u	/* "PFLT": pc, lr, address */
 #define CRASHES		0x401000b0u	/* POWMAN scratch 0, always on: "SAF" and a count */

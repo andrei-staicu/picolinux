@@ -116,8 +116,10 @@ static void command(uint32_t cmd)
 		watchdog_reboot(0, 0, 10);
 		while (true) tight_loop_contents();
 	}
-	if (cmd == CMD_BOOTSEL)
+	if (cmd == CMD_BOOTSEL) {
+		watchdog_hw->scratch[0] = WD_CLEAN;
 		reset_usb_boot(0, 0);
+	}
 	if (cmd == CMD_REQ)
 		ret = net_request(mbx->req, mbx->reply, sizeof mbx->reply);
 	if (cmd == CMD_ERASE || cmd == CMD_PROG)
@@ -200,8 +202,10 @@ static void guard(void)
 	if ((mbx->ping > 1 && now - last < 1000000) || mbx->pong != mbx->ping)
 		return;
 	last = now;
-	if (mbx->ping == 1)
+	if (mbx->ping == 1) {
+		watchdog_hw->scratch[0] = WD_ARMED;	/* without this word it was not us who used the watchdog, but the boot ROM, after a new image */
 		watchdog_enable(8000, true);
+	}
 	else
 		watchdog_update();
 	mbx->ping++;
@@ -301,6 +305,8 @@ static void __attribute__((noreturn, noinline, used)) start(void)
 		nvic_hw->icer[i] = ~0u;
 		nvic_hw->icpr[i] = ~0u;
 	}
+	for (int i = 0; i < 16; i++)
+		nvic_hw->ipr[i] = 0;	/* the SDK gives all 0x80, as low as a system call in Linux: no interrupt would get through */
 	enter(DTB, KERNEL | 1);
 }
 

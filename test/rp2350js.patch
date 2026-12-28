@@ -367,9 +367,20 @@ index 1c1ffcb..3bf43d1 100644
        this.badPasswd = true;
        return;
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
-index cde4169..7fbcdec 100644
+index cde4169..79fa444 100644
 --- a/src/peripherals/ppb_rp2350.ts
 +++ b/src/peripherals/ppb_rp2350.ts
+@@ -133,8 +133,8 @@ const NVIC_ICPR0 = 0x180;
+ const NVIC_ICPR1 = 0x184;
+ const NVIC_IABR0 = 0x200;
+ const NVIC_IABR1 = 0x204;
+-const NVIC_IPR0 = 0x400;
+-const NVIC_IPR_LAST = 0x43f; // 16 priority registers × 4 bytes
++const NVIC_IPR0 = 0x300; // 0xe000e400, from the base at 0xe000e100
++const NVIC_IPR_LAST = 0x33f; // 16 priority registers × 4 bytes
+ 
+ // ICSR bits.
+ const ICSR_NMIPENDSET = 1 << 31;
 @@ -200,6 +200,7 @@ export interface M33CoreState {
    cfsr: number;
    hfsr: number;
