@@ -6,7 +6,20 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: 1.12.1, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.12.5, runs on a real Pico 2 W** (first start on 28 December 2026). Versions up to 1.12 do not start on real hardware. Wi-Fi, SSH, files, the web page, https and the desktop have been used on one board, for a few hours. Pins, sensors, updates over the network and power cuts have only been tried in an emulator, which executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip.
+
+Measured on that board, over Wi-Fi from a Mac:
+
+| | |
+|---|---|
+| free memory after the start | 296 of 420 KB |
+| a new SSH connection, with a key | 0.36 s |
+| from the board, to the board | 119 to 155 KB/s, 93 to 124 KB/s |
+| a page from the board | 81 ms |
+| starting a command | 6.2 ms |
+| writing and reading flash | 243 KB/s, 4.8 MB/s |
+| Wikipedia's main page as text, over https | 8.6 s |
+| temperature | about 31 °C |
 
 | A session over SSH | nano |
 |---|---|
@@ -240,7 +253,7 @@ It needs `arm-none-eabi-gcc` (macOS: `brew install --cask gcc-arm-embedded`), an
 
 | Where | What |
 |---|---|
-| `/etc`, `/root`, `/usr/local` | in flash, survive restarts and updates (they are part of `/data`, 2 MB). A power cut while writing does not damage other files |
+| `/etc`, `/root`, `/usr/local` | in flash, survive restarts and updates (they are part of `/data`, 1.9 MB). A power cut while writing does not damage other files |
 | `/tmp` | in RAM |
 | `/bin`, `/usr/share` | part of the image, read-only |
 
@@ -254,7 +267,7 @@ What is different from a big distribution: you log in as root; programs that you
 | flash 0x10080000, 778 KB | kernel, executed in place |
 | flash 0x10148000, 46 KB | C library for programs made on the board or with the kit, one copy for all |
 | flash 0x10155000, up to 684 KB | read-only root file system; programs also run straight from flash |
-| flash 0x10200000, 2 MB | `/data` (jffs2) |
+| flash 0x10200000, 1984 KB | `/data` (jffs2); the last 64 KB stay free, because every UF2 image writes a block to the end of the flash |
 | RAM, 476 KB | Linux, on core 0 |
 | RAM, 36 KB + 8 KB | core 1: USB, Wi-Fi, lwIP, SSH, HTTP, flash writes |
 
@@ -278,7 +291,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 158 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `accounts.sh` for users and pages, `session.py` for sessions that stay, `daily.sh` for the commands of every day with backup and restore, `restore-cut.sh` for power cuts during a restore, `pages.py` for the packages with a page, in Chrome, `udp.sh` for datagrams, `update-sign.sh` for signed updates, `guard.sh` for logins and the firewall, `fuzz/` for the code that reads what others send (`test/fuzz/run.sh`), `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 159 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `accounts.sh` for users and pages, `session.py` for sessions that stay, `daily.sh` for the commands of every day with backup and restore, `restore-cut.sh` for power cuts during a restore, `pages.py` for the packages with a page, in Chrome, `udp.sh` for datagrams, `update-sign.sh` for signed updates, `guard.sh` for logins and the firewall, `fuzz/` for the code that reads what others send (`test/fuzz/run.sh`), `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
