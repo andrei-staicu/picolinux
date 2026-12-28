@@ -108,7 +108,7 @@ size_t ch_room(struct ssh *s) { struct port *p = port_of(s); struct conn *c = &c
 void ch_put(struct ssh *s, const uint8_t *d, size_t n)
 {
 	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t w = p->in_w + c->held;
-	for (size_t i = 0; i < n; i++) p->in[(w + i) % p->isz] = d[i];
+	size_t at = w % p->isz, a = MIN(n, p->isz - at); memcpy(p->in + at, d, a); memcpy(p->in, d + a, n - a);
 	c->held += n;
 }
 size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
@@ -118,7 +118,7 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 	if (c->kind == SSH && n < max && mbx->sess[s->slot].st == 2 && ssh_ms() - c->left < 5) return 0;
 	if (n && c->kind == SSH) c->left = ssh_ms();
 	__dmb();
-	for (uint32_t i = 0; i < n; i++) d[i] = p->out[(r + i) % p->osz];
+	uint32_t at = r % p->osz, a = MIN(n, p->osz - at); memcpy(d, p->out + at, a); memcpy(d + a, p->out, n - a);
 	__dmb(); p->out_r = r + n; __dmb();
 	if (n && p->stall) net_bell();
 	return n;

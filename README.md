@@ -280,6 +280,7 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/power-cut.sh build/picolinux.uf2
     test/update-cut.sh OLD.uf2 NEW.up NEW.bin            # power cuts while the system is renewed; mtd-utils
     test/own-net.sh build/picolinux.uf2                  # the board as an access point, with a guest
+    test/udp.sh                                         # datagrams, inside the simulated network
     test/ros.sh ADDRESS; test/apps.sh ADDRESS            # the packages on a running board; the micro-ROS agent, cyclonedds, redis-tools
     RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass, sshd, mosquitto; through a simulated CYW43439
     test/pkg.sh /tmp/pc/r /tmp/pc/run.sh; test/keys.py /tmp/pc/run.sh
