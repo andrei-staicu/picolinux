@@ -1,8 +1,8 @@
 # What is protected, and what is not
 
-PicoLinux runs on a chip without a memory management unit, with 520 KB of RAM, and it has not run on a real board yet. This page says what
-stands between the board and others, what does not, and how each thing was tried. "Tried" always means: on a simulated board, which executes the
-released image, or on a PC.
+PicoLinux runs on a chip without a memory management unit, with 520 KB of RAM. This page says what stands between the board and others, what does
+not, and how each thing was tried. The attacks below were tried in the simulator, which executes the released image, or on a PC; what has been
+confirmed on a real board is listed at the end.
 
 ## The short version
 - Meant for: a network at home, in a lab or in a workshop, behind a router. **Do not open its ports to the internet.**
@@ -28,7 +28,7 @@ released image, or on a PC.
 ## From a new version, a package
 - A list of packages is signed (Ed25519) and has the SHA-256 of everything, the system too. An older list is refused.
 - A `.up` file given by hand: with a `key` in `/etc/pkg.conf`, `update` takes it only when it is signed with that key
-  (`tools/mkrepo.py sign SECRETFILE picolinux.up`). `-f` takes any. Without a key there is only a sum, which shows damage and nothing else.
+  (`tools/sign.py sign picolinux.up signed.up`). `-f` takes any. Without a key there is only a sum, which shows damage and nothing else.
 - What is checked is the copy in the flash that the boot stage will read, not only the file.
 - A signed **older** version is accepted when it is given by hand. If it had a hole, the hole is back.
 - `pkg install FILE.tgz` checks nothing: it is for packages that you made.
@@ -44,8 +44,7 @@ This is good against mistakes, and against programs and AI models that go too fa
   they can stop the board, or its flash, by switching the wrong thing off.
 - `su - NAME` in a terminal of root leaves that terminal in the hands of the user's programs, also after the shell has ended. For somebody you do not
   trust, use a key of his own: `sshkey add --only 'su - NAME'`.
-- In `/tmp` the kernel does not refuse links that others have put there. The programs of the system make their files there anew and are safe from it; a script of
-  yours that writes to a fixed name in `/tmp` as root is not. `mktemp` helps.
+- In `/tmp` the kernel does not follow links that others have put there (since 1.12.8), but somebody can still take a name before your script does. `mktemp` helps.
 - When a user has been removed, the next one can get his number, and with it the files that he left.
 - `ps` and `dmesg` show everybody what runs and what it says. Do not put passwords into commands.
 
@@ -56,10 +55,14 @@ This is good against mistakes, and against programs and AI models that go too fa
 - `test/accounts.sh`: what users and pages may not do. `test/protect.sh`: programs that reach for the memory of others. `test/login.sh`: guessing, foreign pages, connections that lead nowhere.
   `test/guard.sh`: logins and firewall. `test/pkg.sh`, `test/update-sign.sh`, `test/update-cut.sh`: signatures, damage, power cuts.
 
+## On a real board
+- Confirmed: programs cannot reach the memory of the kernel, directly or through a system call (`selftest` tries it each time, so a line that begins with
+  `crash` in `dmesg` after it is the proof and not a fault); logins with password and key; the radio with one router; a network of the board's own, with WPA2 and one guest.
+- One mistake that only a real radio showed: up to 1.12.7 the board restarts when it goes from its own network back to another one.
+
 ## What was never tried
-- **Anything on a real board**: the memory protection unit, ACCESSCTRL, the random numbers of the chip, the radio with real routers and real guests.
-  The simulated board checks what programs reach, but not what the kernel itself does against the protection unit: one mistake of that kind was found
-  only by reading (1.12), and there may be others.
+- On a real board: the attacks above, the quality of the chip's random numbers, many guests.
+  The simulator checks what programs reach, but not what the kernel itself does against the protection unit: one mistake of that kind was found only by reading (1.12).
 - Attacks on the electronics, on timing or on power consumption.
 - Nobody from outside has looked at the code. The SSH server, the TLS client and the web server were written for this board; only the
   cryptography itself (Monocypher) and TCP/IP (lwIP) are widely used code.
