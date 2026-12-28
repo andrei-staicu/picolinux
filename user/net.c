@@ -240,6 +240,7 @@ again:
 		if (code / 100 == 3 && hops < 5 && (!curl || f & K_L) && !strncmp(p + 1, "ocation: ", 9)) {
 			char *e = p + 10; for (r = 0; e[r] && e[r] != '\r' && r < 500; r++) ;
 			hang(fd); hops++; e[r] = 0;
+			{ u32 k = path ? path - url : strlen(url); if (e[0] != '/' && (strncmp(e, url, k) || (e[k] && e[k] != '/'))) a[4] = NULL; }	/* -u is for the first server only */
 			if (e[0] == '/') { n = path ? path - url : (long)strlen(url); if (n + r > 500) return fail(e, 36); memcpy(url + n, e, r + 1); } else memcpy(url, e, r + 1);
 			if (!quiet && !curl) { flush(); ofd = 2; pf("Location: %s\n", url); flush(); ofd = 1; }
 			goto again;

@@ -31,7 +31,7 @@ static uint32_t crc32(uint32_t c, const uint8_t *p, uint32_t n)
 struct in { uint32_t i, left, bits; int n; const uint8_t *p; bool end; };
 static void next_piece(struct in *s) { if (s->i == rec->n) { s->end = true; s->left = 1; s->p = FLASH(0); return; } s->p = FLASH((rec->piece[s->i] >> 12) * 4); s->left = rec->piece[s->i++] & 4095; }
 static void seek(struct in *s, uint32_t pos) { memset(s, 0, sizeof *s); for (;;) { next_piece(s); if (s->end || pos < s->left) break; pos -= s->left; } if (!s->end) s->p += pos, s->left -= pos; }
-static uint32_t byte_(struct in *s) { if (!s->left) next_piece(s); s->left--; return *s->p++; }
+static uint32_t byte_(struct in *s) { while (!s->left) next_piece(s); s->left--; return *s->p++; }
 static void copy(struct in *s, void *d, uint32_t n) { uint8_t *b = d; while (n--) *b++ = byte_(s); }
 /* ---- deflate ---- */
 static uint32_t bits(struct in *s, int n) { uint32_t v; while (s->n < n) s->bits |= byte_(s) << s->n, s->n += 8; v = s->bits & ((1u << n) - 1); s->bits >>= n; s->n -= n; return v; }
@@ -50,7 +50,7 @@ static bool unpack(struct in *s, uint8_t *out, uint32_t room)	/* true when it fi
 	struct code lit, dis; uint8_t l[320]; uint32_t n = 0, last; int i, k, x, r;
 	do {
 		last = bits(s, 1); k = bits(s, 2);
-		if (k == 0) { s->bits = 0; s->n = 0; r = byte_(s); r |= byte_(s) << 8; byte_(s); byte_(s); if (n + r > room) return false; copy(s, out + n, r); n += r; continue; }
+		if (k == 0) { s->bits = 0; s->n = 0; r = byte_(s); r |= byte_(s) << 8; byte_(s); byte_(s); if (s->end || n + r > room) return false; copy(s, out + n, r); n += r; continue; }
 		if (k == 3) return false;
 		if (k == 1) { for (i = 0; i < 288; i++) l[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8; build(&lit, l, 288); memset(l, 5, 30); build(&dis, l, 30); }
 		else {
@@ -101,7 +101,7 @@ static bool right(struct head *h)	/* nothing is written before this is true */
 {
 	struct in s; uint32_t c = ~0u, n; uint8_t *const b = ROOM; if (rec->n > PIECES || crc32(~0u, (const uint8_t *)&rec->n, 16 + rec->n * 4) != rec->crc) return false;
 	seek(&s, 0); for (n = rec->len; n && !s.end; ) { uint32_t k = MIN(MIN(s.left, n), 4095u); if (k) c = crc32(c, s.p, k), s.left -= k, s.p += k, n -= k; if (!s.left && n) next_piece(&s); }
-	if (n || c != rec->file) return false; seek(&s, 0); copy(&s, h, sizeof *h); if (memcmp(h->magic, "PICOUP01", 8) || h->blocks > 64 || h->len != h->blocks * BLOCK || h->len > 0x200000) return false;
+	if (n || c != rec->file) return false; seek(&s, 0); copy(&s, h, sizeof *h); if (memcmp(h->magic, "PICOUP01", 8) || h->blocks > 64 || h->blocks * BLOCK < SELF || h->len != h->blocks * BLOCK || h->len > 0x200000) return false;
 	for (c = ~0u, n = 0; n < h->blocks; n++) { uint32_t at = sizeof *h + 4 * h->blocks, l, i; seek(&s, sizeof *h); for (i = 0; i < n; i++) copy(&s, &l, 4), at += l; seek(&s, at); if (!unpack(&s, b, BLOCK)) return false; c = crc32(c, b, BLOCK); }
 	return ~c == h->crc;
 }

@@ -331,17 +331,20 @@ static void out_call(struct conn *c, const ip_addr_t *ip)
 	if (tcp_connect(c->pcb, ip, c->s->peer_chan, out_up) != ERR_OK) { tcp_abort(c->pcb); c->pcb = NULL; c->peer_gone = true; }
 }
 static void out_found(const char *name, const ip_addr_t *ip, void *arg)
-{ struct conn *c = arg; if (c->kind != OUT || c->pcb || !c->s) return; if (ip) out_call(c, ip); else c->peer_gone = true; }
+{	/* arg: place and beginning of the call. The program may have gone since, and another one may have its place, which wants to go elsewhere */
+	struct conn *c = &conn[(uint32_t)arg % NSLOT]; if (c->kind != OUT || c->pcb || !c->s || (c->left * NSLOT | c->s->slot) != (uint32_t)arg) return; if (ip) out_call(c, ip); else c->peer_gone = true;
+}
 static int out_dial(const char *q, char *r)	/* HOST PORT */
 {
-	char host[64]; const char *p = strchr(q, ' '); ip_addr_t ip; int i; err_t e; struct port *t;
-	if (!p || p - q > 63 || !lwip_up) return p ? -101 : -22;
+	char host[64]; const char *p = strchr(q, ' '); ip_addr_t ip; int i; err_t e; struct port *t; uint32_t port = p ? strtoul(p + 1, NULL, 10) : 0;
+	if (!p || p - q > 63 || !port || port > 65535) return -22;	/* above it are marks for servers */
+	if (!lwip_up) return -101;
 	struct conn *c; poor = 0; if (!(c = take(OUT))) return poor ? -12 : -16;
 	i = c->s->slot;
 	memcpy(host, q, p - q); host[p - q] = 0;
-	c->left = ssh_ms(); c->s->peer_chan = strtoul(p + 1, NULL, 10);
+	c->left = ssh_ms(); c->s->peer_chan = port;
 	t = port_of(c->s); t->open = 1;
-	e = dns_gethostbyname(host, &ip, out_found, c);
+	e = dns_gethostbyname(host, &ip, out_found, (void *)(c->left * NSLOT | i));
 	if (e == ERR_OK) out_call(c, &ip); else if (e != ERR_INPROGRESS) c->peer_gone = true;
 	r[0] = '1' + i; r[1] = 0; return 0;
 }
