@@ -56,7 +56,12 @@ int crontab_main(int c, char **v)
 }
 int logger_main(int c, char **v)	/* a line for dmesg, or one for each line of the input */
 {
-	const char *a[2] = { "root", NULL }; u32 n = 0, k, i, l; long r; int fd; opts(&c, &v, "t:p:s", a);
+	const char *a[3] = { "root", NULL, NULL }; u32 n = 0, k, i, l; long r; int fd = -1; opts(&c, &v, "t:p:n:s", a);
+	if (a[2]) {				/* to a server that collects logs: one datagram for each line */
+		memcpy(scratch, "<14>", 4); k = strlen(a[0]); if (k > 40) k = 40; memcpy(scratch + 4, a[0], k); k += 4; scratch[k++] = ':'; scratch[k++] = ' ';
+		if (c) { for (n = k, i = 0; i < (u32)c && n + (l = strlen(v[i])) < 900; i++) memcpy(scratch + n, v[i], l), n += l, scratch[n++] = ' '; if (n > k) n--; return (r = datagram(a[2], 514, scratch, n)) < 0 ? fail(a[2], r) : 0; }
+		for (n = k; ; ) { r = sys(NR_read, 0, scratch + n, 1); if (r == 1 && scratch[n] != '\n') { if (n < 900) n++; continue; } if (n > k && (r = datagram(a[2], 514, scratch, n)) < 0 && r != -101) return fail(a[2], r); if (!r) return 0; n = k; }
+	}
 	if ((fd = sys(NR_open, "/dev/kmsg", 1, 0)) < 0) return fail("/dev/kmsg", fd);
 	k = strlen(a[0]); if (k > 40) k = 40; memcpy(scratch, a[0], k); scratch[k++] = ':'; scratch[k++] = ' ';
 	if (c) { for (n = k, i = 0; i < (u32)c && n + (l = strlen(v[i])) < 900; i++) memcpy(scratch + n, v[i], l), n += l, scratch[n++] = ' '; if (n > k) n--; scratch[n++] = '\n'; r = sys(NR_write, fd, scratch, n);	/* the new line ends the record */ return r < 0 ? fail("logger", r) : 0; }

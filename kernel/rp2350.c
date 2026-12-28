@@ -905,7 +905,7 @@ static int ctl_release(struct inode *i, struct file *f)
 /* What users other than root may ask for: the LED, the button, measuring, and calls to other computers */
 static bool ctl_harmless(const char *q)
 {
-	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0dial \0line \0accept \0scan\0newkey\0";
+	static const char ok[] = "led \0button\0scope\0ifcfg\0net\0look\0ping\0udp\0dial \0line \0accept \0scan\0newkey\0";
 	const char *p;
 
 	for (p = ok; *p; p += strlen(p) + 1)

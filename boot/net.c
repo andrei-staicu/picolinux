@@ -598,6 +598,21 @@ static int echo_send(const char *q)	/* ADDRESS NUMBER */
 	h->chksum = inet_chksum(h, p->len); echo.sent = time_us_32() | 1;
 	r = ip4_output(p, NULL, &ip, 64, 0, IP_PROTO_ICMP); pbuf_free(p); return r ? -101 : 0;
 }
+/* One datagram at a time, for wol, logger -n and nc -u: "udp ADDRESS PORT LENGTH:bytes"; an answer waits in `udp_in` until "udpgot" fetches it. */
+static struct udp_pcb *udp_out; static struct pbuf *udp_in;
+static void on_udp(void *x, struct udp_pcb *u, struct pbuf *p, const ip_addr_t *a, u16_t port) { (void)x; (void)u; (void)a; (void)port; if (udp_in) pbuf_free(p); else udp_in = p; }
+static int udp_ask(const char *q, const char *end)
+{
+	char a[16], *e; const char *s = strchr(q, ' '); ip_addr_t ip; struct pbuf *p; err_t r;
+	if (!s || s - q > 15) return -22;
+	memcpy(a, q, s - q); a[s - q] = 0; unsigned port = strtoul(s + 1, &e, 10), n = strtoul(e, &e, 10);
+	if (!ipaddr_aton(a, &ip) || !port || port > 65535 || *e++ != ':' || !n || e + n > end) return -22;
+	if (!lwip_up || link_state() != CYW43_LINK_UP) return -101;
+	if (!udp_out) { if (!(udp_out = udp_new())) return -12; ip_set_option(udp_out, SOF_BROADCAST); udp_recv(udp_out, on_udp, NULL); }
+	if (udp_in) pbuf_free(udp_in), udp_in = NULL;
+	if (!(p = pbuf_alloc(PBUF_TRANSPORT, n, PBUF_RAM))) return -12;
+	memcpy(p->payload, e, n); r = udp_sendto(udp_out, p, &ip, port); pbuf_free(p); return r ? -101 : 0;
+}
 /* Packets lie in PBUF_POOL_SIZE places, also those whose data waits until a program reads it. When these take all of
  * them, no acknowledgement can come in any more, so nothing goes out, the programs do not read on, and everybody waits for
  * everybody. So some places stay free: what is over is dropped here, and the sender sends it again later. */
@@ -710,6 +725,12 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strcmp(q, "looked")) { strcpy(r, looked == 1 ? "busy" : looked ? ip4addr_ntoa(&look_ip) : "-"); return 0; }
 	if (!strncmp(q, "ping ", 5)) return echo_send(q + 5);
 	if (!strcmp(q, "pinged")) { if (echo.sent) strcpy(r, "-"); else sprintf(r, "%lu %u", (unsigned long)echo.took, echo.ttl); return 0; }
+	if (!strncmp(q, "udp ", 4)) return udp_ask(q + 4, q + sizeof mbx->req);
+	if (!strcmp(q, "udpgot")) {		/* in hexadecimal, for the way back is text */
+		uint8_t b[256]; if (!udp_in) return 0;
+		hex(r, b, pbuf_copy_partial(udp_in, b, sizeof b, 0)); pbuf_free(udp_in); udp_in = NULL; return 0;
+	}
+	if (!strcmp(q, "udpend")) { if (udp_in) pbuf_free(udp_in), udp_in = NULL; if (udp_out) udp_remove(udp_out), udp_out = NULL; return 0; }
 	if (!strncmp(q, "dial ", 5)) return out_dial(q + 5, r);
 	if (!strncmp(q, "accept ", 7)) return in_accept(q + 7, r);
 	if (!strncmp(q, "line ", 5)) {		/* state of a call; the first question lets the data through */

@@ -174,11 +174,19 @@ int say(int fd, const char *b, u32 n)
 { long r; while (n) { if ((r = sys(NR_write, fd, b, n)) <= 0) return -1; b += r; n -= r; } return 0; }
 int nc_main(int c, char **v)
 {
-	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0;
+	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0, i;
 	if (c == 3 && !strcmp(v[1], "-l")) {	/* one caller */
 		char who[24]; if ((fd = welcome(v[2], who)) < 0) return fail(v[2], fd); n = 2; p[0].fd = fd;
 		while (sys(NR_poll, p, n, -1) > 0) { if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; } if (p[0].re) { if ((r = sys(NR_read, fd, scratch, 1024)) <= 0) break; sys(NR_write, 1, scratch, r); } }
 		sys(NR_close, fd); return 0;
+	}
+	if (c == 4 && !strcmp(v[1], "-u")) {	/* every piece of the input is a datagram */
+		u32 port = num(v[3], NULL); static char h[600]; const char *e = h; if (!port || port > 65535) return usage();
+		while (quiet < 60) {
+			if (sys(NR_poll, p + 1, n - 1, 50) > 0 && n > 1) { if ((r = sys(NR_read, 0, scratch, MAXUDP)) <= 0) n = 1; else if ((r = datagram(v[2], port, scratch, r)) < 0) return fail(v[2], r); quiet = 0; }
+			if (pico("udpgot", h, sizeof h) > 0) { for (e = h, r = 0; *e; r++) { u32 x = 0; for (i = 0; i < 2; i++, e++) x = x * 16 + (*e > '9' ? *e - 'a' + 10 : *e - '0'); scratch[r] = x; } sys(NR_write, 1, scratch, r); quiet = 0; } else if (n == 1) quiet++;
+		}
+		return 0;
 	}
 	if (c != 3 && !(c == 2 && me[0] == 't')) return usage();
 	if ((fd = dial(v[1], c == 3 ? v[2] : "23", line)) < 0) return fail(v[1], fd);
@@ -269,6 +277,33 @@ static int lookup(const char *name, char *ip)		/* 0 or a negative error */
 	memcpy(q + 5, name, n + 1); if ((r = pico(q, NULL, 0)) < 0) return r;
 	for (i = 0; i < 100; i++, nap(i < 10 ? 20 : 100)) { if ((r = pico("looked", ip, 20)) < 0) return r; if (ip[0] == '-') return -113; if (ip[0] != 'b') return 0; }
 	return -110;
+}
+long datagram(const char *host, u32 port, const void *d, u32 n)	/* sent, or a negative error; no more than MAXUDP bytes */
+{
+	static char ip[20]; static const char *for_; char q[244], *p = q + 4; u32 v[2] = { port, n }, i, l; long r; int fd;
+	if (for_ != host) { if ((r = lookup(host, ip)) < 0) return r; for_ = host; }
+	memcpy(q, "udp ", 4); l = strlen(ip); memcpy(p, ip, l); p += l;
+	for (i = 0; i < 2; i++) { char b[11], *e = b + 11; u32 x = v[i]; do *--e = '0' + x % 10; while (x /= 10); *p++ = ' '; memcpy(p, e, b + 11 - e); p += b + 11 - e; }
+	*p++ = ':'; if (n > MAXUDP) n = MAXUDP; memcpy(p, d, n);
+	if ((fd = sys(NR_open, "/dev/pico", 2, 0)) < 0) return fd;
+	r = sys(NR_write, fd, q, p + n - q); sys(NR_close, fd); return r < 0 ? r : (long)n;
+}
+/* wol: the packet that wakes a computer, six times ff and sixteen times its address */
+static int mac(const char *s, u8 *m)
+{ int i, k; for (i = 0; i < 6; i++) { u32 x = 0; for (k = 0; k < 2; k++, s++) { int c = *s | 32; if (*s >= '0' && *s <= '9') x = x * 16 + *s - '0'; else if (c >= 'a' && c <= 'f') x = x * 16 + c - 'a' + 10; else return 0; } m[i] = x; if (i < 5 && (*s == ':' || *s == '-')) s++; } return !*s; }
+int wol_main(int c, char **v)
+{
+	u8 b[102]; const char *a[1] = { "255.255.255.255" }; char *l, *e; int i, k, ok; long r; opts(&c, &v, "i:", a);
+	if (!c) return usage();
+	for (k = 0; k < c; k++) {
+		ok = mac(v[k], b + 6);
+		if (!ok && (r = load("/etc/ethers", scratch, 4095)) > 0) for (scratch[r] = 0, l = scratch; l && *l && !ok; l = e) {	/* ADDRESS NAME */
+			char *n; if ((e = strchr(l, '\n'))) *e++ = 0; for (n = l; *n && *n != ' ' && *n != '\t'; n++) ; if (*n) *n++ = 0; while (*n == ' ' || *n == '\t') n++; ok = !strcmp(n, v[k]) && mac(l, b + 6); }
+		if (!ok) return bad("needs an address as 01:23:45:67:89:ab, or a name from /etc/ethers");
+		for (i = 0; i < 6; i++) b[i] = 255; for (i = 12; i < 102; i++) b[i] = b[i - 6];
+		if ((r = datagram(a[0], 9, b, 102)) < 0) return fail(v[k], r);
+	}
+	return 0;
 }
 int nslookup_main(int c, char **v)
 {

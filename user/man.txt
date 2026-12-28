@@ -185,6 +185,9 @@ At most eight. A script that ends in `exec PROGRAM` takes 8 KB less.
 = dmesg logread logger
 -w  goes on showing what comes (logread -f too)      -c  empties it afterwards     -C  only empties it
 The log has 4 KB, the oldest lines go first, and it begins anew with every start. logger TEXT writes to it.
+logger TEXT                writes a line into the log; without TEXT it takes the lines of its input
+logger -n 192.168.1.9 -t kitchen TEXT     sends it to a computer that collects logs (syslog, UDP port 514)
+logread -f | logger -n 192.168.1.9 &      sends everything that comes into the log
 = pkg apt apk
 update              fetches the list of packages and checks its signature
 search [TEXT]       what there is          install NAME..   with what it needs; also a FILE.tgz
@@ -227,6 +230,11 @@ scp FILE me@pc:        scp me@pc:docs/x.txt .       -P PORT   -i KEYFILE
 From the other computer: scp FILE root@pico.local:   or sftp root@pico.local
 = nc telnet
 nc HOST PORT < request     After the input has ended it stays until the other side is silent for 3 seconds.
+nc -u HOST PORT            the same with UDP: every line is a datagram, at most 200 bytes; one program at a time
+= wol
+wol 01:23:45:67:89:ab      wakes a computer that is switched off, if its settings allow it (Wake-on-LAN)
+wol nas                    a name from /etc/ethers, where every line is: 01:23:45:67:89:ab nas
+-i ADDRESS  the broadcast address of another network      Every morning at 8: see crontab.
 = last lastb
 last shows the logins since the board was started: from where, with the password or which key, how long. For the page it
 shows when its password was given for the last time. lastb shows who has given wrong ones. Both lists are in RAM: a
