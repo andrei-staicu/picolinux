@@ -44,7 +44,10 @@ static void colour(int c, int bg) { oc(bg ? '4' : '3'); os("8;"); if (deep == 2)
 static int same(int a, int b) { return a == b || (a >= 0 && b >= 0 && deep == 1 && near_[a] == near_[b]); }
 static void emit(int x, int y, cell c)
 {
-	u32 ch = CHAR(c.ch); int a = c.ch >> 14, first = 1;
+	u32 ch = CHAR(c.ch), o; int a = c.ch >> 14, first = 1;
+	/* Some terminals (that of macOS) begin their blocks a few points below the edge of the cell, and stripes appear. So the upper part is left to the colour behind. */
+	o = ch == HALF ? 0x2584 : ch == 0x2588 ? ' ' : ch == 0x259b ? 0x2597 : ch == 0x259c ? 0x2596 : 0;
+	if (o && !a && c.fg >= 0 && c.bg >= 0) { int f = c.fg; c.fg = c.bg; c.bg = f; ch = o; }
 	if (y != py || x != px) { os("\033["); if (y == py && x > px) { if (x - px > 1) on(x - px); oc('C'); } else { on(y + 1); if (x) oc(';'), on(x + 1); oc('H'); } }
 	if (a != pa_ || (ch != ' ' && !same(c.fg, pf_)) || !same(c.bg, pb_)) {
 		os("\033["); if (a != pa_) { if (pa_ & ~a) oc('0'), first = 0, pf_ = pb_ = -1, pa_ = 0; if (a & ~pa_ & 1) { if (!first) oc(';'); oc('1'); first = 0; } if (a & ~pa_ & 2) { if (!first) oc(';'); oc('4'); first = 0; } pa_ = a; }
