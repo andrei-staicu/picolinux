@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#define SSH_RX 2060		/* largest packet accepted (a client KEXINIT is ~1.6 KB); the end also holds the command, see net.c */
+#define SSH_RX 2052		/* largest packet accepted (a client KEXINIT is ~1.6 KB); the end also holds the command, see net.c */
 #define SSH_TX 1100		/* largest packet sent */
 #define SSH_CHUNK 1000		/* channel data per packet */
 
@@ -19,6 +19,7 @@ struct ssh {
 	bool enc_in, enc_out, strict, skip_guess, have_sid, authed;
 	bool chan, started, eof_in, closing, sent_close, got_close, len_ok, dead, pty, fail_due;
 	uint32_t seq_in, seq_out, need, rlen;
+	uint16_t left_at, left_n;	/* input that has no place yet: it stays in rx, and nothing else is taken until it is gone */
 	uint32_t peer_chan, peer_win, peer_max, my_win, fail_at, born;
 	uint8_t key_in[64], key_out[64], next_in[64], sid[32];
 	struct sha256 vh, kh;		/* version strings; running exchange hash */

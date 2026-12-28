@@ -99,6 +99,7 @@ static void send(struct ssh *s)
 	s->seq_out++;
 	ssh_out(s, tx, 4 + len);
 }
+#define AHEAD 1500	/* the client may send so much more than there is room for: it waits here or in the buffers of the network */
 static void bye(struct ssh *s, int code, const char *why)
 { if (!s->dead) { begin(DISCONNECT); u32(code); cstr(why); cstr(""); send(s); } s->dead = true; }
 
@@ -274,13 +275,15 @@ static void on_packet(struct ssh *s, const uint8_t *p, size_t n)
 	case CHANNEL_OPEN:
 		q = gs(&r, &l); id = g32(&r);
 		if (r.bad || s->chan || !is(q, l, "session")) { begin(OPEN_FAILURE); u32(id); u32(1); cstr("one session per connection"); cstr(""); send(s); return; }
-		s->peer_chan = id; s->peer_win = g32(&r); s->peer_max = g32(&r); s->chan = true; s->my_win = ch_room(s);
+		s->peer_chan = id; s->peer_win = g32(&r); s->peer_max = g32(&r); s->chan = true; s->my_win = ch_room(s) + AHEAD;
 		begin(OPEN_CONFIRM); u32(id); u32(0); u32(s->my_win); u32(SSH_RX / 2); send(s); return;
 	}
 	if (!s->chan) { begin(UNIMPLEMENTED); u32(s->seq_in - 1); send(s); return; }
 	switch (p[0]) {
 	case WINDOW_ADJUST: g32(&r); s->peer_win += g32(&r); return;
-	case CHANNEL_DATA: g32(&r); q = gs(&r, &l); if (r.bad || l > s->my_win) { bye(s, 2, "window exceeded"); return; } s->my_win -= l; if (!s->closing) ch_put(s, q, l); return;
+	case CHANNEL_DATA: g32(&r); q = gs(&r, &l); if (r.bad || l > s->my_win) { bye(s, 2, "window exceeded"); return; } s->my_win -= l; if (s->closing) return;
+		id = ch_room(s); if (l > id) s->left_at = q + id - s->rx, s->left_n = l - id, l = id;
+		ch_put(s, q, l); return;
 	case CHANNEL_EXT: return;
 	case CHANNEL_EOF: s->eof_in = true; return;
 	case CHANNEL_CLOSE: s->got_close = true; if (!s->sent_close) { s->sent_close = true; begin(CHANNEL_CLOSE); u32(s->peer_chan); send(s); } s->dead = true; return;
@@ -300,10 +303,18 @@ void ssh_open(struct ssh *s, int slot)
 	memset(s, 0, sizeof *s); s->slot = slot; s->born = ssh_ms();
 	ssh_out(s, IDENT "\r\n", strlen(IDENT) + 2);
 }
+static bool pass_on(struct ssh *s)	/* true when nothing waits in rx */
+{
+	size_t n = ch_room(s);
+	if (s->closing || s->sent_close || ch_exit(s) >= 0) s->left_n = 0;	/* nobody will read it */
+	if (!s->left_n) return true;
+	if (n > s->left_n) n = s->left_n;
+	ch_put(s, s->rx + s->left_at, n); s->left_at += n; s->left_n -= n; return !s->left_n;
+}
 size_t ssh_input(struct ssh *s, const uint8_t *d, size_t n)
 {
 	size_t used = 0;
-	while (used < n && !s->dead && !s->fail_due && ssh_room(s) >= 400) {
+	while (used < n && pass_on(s) && !s->dead && !s->fail_due && ssh_room(s) >= 400) {
 		if (s->state == S_VERSION) {
 			uint8_t c = d[used++];
 			if (c != '\n') { if (s->rlen >= 255) { s->dead = true; break; } s->rx[s->rlen++] = c; continue; }
@@ -347,10 +358,11 @@ void ssh_poll(struct ssh *s)
 	if (s->fail_due && (int32_t)(ssh_ms() - s->fail_at) >= 0) {
 		s->fail_due = false; if (s->tries >= 4) { bye(s, 2, "too many attempts"); return; } auth_fail(s);
 	}
+	pass_on(s);
 	if (!s->started || s->state != S_RUN || s->sent_close || (room = ssh_room(s)) < 420) return;
 	/* give the client back the room the shell has freed */
-	n = ch_room(s);
-	if (n > s->my_win && n - s->my_win >= 128) { begin(WINDOW_ADJUST); u32(s->peer_chan); u32(n - s->my_win); send(s); s->my_win = n; }
+	n = s->left_n ? 0 : ch_room(s) + AHEAD;
+	if (n > s->my_win && n - s->my_win >= 512) { begin(WINDOW_ADJUST); u32(s->peer_chan); u32(n - s->my_win); send(s); s->my_win = n; }
 	st = ch_exit(s);
 	room = room - 120 < SSH_CHUNK ? room - 120 : SSH_CHUNK; n = s->peer_win < room ? s->peer_win : room; if (n > s->peer_max) n = s->peer_max;
 	if (n) {
