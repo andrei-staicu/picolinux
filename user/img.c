@@ -86,8 +86,8 @@ static void show(void)
 	for (y = 0; y + 1 < H; y += 2) {
 		for (x = 0; x < W; x++) {
 			f = 232 + px[y * W + x] * 24 / 256; b = 232 + px[(y + 1) * W + x] * 24 / 256;
-			if (f != pf_ || b != pb) pf("\033[48;5;%u;38;5;%um", f, b), pf_ = f, pb = b;
-			ps("\342\226\204");	/* the lower half: the upper one leaves stripes in the terminal of macOS */
+			if (f != pf_ || b != pb) pf("\033[4;48;5;%u;38;5;%um", f, b), pf_ = f, pb = b;
+			ps("\342\226\204");	/* the lower half: the upper one leaves stripes in the terminal of macOS, and the line under it closes the last gap */
 		}
 		ps("\033[0m\n"); pf_ = pb = -1;
 	}
