@@ -346,7 +346,8 @@ static void on_tty(int raw)
 	t.cc[6] = 1; t.cc[5] = 0;
 	sys(NR_ioctl, 0, 0x5403, &t);
 }
-struct redir { char *in, *out, *err; int here; u8 append, eapp, dup; };	/* dup: 1 = 2>&1 after >FILE, 2 = 2>&1 before it, 3 = >&2 */
+struct redir { char *in, *out, *err; int here; u8 append, eapp, dup, n, to[3], op[3]; char *more[3]; };	/* dup: 1 = 2>&1 after >FILE, 2 = 2>&1 before it, 3 = >&2 */
+/* more: what the others cannot say, as 3<FILE 4>&1 <&3 3<&- 5<>FILE: to is the number, op one of < > a (>>) w (<>) & */
 struct cmd { char **argv; int argc, max; struct redir r; };	/* max: room in argv, without the end */
 static const char *find(const char *n, char *b)
 {
@@ -365,9 +366,19 @@ static int into(const char *f, int append, int to)
 	if (fd < 0) return fail(f, fd), -1;
 	sys(NR_dup2, fd, to); sys(NR_close, fd); return 0;
 }
+static int others(struct redir *c, int first)	/* 3>&1 comes before the usual ones, all else after them */
+{
+	int i; long r; for (i = 0; i < c->n; i++) {
+		int to = c->to[i], op = c->op[i]; const char *w = c->more[i]; if (!op || first != (op == '&' && to > 2)) continue;
+		if (op == '&') { if (*w == '-') { sys(NR_close, to); continue; } if ((r = *w == '0' + to ? sys(221, to, 1, 0) : sys(NR_dup2, *w - '0', to)) < 0) return fail(w, r), -1; continue; }
+		if ((r = sys(NR_open, w, op == '<' ? 0 : op == '>' ? 01101 : op == 'a' ? 02101 : 0102, 0644)) < 0) return fail(w, r), -1;
+		if (r != to) sys(NR_dup2, r, to), sys(NR_close, r);
+	}
+	return 0;
+}
 static int apply(struct redir *c)		/* the redirections, in this process */
 {
-	int fd;
+	int fd; if (c->n && others(c, 1)) return -1;
 	if (c->in) { if ((fd = sys(NR_open, c->in, 0, 0)) < 0) return fail(c->in, fd), -1; sys(NR_dup2, fd, 0); sys(NR_close, fd); }
 	if (c->here) sys(NR_dup2, c->here, 0);
 	if (c->dup == 2) sys(NR_dup2, 1, 2);
@@ -375,12 +386,15 @@ static int apply(struct redir *c)		/* the redirections, in this process */
 	if (c->err && into(c->err, c->eapp, 2)) return -1;
 	if (c->dup == 1) sys(NR_dup2, 1, 2);
 	if (c->dup == 3) sys(NR_dup2, 2, 1);
-	return 0;
+	return c->n ? others(c, 0) : 0;
 }
-static int redirected(struct redir *c) { return c->in || c->here || c->out || c->err || c->dup; }
+static int redirected(struct redir *c) { return c->in || c->here || c->out || c->err || c->dup || c->n; }
+static void save(struct redir *c, int *old)	/* 0, 1, 2 and what `more` changes, each put away behind the others */
+{ int i; flush(); for (i = 0; i < 6; i++) { long r = i < 3 ? sys(221, i, 1030, 10) : 0; if (i >= 3 && i - 3 < c->n && c->to[i - 3] > 2) { r = sys(221, c->to[i - 3], 1030, 10); r = (r < 0 ? 0 : r + 1) << 4 | c->to[i - 3]; } old[i] = r; } }
 static int keep(struct redir *c, int *old)	/* the same, with the way back */
-{ int i; flush(); for (i = 0; i < 3; i++) old[i] = sys(221, i, 1030, 10); return apply(c); }
-static void back(int *old) { int i; flush(); for (i = 0; i < 3; i++) if (old[i] >= 0) sys(NR_dup2, old[i], i), sys(NR_close, old[i]); }
+{ save(c, old); return apply(c); }
+static void back(int *old)
+{ int i; flush(); for (i = 0; i < 6; i++) { int to = i < 3 ? i : old[i] & 15, was = i < 3 ? old[i] : (old[i] >> 4) - 1; if (was >= 0) sys(NR_dup2, was, to), sys(NR_close, was); else if (to > 2) sys(NR_close, to); } }
 static void done(struct redir *c) { if (c->here) sys(NR_close, c->here), c->here = 0; }
 static u8 held;				/* SIGPIPE is held back */
 /* Jobs: every command line at a terminal is a group of its own, and one group at a time has the terminal. */
@@ -538,8 +552,16 @@ file:	if (skip || dry) return 1;
 /* One redirection: 1 when there was one, 0 when not, -1 when it is wrong. */
 static int redir(struct redir *c)
 {
-	int e = 0, a, both = 0; char *w;
-	blanks();
+	int e = 0, a, both = 0; char *w; const char *q;
+	blanks(); a = *p >= '0' && *p <= '9' ? *p - '0' : -1; q = p + (a >= 0);
+	if ((*q == '<' || *q == '>') && (a > 2 || !a || (*q == '<' ? (q[1] == '&' || q[1] == '>') : q[1] == '&' && q[2] != (a == 2 ? '1' : '2')))) {
+		int to = a >= 0 ? a : *q == '>', op = *q; p = q + 1;
+		if (*p == '&') op = '&', p++; else if (op == '<' && *p == '>') op = 'w', p++; else if (op == '>' && *p == '>') op = 'a', p++; else if (op == '>' && *p == '|') p++;
+		if (!(w = word())) return -1; plain(w); if (skip || dry) return 1;
+		if (op == '&' && a < 0 && to == 1 && !(*w >= '0' && *w <= '9' && !w[1]) && strcmp(w, "-")) { c->out = w; c->append = 0; c->dup = 1; return 1; }	/* >&FILE */
+		if (c->n == 3 || (op == '&' && ((*w < '0' || *w > '9') && *w != '-'))) return -1;
+		c->to[c->n] = to; c->op[c->n] = op; c->more[c->n++] = w; return 1;
+	}
 	if (*p == '<' && p[1] == '<') { p += 2; return heredoc(c); }
 	if (*p == '<') { p++; if (!(c->in = word())) return -1; plain(c->in); return 1; }
 	if (*p == '&' && p[1] == '>') both = 1, p++;
@@ -549,6 +571,7 @@ static int redir(struct redir *c)
 	if (*p == '&') { p++; if (*p != (e ? '1' : '2')) return -1; p++; c->dup = !e ? 3 : c->out ? 1 : 2; return 1; }
 	if (!(w = word())) return -1;
 	plain(w); if (e) c->err = w, c->eapp = a; else c->out = w, c->append = a;
+	for (a = 0; a < c->n; a++) if (c->to[a] == 1 + e) c->op[a] = 0;	/* the last one counts */
 	if (both) c->dup = 1;
 	return 1;
 }
@@ -769,9 +792,9 @@ static void __attribute__((noinline)) builtin(struct cmd *c, int k)
  * function's text, top a loop or an if. */
 static void inside(struct cmd *c, int k, const char *body, const char *top, int in, int out)
 {
-	int old[3], red = redirected(&c->r) || in || out, here = c->r.here, i; const char *o = p, *hn = hd_nl, *he = hd_end; char *m = ap;
+	int old[6], red = redirected(&c->r) || in || out, here = c->r.here, i; const char *o = p, *hn = hd_nl, *he = hd_end; char *m = ap;
 	if (red) {
-		flush(); for (i = 0; i < 3; i++) old[i] = sys(221, i, 1030, 10);
+		save(&c->r, old);
 		if (in) sys(NR_dup2, in, 0), sys(NR_close, in);
 		if (out) sys(NR_dup2, out, 1), sys(NR_close, out);
 		if (apply(&c->r)) { status = 1; goto end; }
@@ -799,7 +822,7 @@ static int __attribute__((noinline)) early(char **v, int out)	/* echo, printf, t
 }
 static void __attribute__((noinline)) only_vars(struct cmd *c, int k, int was, const char *text)	/* only A=1, or only >FILE */
 {
-	int old[3], i, bad_; for (i = 0; i < k; i++) setvar(c->argv[i]);
+	int old[6], i, bad_; for (i = 0; i < k; i++) setvar(c->argv[i]);
 	if (redirected(&c->r)) { bad_ = keep(&c->r, old) ? 1 : 0; back(old); status = bad_; } else if (status == was && !strstr(text, "$(") && !strchr(text, '`')) status = 0;
 }
 static int __attribute__((noinline)) pipeline(int run)
@@ -969,7 +992,7 @@ static int compound(int run)
 }
 static int __attribute__((noinline)) redirected_block(int run, const char *top, const char *after)
 {
-	int r, old[3], o = skip, h; struct redir c; char *mark = ap; const char *q, *hn, *he;
+	int r, old[6], o = skip, h; struct redir c; char *mark = ap; const char *q, *hn, *he;
 	p = after; memset(&c, 0, sizeof c); skip = 1; while ((r = redir(&c)) > 0) ;
 	skip = o; ap = mark; if (r < 0) return syntax();
 	if ((*p == '|' || *p == '&') && p[1] != *p) { if (run) p = top; else p = after; return run ? pipeline(1) : (p = top, pipeline(0)); }
@@ -992,7 +1015,7 @@ static int __attribute__((noinline)) block(int run)		/* a function's definition,
 	} }
 	if (compound(0) < 0) return -1;
 	ap = mark; blanks();
-	if (*p && (strchr("<>", *p) || ((*p == '1' || *p == '2') && p[1] == '>') || ((*p == '&' || *p == '|') && p[1] != *p))) return redirected_block(run, top, p);
+	if (*p && (strchr("<>", *p) || (*p >= '0' && *p <= '9' && (p[1] == '>' || p[1] == '<')) || ((*p == '&' || *p == '|') && p[1] != *p))) return redirected_block(run, top, p);
 	if (!run) return 0;
 	q = p; p = top; { __typeof__(whole) was = whole; int k; known(top, q); k = compound(1); whole = was; if (k < 0) return -1; }
 	p = q; ap = mark; return 0;
