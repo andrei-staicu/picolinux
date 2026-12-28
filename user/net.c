@@ -181,10 +181,10 @@ int nc_main(int c, char **v)
 		sys(NR_close, fd); return 0;
 	}
 	if (c == 4 && !strcmp(v[1], "-u")) {	/* every piece of the input is a datagram */
-		u32 port = num(v[3], NULL); static char h[600]; const char *e = h; if (!port || port > 65535) return usage();
+		u32 port = num(v[3], NULL); char *h = scratch + 1200; const char *e = h; if (!port || port > 65535) return usage();
 		while (quiet < 60) {
 			if (sys(NR_poll, p + 1, n - 1, 50) > 0 && n > 1) { if ((r = sys(NR_read, 0, scratch, MAXUDP)) <= 0) n = 1; else if ((r = datagram(v[2], port, scratch, r)) < 0) return fail(v[2], r); quiet = 0; }
-			if (pico("udpgot", h, sizeof h) > 0) { for (e = h, r = 0; *e; r++) { u32 x = 0; for (i = 0; i < 2; i++, e++) x = x * 16 + (*e > '9' ? *e - 'a' + 10 : *e - '0'); scratch[r] = x; } sys(NR_write, 1, scratch, r); quiet = 0; } else if (n == 1) quiet++;
+			if (pico("udpgot", h, 600) > 0) { for (e = h, r = 0; *e; r++) { u32 x = 0; for (i = 0; i < 2; i++, e++) x = x * 16 + (*e > '9' ? *e - 'a' + 10 : *e - '0'); scratch[r] = x; } sys(NR_write, 1, scratch, r); quiet = 0; } else if (n == 1) quiet++;
 		}
 		return 0;
 	}
