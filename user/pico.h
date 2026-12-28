@@ -96,9 +96,12 @@ void when(u32 t, const char *rule, struct when *w);
 u32 days(int y, int m, int d);		/* since 1970 */
 void stamp(const char *fmt, u32 t, const struct when *w);	/* prints, as strftime does */
 void nap(u32 ms);
+long be_user(u32 uid);			/* becomes this user, with all his groups, for good */
 void ownername(u32 id, int group, char *b);	/* the name of a user or a group; b has 16 bytes */
 /* control device and small files */
 long pico(const char *req, char *reply, u32 max);
+#define MAXUDP 200
+long datagram(const char *host, u32 port, const void *d, u32 n);
 long load(const char *path, char *b, u32 n); int store(const char *path, const char *b, u32 n);
 #define KEYREC 96	/* line in /data/etc/ssh_keys: 64 hex digits, a space, 30 characters of comment */
 #define NAMELEN 64

@@ -19,6 +19,19 @@ ok "its errors are in dmesg" "$($S 'dmesg | grep -c "y: Permission denied"')" 1
 ok "a page with u+s belongs to its owner" "$(curl -s -m 60 http://$1/own.cgi | xargs)" root
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"id -un; cat /etc/wifi"}}}' > $T/in
 ok "an AI model as a user" "$( cat $T/in | $S "su - bob -c mcp" | grep -c 'bob.ncat: /etc/wifi: Permission denied')" 1
+# what 1.11 still let them do
+ok "a user does not say where the oscilloscope writes" "$($S 'su - bob -c "echo -n scope 0 100000 7 | cat > /dev/pico; echo \$?"' 2>&1)" 0
+ok "nor opens a terminal where he has made a call before" "$($S 'su - bob -c "nc '"${1%.*}.1"' 9; sleep 1; for i in 1 2 3 4 5 6 7 8; do : < /dev/hvc\$i && echo open \$i; done"' | grep open)" ""
+$S 'mkdir -p /home/bob/www; cd /home/bob/www; echo mine > a.txt; ln -s /etc/wifi w.txt; ln -s /etc e; printf "#!/bin/sh\nid -un; head -c 3 /etc/wifi 2> /dev/null; echo end\n" > p.cgi; chmod 755 p.cgi; cp p.cgi /root/www/bob.cgi; cd; chown -R bob:bob /home/bob/www www/bob.cgi; chmod 4755 www/bob.cgi; ln -s /home/bob/www www/bob'
+ok "a page with u+s that belongs to a user has his rights, not those of root" "$(curl -s -m 60 http://$1/bob.cgi | xargs)" "bob end"
+ok "a user's folder among the pages: files, programs, links of his" "$(curl -s -m 60 http://$1/bob/a.txt http://$1/bob/p.cgi | xargs) $(for f in w.txt e/wifi; do curl -s -m 60 -o /dev/null -w '%{http_code} ' http://$1/bob/$f; done)" "mine bob end 404 404 "
+$S 'echo "print output(\"echo hi\")" > /tmp/t.lyne'
+ok "links of a user in /tmp catch nothing that root writes" "$($S 'P=$$; su - bob -c "i=$((P + 30)); while [ \$i -lt $((P + 46)) ]; do ln -s /etc/oops /tmp/.pl\$i; ln -s /etc/oops /tmp/run\$i; i=\$((i + 1)); done"; picolyne /tmp/t.lyne; ls /etc/oops 2> /dev/null; rm -f /etc/oops; for i in /tmp/.pl* /tmp/run*; do rm -f $i; done')" hi
+python3 - > $T/l.tar <<'P'
+import io, sys, tarfile
+t = tarfile.open(fileobj=sys.stdout.buffer, mode='w|'); i = tarfile.TarInfo('l'); i.type = tarfile.SYMTYPE; i.linkname = '/etc'; t.addfile(i); i = tarfile.TarInfo('l/oops'); i.size = 2; t.addfile(i, io.BytesIO(b'x\n')); i = tarfile.TarInfo('good'); i.size = 2; t.addfile(i, io.BytesIO(b'y\n')); t.close()
+P
+ok "an archive does not write through a link that it brings" "$($S 'mkdir /tmp/ta; tar x -C /tmp/ta 2> /dev/null; cat /tmp/ta/good; ls /etc/oops 2> /dev/null; rm -r /tmp/ta; rm -f /etc/oops' < $T/l.tar)" y
 ok "a user removed" "$($S 'deluser ana > /dev/null; id ana 2>&1; grep -c ana /etc/group')" "id: ana: No such file or directory
 0"
-$S 'deluser bob > /dev/null; rm -r /home/ana /home/bob www/who.cgi www/own.cgi /tmp/o' > /dev/null 2>&1; rm -r $T; exit $bad
+$S 'deluser bob > /dev/null; rm -r /home/ana /home/bob www/who.cgi www/own.cgi www/bob www/bob.cgi /tmp/o /tmp/t.lyne' > /dev/null 2>&1; rm -r $T; exit $bad

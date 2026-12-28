@@ -108,7 +108,7 @@ size_t ch_room(struct ssh *s) { struct port *p = port_of(s); struct conn *c = &c
 void ch_put(struct ssh *s, const uint8_t *d, size_t n)
 {
 	struct port *p = port_of(s); struct conn *c = &conn[s->slot]; uint32_t w = p->in_w + c->held;
-	for (size_t i = 0; i < n; i++) p->in[(w + i) % p->isz] = d[i];
+	size_t at = w % p->isz, a = MIN(n, p->isz - at); memcpy(p->in + at, d, a); memcpy(p->in, d + a, n - a);
 	c->held += n;
 }
 size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
@@ -118,7 +118,7 @@ size_t ch_get(struct ssh *s, uint8_t *d, size_t max)
 	if (c->kind == SSH && n < max && mbx->sess[s->slot].st == 2 && ssh_ms() - c->left < 5) return 0;
 	if (n && c->kind == SSH) c->left = ssh_ms();
 	__dmb();
-	for (uint32_t i = 0; i < n; i++) d[i] = p->out[(r + i) % p->osz];
+	uint32_t at = r % p->osz, a = MIN(n, p->osz - at); memcpy(d, p->out + at, a); memcpy(d + a, p->out, n - a);
 	__dmb(); p->out_r = r + n; __dmb();
 	if (n && p->stall) net_bell();
 	return n;
@@ -140,7 +140,7 @@ bool ssh_check_pw(const uint8_t *pw, size_t n)
 { uint8_t h[32]; if (!have_pw || !n) return false; pw_hash(h, (const char *)pw, n, pw_salt); return !crypto_verify32(h, pw_want); }
 static uint8_t login_key[4][32], login_keys, login_only;	/* bit per key in use; and per key with a command of its own */
 int ssh_only(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && login_only >> i & 1 && !memcmp(login_key[i], key, 32)) return i + 1; return 0; }
-bool ssh_check_key(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && !memcmp(login_key[i], key, 32)) return true; return false; }
+int ssh_check_key(const uint8_t key[32]) { for (int i = 0; i < 4; i++) if (login_keys >> i & 1 && !memcmp(login_key[i], key, 32)) return i + 1; return 0; }
 const char *ssh_methods(void) { return !login_keys ? "password" : have_pw ? "publickey,password" : "publickey"; }
 void ssh_rand(void *d, size_t n) { uint8_t *p = d; while (n) { uint32_t r = get_rand_32(); size_t k = MIN(n, 4u); memcpy(p, &r, k); p += k; n -= k; } }
 uint32_t ssh_ms(void) { return to_ms_since_boot(get_absolute_time()); }
@@ -153,9 +153,22 @@ static uint32_t locked(uint32_t ip)	/* for how many seconds more */
 	for (unsigned i = 0; i < count_of(strike); i++) if (strike[i].ip == ip && ip) { int32_t left = strike[i].when - ssh_ms(); return left > 0 && left < 330000 ? left / 1000 + 1 : 0; }
 	return 0;
 }
-static void wrong(uint32_t ip)
+/* ---- the list of logins, for `last`: in the mailbox, since there is no room here ---- */
+static uint32_t secs(void) { return time_us_64() / 1000000; }
+static void came_in(uint32_t ip, int how, int slot)	/* the page asks for its password again and again: one line for each address */
 {
-	unsigned i, k = 0, n; uint32_t now = ssh_ms(), age, old = 0;
+	struct visit *v; if (how == 'w') for (v = mbx->visit; v < mbx->visit + NVISIT; v++) if (v->how == how && v->ip == ip) { v->out = secs(); return; }
+	v = &mbx->visit[mbx->visits % NVISIT]; v->in = secs(); v->out = how == 'w' ? v->in : 0; v->ip = ip; v->how = how; v->slot = slot; __dmb(); mbx->visits++;
+}
+static void left(int slot) { for (struct visit *v = mbx->visit; v < mbx->visit + NVISIT; v++) if (v->how && !v->out && v->slot == slot) v->out = secs(); }
+static void missed(uint32_t ip, int how)
+{
+	struct miss *m, *k = mbx->miss; for (m = k; m < mbx->miss + NVISIT; m++) { if (m->how == how && m->ip == ip) { k = m; break; } if (m->when < k->when) k = m; }
+	if (k->how != how || k->ip != ip) k->n = 0; k->ip = ip; k->how = how; k->when = secs(); if (k->n < 65535) k->n++;
+}
+static void wrong(uint32_t ip, int how)
+{
+	unsigned i, k = 0, n; uint32_t now = ssh_ms(), age, old = 0; missed(ip, how);
 	for (i = 0; i < count_of(strike); i++) { if (strike[i].ip == ip) break; age = strike[i].ip ? now - strike[i].when + 330000 : ~0u; if (age >= old) old = age, k = i; }
 	if (i == count_of(strike)) strike[i = k].ip = ip, strike[i].when = 0;	/* in place of the one that has been quiet for longest */
 	n = strike[i].when & 255; if ((int32_t)(now - strike[i].when) > 600000) n = 0;	/* ten quiet minutes and all is forgotten */
@@ -163,7 +176,7 @@ static void wrong(uint32_t ip)
 	strike[i].when = ((now + (n < 5 ? 0 : 5000u << MIN(n - 5, 6u))) & ~255u) | n;
 }
 static void right(uint32_t ip) { for (unsigned i = 0; i < count_of(strike); i++) if (strike[i].ip == ip) strike[i].ip = 0; }
-void ssh_login(struct ssh *s, bool good) { (good ? right : wrong)(addr_of(conn[s->slot].pcb)); }
+void ssh_login(struct ssh *s, int how) { uint32_t ip = addr_of(conn[s->slot].pcb); if (how) right(ip), came_in(ip, how, s->slot); else wrong(ip, 'p'); }
 bool ssh_wait(struct ssh *s) { return locked(addr_of(conn[s->slot].pcb)); }
 
 /* ---- TCP glue ---- */
@@ -273,8 +286,8 @@ static const char *web_refusal(struct web *w, int end)	/* NULL: the request may 
 		for (n = 0, i = 6; (v = b64(b[i])) >= 0; i++) { a = a << 6 | v; if ((bits += 6) >= 8) bits -= 8, b[n++] = a >> bits; }	/* in place: it gets shorter */
 		b[n] = 0; p = strchr(b, ':'); same = false;
 		if (p && p[1]) pw_hash(h, p + 1, strlen(p + 1), web_salt), same = !crypto_verify16(h, web_want);
-		crypto_wipe(b, sizeof b); if (!same) { wrong(ip); return ask; }
-		memcpy(web_seen, seen, 16);	/* wrong ones for SSH are not forgiven here */
+		crypto_wipe(b, sizeof b); if (!same) { wrong(ip, 'w'); return ask; }
+		memcpy(web_seen, seen, 16); came_in(ip, 'w', NSLOT);	/* wrong ones for SSH are not forgiven here */
 	}
 	return NULL;
 }
@@ -331,17 +344,20 @@ static void out_call(struct conn *c, const ip_addr_t *ip)
 	if (tcp_connect(c->pcb, ip, c->s->peer_chan, out_up) != ERR_OK) { tcp_abort(c->pcb); c->pcb = NULL; c->peer_gone = true; }
 }
 static void out_found(const char *name, const ip_addr_t *ip, void *arg)
-{ struct conn *c = arg; if (c->kind != OUT || c->pcb || !c->s) return; if (ip) out_call(c, ip); else c->peer_gone = true; }
+{	/* arg: place and beginning of the call. The program may have gone since, and another one may have its place, which wants to go elsewhere */
+	struct conn *c = &conn[(uint32_t)arg % NSLOT]; if (c->kind != OUT || c->pcb || !c->s || (c->left * NSLOT | c->s->slot) != (uint32_t)arg) return; if (ip) out_call(c, ip); else c->peer_gone = true;
+}
 static int out_dial(const char *q, char *r)	/* HOST PORT */
 {
-	char host[64]; const char *p = strchr(q, ' '); ip_addr_t ip; int i; err_t e; struct port *t;
-	if (!p || p - q > 63 || !lwip_up) return p ? -101 : -22;
+	char host[64]; const char *p = strchr(q, ' '); ip_addr_t ip; int i; err_t e; struct port *t; uint32_t port = p ? strtoul(p + 1, NULL, 10) : 0;
+	if (!p || p - q > 63 || !port || port > 65535) return -22;	/* above it are marks for servers */
+	if (!lwip_up) return -101;
 	struct conn *c; poor = 0; if (!(c = take(OUT))) return poor ? -12 : -16;
 	i = c->s->slot;
 	memcpy(host, q, p - q); host[p - q] = 0;
-	c->left = ssh_ms(); c->s->peer_chan = strtoul(p + 1, NULL, 10);
+	c->left = ssh_ms(); c->s->peer_chan = port;
 	t = port_of(c->s); t->open = 1;
-	e = dns_gethostbyname(host, &ip, out_found, c);
+	e = dns_gethostbyname(host, &ip, out_found, (void *)(c->left * NSLOT | i));
 	if (e == ERR_OK) out_call(c, &ip); else if (e != ERR_INPROGRESS) c->peer_gone = true;
 	r[0] = '1' + i; r[1] = 0; return 0;
 }
@@ -424,7 +440,7 @@ static void ssh_service(struct conn *c, int i)
 	if (e->st == 2 && c->held) { __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
 	if (e->st == 2 && !c->held && !p->eof && (c->kind == WEB ? !c->left : c->s->eof_in && !c->s->pty)) { p->eof = 1; __dmb(); net_bell(); }
 	if (e->st == 3 && !c->pcb) { p->open = 0; p->in_r = p->in_w; c->held = 0; __dmb(); e->st = 0; }
-	if (!c->pcb && !c->q && !e->st) give(i);
+	if (!c->pcb && !c->q && !e->st) left(i), give(i);
 }
 static void ssh_listen(void)
 {
@@ -582,6 +598,21 @@ static int echo_send(const char *q)	/* ADDRESS NUMBER */
 	h->chksum = inet_chksum(h, p->len); echo.sent = time_us_32() | 1;
 	r = ip4_output(p, NULL, &ip, 64, 0, IP_PROTO_ICMP); pbuf_free(p); return r ? -101 : 0;
 }
+/* One datagram at a time, for wol, logger -n and nc -u: "udp ADDRESS PORT LENGTH:bytes"; an answer waits in `udp_in` until "udpgot" fetches it. */
+static struct udp_pcb *udp_out; static struct pbuf *udp_in;
+static void on_udp(void *x, struct udp_pcb *u, struct pbuf *p, const ip_addr_t *a, u16_t port) { (void)x; (void)u; (void)a; (void)port; if (udp_in) pbuf_free(p); else udp_in = p; }
+static int udp_ask(const char *q, const char *end)
+{
+	char a[16], *e; const char *s = strchr(q, ' '); ip_addr_t ip; struct pbuf *p; err_t r;
+	if (!s || s - q > 15) return -22;
+	memcpy(a, q, s - q); a[s - q] = 0; unsigned port = strtoul(s + 1, &e, 10), n = strtoul(e, &e, 10);
+	if (!ipaddr_aton(a, &ip) || !port || port > 65535 || *e++ != ':' || !n || e + n > end) return -22;
+	if (!lwip_up || link_state() != CYW43_LINK_UP) return -101;
+	if (!udp_out) { if (!(udp_out = udp_new())) return -12; ip_set_option(udp_out, SOF_BROADCAST); udp_recv(udp_out, on_udp, NULL); }
+	if (udp_in) pbuf_free(udp_in), udp_in = NULL;
+	if (!(p = pbuf_alloc(PBUF_TRANSPORT, n, PBUF_RAM))) return -12;
+	memcpy(p->payload, e, n); r = udp_sendto(udp_out, p, &ip, port); pbuf_free(p); return r ? -101 : 0;
+}
 /* Packets lie in PBUF_POOL_SIZE places, also those whose data waits until a program reads it. When these take all of
  * them, no acknowledgement can come in any more, so nothing goes out, the programs do not read on, and everybody waits for
  * everybody. So some places stay free: what is over is dropped here, and the sender sends it again later. */
@@ -593,7 +624,14 @@ static bool too_much(const struct ip_hdr *i, const struct tcp_hdr *t, const stru
 	for (int j = 0; j < NWEB; j++) HELD(web[j].pcb, web[j].q);
 	return all >= (own ? PBUF_POOL_SIZE - 5 : PBUF_POOL_SIZE - 3);	/* who has nothing waiting comes first */
 }
-/* Looks at every packet that arrives. It takes only what there is no room for, and the first one of a new SSH connection, from an address with
+/* The firewall: may a connection from there to this port begin? */
+static bool shut(uint32_t ip, uint32_t port)
+{
+	uint32_t n = mbx->rules; if (n > NRULE) return true;
+	for (const struct rule *r = mbx->rule; n--; r++) if ((!r->port || r->port == port) && !((ip ^ r->net) & (r->bits ? lwip_htonl(~0u << (32 - r->bits)) : 0))) return !r->allow;
+	return false;
+}
+/* Looks at every packet that arrives. It takes what the firewall keeps out, what there is no room for, and the first one of a new SSH connection, from an address with
  * three others that have not logged in (it asks again a second later), or that has to wait and was told so a moment ago: answering each of a hundred attempts would leave no connection to others. */
 int net_ip4_input(struct pbuf *p, struct netif *n)
 {
@@ -601,6 +639,7 @@ int net_ip4_input(struct pbuf *p, struct netif *n)
 	if (echo.sent && p->len >= IP_HLEN + sizeof *h && IPH_PROTO(i) == IP_PROTO_ICMP && h->type == ICMP_ER && h->id == 0x4c50 && h->seqno == echo.seq) echo.took = time_us_32() - echo.sent, echo.ttl = IPH_TTL(i), echo.sent = 0;
 	const struct tcp_hdr *t = (const void *)h;
 	if (IPH_PROTO(i) != IP_PROTO_TCP || p->len < IPH_HL_BYTES(i) + TCP_HLEN) return 0;
+	if ((TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && shut(i->src.addr, lwip_ntohs(t->dest))) { mbx->turned++; pbuf_free(p); return 1; }
 	if (too_much(i, t, p)) { pbuf_free(p); return 1; }
 	if (t->dest == PP_HTONS(22) && (TCPH_FLAGS(t) & (TCP_SYN | TCP_ACK)) == TCP_SYN && (strangers(i->src.addr) > 2 || (ssh_ms() - told < 3000 && (locked(i->src.addr) || crowd(i->src.addr))))) { pbuf_free(p); return 1; }
 	return 0;
@@ -686,6 +725,12 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strcmp(q, "looked")) { strcpy(r, looked == 1 ? "busy" : looked ? ip4addr_ntoa(&look_ip) : "-"); return 0; }
 	if (!strncmp(q, "ping ", 5)) return echo_send(q + 5);
 	if (!strcmp(q, "pinged")) { if (echo.sent) strcpy(r, "-"); else sprintf(r, "%lu %u", (unsigned long)echo.took, echo.ttl); return 0; }
+	if (!strncmp(q, "udp ", 4)) return udp_ask(q + 4, q + sizeof mbx->req);
+	if (!strcmp(q, "udpgot")) {		/* in hexadecimal, for the way back is text */
+		uint8_t b[256]; if (!udp_in) return 0;
+		hex(r, b, pbuf_copy_partial(udp_in, b, sizeof b, 0)); pbuf_free(udp_in); udp_in = NULL; return 0;
+	}
+	if (!strcmp(q, "udpend")) { if (udp_in) pbuf_free(udp_in), udp_in = NULL; if (udp_out) udp_remove(udp_out), udp_out = NULL; return 0; }
 	if (!strncmp(q, "dial ", 5)) return out_dial(q + 5, r);
 	if (!strncmp(q, "accept ", 7)) return in_accept(q + 7, r);
 	if (!strncmp(q, "line ", 5)) {		/* state of a call; the first question lets the data through */

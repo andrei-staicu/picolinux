@@ -1,10 +1,11 @@
 #!/bin/bash
 # Cuts the power at random moments while `update` renews the system, then lets the board start again until it is done.
 #   test/update-cut.sh OLD.uf2 NEW.up NEW.bin [ROUNDS]      needs mkfs.jffs2 (mtd-utils)
+# KEY=64HEXDIGITS puts a key into /etc/pkg.conf: OLD then takes only a NEW.up that is signed with it.
 # After every cut the board must end with exactly the new system and with /data as it was. The one exception, by design: a
 # cut while the boot stage itself is replaced leaves no first sector, and the chip offers its USB drive.
 D=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); bad=0; export TMPDIR=$T WHOLE=1
-mkdir -p $T/d/root; cp "$2" $T/d/new.up; echo keep me > $T/d/root/note; mkfs.jffs2 -e 64 -l -n -m none --pad=0x200000 -d $T/d -o $T/j
+mkdir -p $T/d/root; cp "$2" $T/d/new.up; echo keep me > $T/d/root/note; [ -z "$KEY" ] || { mkdir $T/d/etc; echo "key $KEY" > $T/d/etc/pkg.conf; }; mkfs.jffs2 -e 64 -l -n -m none --pad=0x200000 -d $T/d -o $T/j
 python3 - "$1" $T/j $T/start <<'P'
 import struct, sys
 u = open(sys.argv[1], 'rb').read(); f = bytearray(b'\xff' * 0x400000)

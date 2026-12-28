@@ -186,7 +186,7 @@ index 0a503fc..ba2c279 100644
        this.cycles++;
        return 1;
 diff --git a/src/cortex-m33/execute-thumb16.ts b/src/cortex-m33/execute-thumb16.ts
-index 7052f3b..df4d551 100644
+index 7052f3b..f278301 100644
 --- a/src/cortex-m33/execute-thumb16.ts
 +++ b/src/cortex-m33/execute-thumb16.ts
 @@ -199,8 +199,8 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
@@ -200,7 +200,28 @@ index 7052f3b..df4d551 100644
      const result = leftValue + rightValue;
      if (Rdn !== spRegister && Rdn !== pcRegister) {
        regs.r[Rdn] = result >>> 0;
-@@ -614,7 +614,7 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+@@ -411,12 +411,18 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+   else if (opcode >> 11 === 0b11001) {
+     const Rn = (opcode >> 8) & 0x7;
+     const regList = opcode & 0xff;
+-    let address = regs.r[Rn];
++    const base = regs.r[Rn];
++    let address = base;
+     // One cycle per register; the register loaded last is late (load-use.ts)
+     deltaCycles = 0;
+     for (let i = 0; i < 8; i++) {
+       if (regList & (1 << i)) {
+-        regs.r[i] = readU32(core, address);
++        try {
++          regs.r[i] = readU32(core, address);
++        } catch (e) {
++          regs.r[Rn] = base; // it is done again after the fault
++          throw e;
++        }
+         deltaCycles += 1 + cyclesIO(core, address);
+         address += 4;
+         core.loadDest = i;
+@@ -614,7 +620,7 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
    else if (opcode >> 8 === 0b01000110) {
      const Rm = (opcode >> 3) & 0xf;
      const Rd = ((opcode >> 4) & 0x8) | (opcode & 0x7);
@@ -210,10 +231,61 @@ index 7052f3b..df4d551 100644
        // MOV PC must handle EXC_RETURN (same as BX/POP) per ARMv8-M §B1.5.2.
        bxWritePC(core, value >>> 0);
 diff --git a/src/cortex-m33/execute-thumb32.ts b/src/cortex-m33/execute-thumb32.ts
-index f38a3d9..bbbe7ac 100644
+index f38a3d9..5963ea9 100644
 --- a/src/cortex-m33/execute-thumb32.ts
 +++ b/src/cortex-m33/execute-thumb32.ts
-@@ -1086,6 +1086,16 @@ function dispatchLoadStoreSingle(
+@@ -325,23 +325,29 @@ export function executeThumb32(
+       // handler in execute-thumb16.ts. `addr` (the iteration cursor) is
+       // tracked separately from `regs.r[rn]`, so reordering this is safe
+       // even when rn is not in the list.
++      const before = regs.r[rn];
+       if (writeback && (!isLoad || (list & (1 << rn)) === 0)) {
+         regs.r[rn] = op === 0b01 ? (regs.r[rn] + 4 * count) >>> 0 : (regs.r[rn] - 4 * count) >>> 0;
+       }
+       // One cycle per register; the register loaded last is late (load-use.ts)
+       let cycles = 0;
+-      for (let i = 0; i < 16; i++) {
+-        if (list & (1 << i)) {
+-          if (isLoad) {
+-            const val = core.chip.readUint32(addr) >>> 0;
+-            if (i === 15) core.bxWritePC(val);
+-            else regs.r[i] = val;
+-          } else {
+-            core.chip.writeUint32(addr, regs.r[i]);
++      try {
++        for (let i = 0; i < 16; i++) {
++          if (list & (1 << i)) {
++            if (isLoad) {
++              const val = core.chip.readUint32(addr) >>> 0;
++              if (i === 15) core.bxWritePC(val);
++              else regs.r[i] = val;
++            } else {
++              core.chip.writeUint32(addr, regs.r[i]);
++            }
++            cycles += 1 + cyclesIO(core, addr, !isLoad);
++            addr = (addr + 4) >>> 0;
+           }
+-          cycles += 1 + cyclesIO(core, addr, !isLoad);
+-          addr = (addr + 4) >>> 0;
+         }
++      } catch (e) {
++        regs.r[rn] = before; // an instruction that faults has not changed its base: it is done again
++        throw e;
+       }
+       if (!isLoad || list === 0) return cycles > 0 ? cycles : 1;
+       // Loading PC branches, with the same refill cost as the 16-bit POP
+@@ -469,8 +475,9 @@ export function executeThumb32(
+         core.chip.writeUint32(addr, regs.r[rt]);
+         core.chip.writeUint32((addr + 4) >>> 0, regs.r[rt2]);
+       } else {
+-        regs.r[rt] = core.chip.readUint32(addr) >>> 0;
++        const first = core.chip.readUint32(addr) >>> 0;
+         regs.r[rt2] = core.chip.readUint32((addr + 4) >>> 0) >>> 0;
++        regs.r[rt] = first; // Rt may be the base, and the second word may fault
+         core.loadDest = rt2;
+       }
+       // Writeback: W=1 writes offsetAddr back to Rn (pre-indexed-writeback or
+@@ -1086,6 +1093,16 @@ function dispatchLoadStoreSingle(
      }
    }
  
@@ -230,7 +302,7 @@ index f38a3d9..bbbe7ac 100644
    // Perform the access.
    if (isLoad) {
      switch (size) {
-@@ -1140,6 +1150,8 @@ function storeSized(core: CortexM33Core, addr: number, size: number, value: numb
+@@ -1140,6 +1157,8 @@ function storeSized(core: CortexM33Core, addr: number, size: number, value: numb
  // value (0 success, 1 failure).
  function storeExclusive(core: CortexM33Core, addr: number, size: number, value: number): number {
    const succeeded = core.exclusiveOpen;
@@ -239,7 +311,7 @@ index f38a3d9..bbbe7ac 100644
    core.exclusiveOpen = false;
    if (!succeeded) return 1;
    storeSized(core, addr, size, value);
-@@ -1518,13 +1530,13 @@ function readSpecialRegister(core: CortexM33Core, sysm: number): number {
+@@ -1518,13 +1537,13 @@ function readSpecialRegister(core: CortexM33Core, sysm: number): number {
      case 1: // IAPSR
        return regs.xpsr & 0x07000000;
      case 3: // XPSR
@@ -256,7 +328,7 @@ index f38a3d9..bbbe7ac 100644
      // SP limit registers: SYSm 0x0A / 0x0B (not 0x84/0x85).
      case 0x0a: // MSPLIM
        return regs.msplim;
-@@ -1588,7 +1600,7 @@ function writeSpecialRegister(core: CortexM33Core, sysm: number, value: number,
+@@ -1588,7 +1607,7 @@ function writeSpecialRegister(core: CortexM33Core, sysm: number, value: number,
        break;
      case 9:
        regs.psp = value & ~3;

@@ -32,10 +32,11 @@ static int pending(void)		/* Ctrl-C and others, which are held back while the sh
 /* ---- variables (all exported) ---- */
 static char **sofar; static int nsofar;	/* A=1 B=$A: the first one counts already */
 static char *getvar(const char *n, u32 l)
-{ int i; for (i = nsofar; i--; ) if (!strncmp(sofar[i], n, l) && sofar[i][l] == '=') return sofar[i] + l + 1; for (i = 0; env_[i]; i++) if (!strncmp(env_[i], n, l) && env_[i][l] == '=') return env_[i] + l + 1; return NULL; }
+{ int i; for (i = nsofar; i--; ) if (!strncmp(sofar[i], n, l) && sofar[i][l] == '=') return sofar[i] + l + 1; for (i = 0; env_[i]; i++) if (*env_[i] == *n && !strncmp(env_[i], n, l) && env_[i][l] == '=') return env_[i] + l + 1; return NULL; }
 static void setvar(const char *kv)	/* NAME=VALUE, or NAME to remove it; the buffer is packed again */
 {
 	char *eq = strchr(kv, '='), *q = envbuf; u32 l = eq ? eq - kv : strlen(kv); int i, n = 0;
+	for (i = 0; eq && env_[i]; i++) if (*env_[i] == *kv && !strncmp(env_[i], kv, l + 1)) { if (strlen(env_[i]) != strlen(kv)) break; memmove(env_[i], kv, strlen(kv) + 1); return; }	/* as long as the old one: a counter, mostly */
 	for (i = 0; env_[i]; i++) {
 		u32 len = strlen(env_[i]) + 1; char *e = env_[i];
 		if (!strncmp(e, kv, l) && e[l] == '=') continue;
@@ -253,7 +254,7 @@ static char *expand(char *w, const char *prev)
 	if (!seek(o, w, prev, 0)) { ap = o; if (prev) return NULL; puts_(w, 1); put(0); plain(o); return o; }
 	put(0); return o;
 }
-static int isend(int c) { return !c || strchr(" \t\r\n;&|<>()", c) != NULL; }
+static int isend(int c) { return c < 63 ? c >= 0 && ((c < 32 ? 0x2601u : 0x58000341u) >> (c & 31) & 1) : c == '|'; }	/* NUL and blanks, newline, ; & | < > ( ) */
 /* {a,b} and {1..5}: the word is written out into a page, one form behind the other, and read from there. */
 static char *forms; static const char *fback; static u8 mayform;	/* the page; where the text goes on; words may be written out here */
 static const char *skim(const char *s)	/* behind the next letter, or behind what belongs together: quotes, $(..), ${..} */
@@ -265,14 +266,14 @@ static const char *skim(const char *s)	/* behind the next letter, or behind what
 	return s;
 }
 static const char *wordend(const char *s) { while (!isend(*s)) s = skim(s); return s; }
-static int whole(const char *s, const char **e, int *v) { int neg = *s == '-'; s += neg; if (*s < '0' || *s > '9') return 0; *v = num(s, e); if (neg) *v = -*v; return 1; }
+static int wholenum(const char *s, const char **e, int *v) { int neg = *s == '-'; s += neg; if (*s < '0' || *s > '9') return 0; *v = num(s, e); if (neg) *v = -*v; return 1; }
 static const char *braces(const char *s, const char *e, const char **z, int *range)	/* the first of a word; *z is behind it */
 {
 	for (; s < e; s = skim(s)) if (*s == '{') {
 		const char *t = s + 1; int d = 1, comma = 0, a; while (t < e) { if (*t == '{') d++; else if (*t == '}' && !--d) break; else if (*t == ',' && d == 1) comma = 1; t = skim(t); }
 		if (t >= e) continue;
 		*z = t + 1; *range = 0; if (comma) return s;
-		{ const char *q; if (whole(s + 1, &q, &a) && q[0] == '.' && q[1] == '.' && whole(q + 2, &q, &a) && (q == t || (q[0] == '.' && whole(q + 2, &q, &a) && q == t))) { *range = 1; return s; } }
+		{ const char *q; if (wholenum(s + 1, &q, &a) && q[0] == '.' && q[1] == '.' && wholenum(q + 2, &q, &a) && (q == t || (q[0] == '.' && wholenum(q + 2, &q, &a) && q == t))) { *range = 1; return s; } }
 		if (t == s + 5 && s[2] == '.' && s[3] == '.' && isalpha_(s[1]) && isalpha_(s[4])) { *range = 2; return s; }
 	}
 	return NULL;
@@ -290,7 +291,7 @@ static void __attribute__((noinline)) writeout(const char *e)	/* from p to e */
 			if (!b) { ALSO(s, e); put(' '); continue; }
 			again = 1;
 			if (rg) {
-				if (rg == 2) n = b[1], to = b[4], step = 1, w = 0; else { whole(b + 1, &t, &n); w = (b[1] == '0' || (b[1] == '-' && b[2] == '0')) && t > b + 2 ? t - b - 1 : 0; whole(t + 2, &t, &to); step = 1; if (*t == '.') whole(t + 2, &t, &step); }
+				if (rg == 2) n = b[1], to = b[4], step = 1, w = 0; else { wholenum(b + 1, &t, &n); w = (b[1] == '0' || (b[1] == '-' && b[2] == '0')) && t > b + 2 ? t - b - 1 : 0; wholenum(t + 2, &t, &to); step = 1; if (*t == '.') wholenum(t + 2, &t, &step); }
 				if (step < 0) step = -step; if (!step) step = 1;
 				for (;; n += n < to ? step : -step) { ALSO(s, b); if (rg == 2) put(n); else { char *a = ap; putn(n); while ((int)(ap - a) < w && ap < aend - 1) memmove(a + (n < 0) + 1, a + (n < 0), ap - a - (n < 0)), a[n < 0] = '0', ap++; } ALSO(z, e); put(' '); if (over || (n < to ? to - n : n - to) < step) break; }
 			} else for (t = b + 1; t < z; t++) { const char *a = t; int d = 0; for (; d || (*t != ',' && t < z - 1); t = skim(t)) d += (*t == '{') - (*t == '}'); ALSO(s, b); ALSO(a, t); ALSO(z, e); put(' '); }
@@ -305,7 +306,11 @@ static char *word(void)
 	char *w; int q = 0, sp = 0;
 	blanks(); glob = many = 0;
 	if (fback && !*p) { sys(NR_munmap, forms, PAGE); p = fback; fback = NULL; blanks(); }
-	if (mayform && !fback && !skip && !dry && !isend(*p) && !isassign(p)) writeout(wordend(p));
+	if (mayform && !fback && !skip && !dry) {	/* most words have neither { nor quotes: seen at once */
+		const char *q = p; while ((u8)(*q - '%') < 86 && *q != '\'' && !isend(*q) && *q != '\\' && *q != '`') q++;
+		if (*q == '$' && q[1] != '(' && q[1] != '{') while ((u8)(*q - '$') < 87 && *q != '\'' && !isend(*q) && *q != '\\' && *q != '`') q++;
+		if (!isend(*q) && !isassign(p)) writeout(wordend(p));
+	}
 	mayform = 0;
 	if (isend(*p)) return NULL;
 	for (w = ap; *p && (q || !isend(*p)); ) {
@@ -328,7 +333,7 @@ static char *word(void)
 	put(0); split = sp;
 	return w;
 }
-static int peek(const char *k) { u32 l = strlen(k); return !strncmp(p, k, l) && (!isalpha_(*k) || isend(p[l])) && (*k != '{' || isend(p[1])); }
+static int peek(const char *k) { const char *a = p, *b = k; while (*b && *a == *b) a++, b++; return !*b && (!isalpha_(*k) || isend(*a)) && (*k != '{' || isend(p[1])); }
 static int eat(const char *k) { blanks(); if (!peek(k)) return 0; p += strlen(k); return 1; }
 static void space(void) { for (;;) { blanks(); if (*p == '\n') { if (p == hd_nl) p = hd_end, hd_nl = NULL; else p++; } else if (*p == ';' && p[1] != ';') p++; else return; } }
 
@@ -341,7 +346,8 @@ static void on_tty(int raw)
 	t.cc[6] = 1; t.cc[5] = 0;
 	sys(NR_ioctl, 0, 0x5403, &t);
 }
-struct redir { char *in, *out, *err; int here; u8 append, eapp, dup; };	/* dup: 1 = 2>&1 after >FILE, 2 = 2>&1 before it, 3 = >&2 */
+struct redir { char *in, *out, *err; int here; u8 append, eapp, dup, n, to[3], op[3]; char *more[3]; };	/* dup: 1 = 2>&1 after >FILE, 2 = 2>&1 before it, 3 = >&2 */
+/* more: what the others cannot say, as 3<FILE 4>&1 <&3 3<&- 5<>FILE: to is the number, op one of < > a (>>) w (<>) & */
 struct cmd { char **argv; int argc, max; struct redir r; };	/* max: room in argv, without the end */
 static const char *find(const char *n, char *b)
 {
@@ -360,9 +366,19 @@ static int into(const char *f, int append, int to)
 	if (fd < 0) return fail(f, fd), -1;
 	sys(NR_dup2, fd, to); sys(NR_close, fd); return 0;
 }
+static int others(struct redir *c, int first)	/* 3>&1 comes before the usual ones, all else after them */
+{
+	int i; long r; for (i = 0; i < c->n; i++) {
+		int to = c->to[i], op = c->op[i]; const char *w = c->more[i]; if (!op || first != (op == '&' && to > 2)) continue;
+		if (op == '&') { if (*w == '-') { sys(NR_close, to); continue; } if ((r = *w == '0' + to ? sys(221, to, 1, 0) : sys(NR_dup2, *w - '0', to)) < 0) return fail(w, r), -1; continue; }
+		if ((r = sys(NR_open, w, op == '<' ? 0 : op == '>' ? 01101 : op == 'a' ? 02101 : 0102, 0644)) < 0) return fail(w, r), -1;
+		if (r != to) sys(NR_dup2, r, to), sys(NR_close, r);
+	}
+	return 0;
+}
 static int apply(struct redir *c)		/* the redirections, in this process */
 {
-	int fd;
+	int fd; if (c->n && others(c, 1)) return -1;
 	if (c->in) { if ((fd = sys(NR_open, c->in, 0, 0)) < 0) return fail(c->in, fd), -1; sys(NR_dup2, fd, 0); sys(NR_close, fd); }
 	if (c->here) sys(NR_dup2, c->here, 0);
 	if (c->dup == 2) sys(NR_dup2, 1, 2);
@@ -370,12 +386,15 @@ static int apply(struct redir *c)		/* the redirections, in this process */
 	if (c->err && into(c->err, c->eapp, 2)) return -1;
 	if (c->dup == 1) sys(NR_dup2, 1, 2);
 	if (c->dup == 3) sys(NR_dup2, 2, 1);
-	return 0;
+	return c->n ? others(c, 0) : 0;
 }
-static int redirected(struct redir *c) { return c->in || c->here || c->out || c->err || c->dup; }
+static int redirected(struct redir *c) { return c->in || c->here || c->out || c->err || c->dup || c->n; }
+static void save(struct redir *c, int *old)	/* 0, 1, 2 and what `more` changes, each put away behind the others */
+{ int i; flush(); for (i = 0; i < 6; i++) { long r = i < 3 ? sys(221, i, 1030, 10) : 0; if (i >= 3 && i - 3 < c->n && c->to[i - 3] > 2) { r = sys(221, c->to[i - 3], 1030, 10); r = (r < 0 ? 0 : r + 1) << 4 | c->to[i - 3]; } old[i] = r; } }
 static int keep(struct redir *c, int *old)	/* the same, with the way back */
-{ int i; flush(); for (i = 0; i < 3; i++) old[i] = sys(221, i, 1030, 10); return apply(c); }
-static void back(int *old) { int i; flush(); for (i = 0; i < 3; i++) if (old[i] >= 0) sys(NR_dup2, old[i], i), sys(NR_close, old[i]); }
+{ save(c, old); return apply(c); }
+static void back(int *old)
+{ int i; flush(); for (i = 0; i < 6; i++) { int to = i < 3 ? i : old[i] & 15, was = i < 3 ? old[i] : (old[i] >> 4) - 1; if (was >= 0) sys(NR_dup2, was, to), sys(NR_close, was); else if (to > 2) sys(NR_close, to); } }
 static void done(struct redir *c) { if (c->here) sys(NR_close, c->here), c->here = 0; }
 static u8 held;				/* SIGPIPE is held back */
 /* Jobs: every command line at a terminal is a group of its own, and one group at a time has the terminal. */
@@ -467,7 +486,10 @@ static int syntax(void)
 	if (!more && !dry) { char near[16]; u32 i; flush(); for (i = 0; i < 15 && p[i] && p[i] != '\n'; i++) near[i] = p[i]; near[i] = 0; ofd = 2; pf("sh: syntax error near '%s'\n", near); flush(); ofd = 1; status = 2; if (!interactive) exiting = 1; }
 	intr = 1; return -1;
 }
-static int iscompound(void) { return peek("if") || peek("while") || peek("until") || peek("for") || peek("case") || peek("{"); }
+static struct { const char *from, *to; } whole;	/* text of a loop or a function that was read to its end already, and starts nothing in the background */
+static void known(const char *a, const char *b)
+{ const char *c; whole.from = a; whole.to = b; for (c = a; c < b; c++) if (*c == '&') { if (c[1] == '&') c++; else if (c[1] != '>' && (c == a || (c[-1] != '>' && c[-1] != '<'))) whole.to = a; } }
+static int iscompound(void) { return strchr("iwufc{", *p) && peek("if") || peek("while") || peek("until") || peek("for") || peek("case") || peek("{"); }
 static char *cut, cutc;			/* source text cut short while a sub-shell reads it */
 static const char *ctop;		/* a loop, an if, ..: where it begins */
 /* $(..) or `..`: p is behind the opening. What the text prints becomes part of the word, without the last newlines. */
@@ -530,8 +552,16 @@ file:	if (skip || dry) return 1;
 /* One redirection: 1 when there was one, 0 when not, -1 when it is wrong. */
 static int redir(struct redir *c)
 {
-	int e = 0, a, both = 0; char *w;
-	blanks();
+	int e = 0, a, both = 0; char *w; const char *q;
+	blanks(); a = *p >= '0' && *p <= '9' ? *p - '0' : -1; q = p + (a >= 0);
+	if ((*q == '<' || *q == '>') && (a > 2 || !a || (*q == '<' ? (q[1] == '&' || q[1] == '>') : q[1] == '&' && q[2] != (a == 2 ? '1' : '2')))) {
+		int to = a >= 0 ? a : *q == '>', op = *q; p = q + 1;
+		if (*p == '&') op = '&', p++; else if (op == '<' && *p == '>') op = 'w', p++; else if (op == '>' && *p == '>') op = 'a', p++; else if (op == '>' && *p == '|') p++;
+		if (!(w = word())) return -1; plain(w); if (skip || dry) return 1;
+		if (op == '&' && a < 0 && to == 1 && !(*w >= '0' && *w <= '9' && !w[1]) && strcmp(w, "-")) { c->out = w; c->append = 0; c->dup = 1; return 1; }	/* >&FILE */
+		if (c->n == 3 || (op == '&' && ((*w < '0' || *w > '9') && *w != '-'))) return -1;
+		c->to[c->n] = to; c->op[c->n] = op; c->more[c->n++] = w; return 1;
+	}
 	if (*p == '<' && p[1] == '<') { p += 2; return heredoc(c); }
 	if (*p == '<') { p++; if (!(c->in = word())) return -1; plain(c->in); return 1; }
 	if (*p == '&' && p[1] == '>') both = 1, p++;
@@ -541,6 +571,7 @@ static int redir(struct redir *c)
 	if (*p == '&') { p++; if (*p != (e ? '1' : '2')) return -1; p++; c->dup = !e ? 3 : c->out ? 1 : 2; return 1; }
 	if (!(w = word())) return -1;
 	plain(w); if (e) c->err = w, c->eapp = a; else c->out = w, c->append = a;
+	for (a = 0; a < c->n; a++) if (c->to[a] == 1 + e) c->op[a] = 0;	/* the last one counts */
 	if (both) c->dup = 1;
 	return 1;
 }
@@ -638,7 +669,14 @@ static int read_builtin(struct cmd *c)	/* read [-rs] [-p TEXT] NAME.. */
 }
 static const char names[] = "cd\0pwd\0exit\0export\0set\0unset\0wait\0:\0.\0source\0read\0shift\0break\0continue\0return\0eval\0exec\0type\0command\0history\0local\0umask\0logout\0alias\0unalias\0jobs\0fg\0bg\0trap\0let\0readonly\0declare\0typeset\0ulimit\0disown\0getopts\0true\0false\0echo\0printf\0test\0[\0[[\0";
 #define APPLET 36			/* from here on they exist as programs too */
-static int own(const char *n) { const char *q; int k = 0; for (q = names; *q && strcmp(q, n); q += strlen(q) + 1) k++; return *q ? k : -1; }
+static int own(const char *n)	/* the number of a command that the shell has itself, or -1; the last four answers are kept */
+{
+	static struct { char n[7]; signed char k; } last[4]; static u8 turn; const char *q = names; int k, i, l, r = -1;
+	for (i = 0; i < 4; i++) if (*last[i].n == *n && *n && !strcmp(last[i].n, n)) return last[i].k;
+	for (k = 0; *q; k++) { const char *a = n; while (*q && *q == *a) q++, a++; if (*q == *a) { r = k; break; } while (*q++) ; }
+	if ((l = strlen(n)) < 7) memcpy(last[turn].n, n, l + 1), last[turn].k = r, turn = (turn + 1) & 3;
+	return r;
+}
 static int __attribute__((noinline)) cd(const char *d)
 {
 	char b[108], t[100]; int r;
@@ -754,9 +792,9 @@ static void __attribute__((noinline)) builtin(struct cmd *c, int k)
  * function's text, top a loop or an if. */
 static void inside(struct cmd *c, int k, const char *body, const char *top, int in, int out)
 {
-	int old[3], red = redirected(&c->r) || in || out, here = c->r.here, i; const char *o = p, *hn = hd_nl, *he = hd_end; char *m = ap;
+	int old[6], red = redirected(&c->r) || in || out, here = c->r.here, i; const char *o = p, *hn = hd_nl, *he = hd_end; char *m = ap;
 	if (red) {
-		flush(); for (i = 0; i < 3; i++) old[i] = sys(221, i, 1030, 10);
+		save(&c->r, old);
 		if (in) sys(NR_dup2, in, 0), sys(NR_close, in);
 		if (out) sys(NR_dup2, out, 1), sys(NR_close, out);
 		if (apply(&c->r)) { status = 1; goto end; }
@@ -784,7 +822,7 @@ static int __attribute__((noinline)) early(char **v, int out)	/* echo, printf, t
 }
 static void __attribute__((noinline)) only_vars(struct cmd *c, int k, int was, const char *text)	/* only A=1, or only >FILE */
 {
-	int old[3], i, bad_; for (i = 0; i < k; i++) setvar(c->argv[i]);
+	int old[6], i, bad_; for (i = 0; i < k; i++) setvar(c->argv[i]);
 	if (redirected(&c->r)) { bad_ = keep(&c->r, old) ? 1 : 0; back(old); status = bad_; } else if (status == was && !strstr(text, "$(") && !strchr(text, '`')) status = 0;
 }
 static int __attribute__((noinline)) pipeline(int run)
@@ -793,7 +831,7 @@ static int __attribute__((noinline)) pipeline(int run)
 	char nm[19]; nm[0] = 0; grp = 0; c.argv = words; c.max = NARG;
 	while (eat("!")) not ^= 1;
 	q = p;
-	if (run) {	/* walk to the end first: is it in the background? */
+	if (run && (q < whole.from || q >= whole.to)) {	/* walk to the end first: is it in the background? */
 		const char *hn = hd_nl, *he = hd_end; if (pipeline(0) < 0) return -1;
 		bg = *p == '&' && p[1] != '&'; p = q; hd_nl = hn; hd_end = he;
 	}
@@ -954,7 +992,7 @@ static int compound(int run)
 }
 static int __attribute__((noinline)) redirected_block(int run, const char *top, const char *after)
 {
-	int r, old[3], o = skip, h; struct redir c; char *mark = ap; const char *q, *hn, *he;
+	int r, old[6], o = skip, h; struct redir c; char *mark = ap; const char *q, *hn, *he;
 	p = after; memset(&c, 0, sizeof c); skip = 1; while ((r = redir(&c)) > 0) ;
 	skip = o; ap = mark; if (r < 0) return syntax();
 	if ((*p == '|' || *p == '&') && p[1] != *p) { if (run) p = top; else p = after; return run ? pipeline(1) : (p = top, pipeline(0)); }
@@ -977,9 +1015,9 @@ static int __attribute__((noinline)) block(int run)		/* a function's definition,
 	} }
 	if (compound(0) < 0) return -1;
 	ap = mark; blanks();
-	if (*p && (strchr("<>", *p) || ((*p == '1' || *p == '2') && p[1] == '>') || ((*p == '&' || *p == '|') && p[1] != *p))) return redirected_block(run, top, p);
+	if (*p && (strchr("<>", *p) || (*p >= '0' && *p <= '9' && (p[1] == '>' || p[1] == '<')) || ((*p == '&' || *p == '|') && p[1] != *p))) return redirected_block(run, top, p);
 	if (!run) return 0;
-	q = p; p = top; if (compound(1) < 0) return -1;
+	q = p; p = top; { __typeof__(whole) was = whole; int k; known(top, q); k = compound(1); whole = was; if (k < 0) return -1; }
 	p = q; ap = mark; return 0;
 }
 static int command_(int run)

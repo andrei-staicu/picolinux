@@ -211,6 +211,9 @@ They end with the board. screen -S NAME, -r, -ls and tmux new -s NAME, attach, l
 = dmesg logread logger
 -w  goes on showing what comes (logread -f too)      -c  empties it afterwards     -C  only empties it
 The log has 4 KB, the oldest lines go first, and it begins anew with every start. logger TEXT writes to it.
+logger TEXT                writes a line into the log; without TEXT it takes the lines of its input
+logger -n 192.168.1.9 -t kitchen TEXT     sends it to a computer that collects logs (syslog, UDP port 514)
+logread -f | logger -n 192.168.1.9 &      sends everything that comes into the log
 = pkg apt apk
 update              fetches the list of packages and checks its signature
 search [TEXT]       what there is          install NAME..   with what it needs; also a FILE.tgz
@@ -256,6 +259,23 @@ From the other computer: scp FILE root@pico.local:   or sftp root@pico.local
 = nc telnet
 nc -z HOST PORT[-PORT]     only looks whether somebody answers there
 nc HOST PORT < request     After the input has ended it stays until the other side is silent for 3 seconds.
+nc -u HOST PORT            the same with UDP: every line is a datagram, at most 200 bytes; one program at a time
+= wol
+wol 01:23:45:67:89:ab      wakes a computer that is switched off, if its settings allow it (Wake-on-LAN)
+wol nas                    a name from /etc/ethers, where every line is: 01:23:45:67:89:ab nas
+-i ADDRESS  the broadcast address of another network      Every morning at 8: see crontab.
+= last lastb
+last shows the logins since the board was started: from where, with the password or which key, how long. For the page it
+shows when its password was given for the last time. lastb shows who has given wrong ones. Both lists are in RAM: a
+restart empties them, and only the last 10 are kept.
+= firewall
+Says who may connect to the board, for SSH, the page and programs that wait for calls. The first rule that fits counts:
+  firewall allow 192.168.1.20 ssh; firewall deny all ssh      firewall deny 192.168.1.0/24 7000
+  firewall            the rules with their numbers      firewall del 2      firewall off
+A port is ssh, web or a number; without one it is every port. Whoever no rule fits may come in: "deny all" at the end
+turns that round. The rules are in /etc/firewall, 12 at most; after changing them by hand: firewall load. If they cannot be
+read at the start, nobody comes in but over USB. Connections that exist stay. Calls from the board, ping and the board's
+name are not affected. An address on the same network can be forged, so this comes in addition to passwords.
 = passwd sshkey
 passwd sets the password for SSH, which is off until then. sshkey add < id_ed25519.pub lets a key in; passwd off
 then turns the password off. sshkey lists the keys, sshkey del N removes one.
@@ -331,6 +351,7 @@ Puts a new version of PicoLinux in place of this one: update FILE, update ADDRES
 The file is checked first, and /data stays: files, settings, passwords, packages. It needs about 1.2 MB free in /data. The
 board restarts and writes the system, about a minute. When the power fails meanwhile, it goes on at the next start; only
 in the last seconds, while the part that starts the board is written, the chip would then wait as a USB drive for a .uf2.
+With a line "key .." in /etc/pkg.conf it takes only files that are signed with that key (tools/mkrepo.py sign); -f takes any.
 update -n FILE only looks. With a repository in /etc/pkg.conf, pkg upgrade fetches the new version and calls this.
 = selftest
 Checks flash, RAM, memory protection, clock, storage and radio of the board. Run it after the first start.

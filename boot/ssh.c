@@ -182,8 +182,8 @@ static void on_ecdh(struct ssh *s, const uint8_t *p, size_t n)
 
 /* ---- login and channel ---- */
 static void auth_fail(struct ssh *s) { begin(AUTH_FAILURE); cstr(ssh_methods()); b(0); send(s); }
-static void auth_ok(struct ssh *s) { s->authed = true; ssh_login(s, true); begin(AUTH_SUCCESS); send(s); }
-static void auth_wrong(struct ssh *s) { s->tries++; ssh_login(s, false); s->fail_due = true; s->fail_at = ssh_ms() + 1500; }	/* slow guessing down */
+static void auth_ok(struct ssh *s, int how) { s->authed = true; ssh_login(s, how); begin(AUTH_SUCCESS); send(s); }
+static void auth_wrong(struct ssh *s) { s->tries++; ssh_login(s, 0); s->fail_due = true; s->fail_at = ssh_ms() + 1500; }	/* slow guessing down */
 static bool signed_by(const uint8_t key[32], const uint8_t sig[64], const struct ssh *s, const uint8_t *d, size_t n)
 {	/* the signature covers the session id, so it is worth nothing in another session */
 	crypto_sha512_ctx c; uint8_t h[64], l[4];
@@ -203,7 +203,7 @@ static void on_key(struct ssh *s, const uint8_t *p, struct rd *r)
 	}
 	if (!has_sig) { begin(KEY_OK); str(a, al); str(k, kl); send(s); return; }
 	g = gs(r, &gl);
-	if (!r->bad && gl == 83 && !memcmp(g, HEAD "\x40", 19) && signed_by(k + 19, g + 19, s, p, end - p)) s->only = ssh_only(k + 19), auth_ok(s); else auth_wrong(s);
+	if (!r->bad && gl == 83 && !memcmp(g, HEAD "\x40", 19) && signed_by(k + 19, g + 19, s, p, end - p)) s->only = ssh_only(k + 19), auth_ok(s, '0' + ssh_check_key(k + 19)); else auth_wrong(s);
 }
 static void on_auth(struct ssh *s, const uint8_t *p, size_t n)
 {
@@ -215,7 +215,7 @@ static void on_auth(struct ssh *s, const uint8_t *p, size_t n)
 		if (g8(&r)) { auth_fail(s); return; }
 		if (ssh_wait(s)) { bye(s, 2, "too many wrong passwords, wait a little"); return; }
 		pw = gs(&r, &pl);
-		if (!r.bad && ssh_check_pw(pw, pl)) auth_ok(s); else auth_wrong(s);
+		if (!r.bad && ssh_check_pw(pw, pl)) auth_ok(s, 'p'); else auth_wrong(s);
 		return;
 	}
 	if (is(m, ml, "publickey")) { on_key(s, p, &r); return; }

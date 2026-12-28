@@ -57,6 +57,15 @@ struct svc {
 	unsigned char want, fails, code, sig;	/* 1: keep it running; how often it has failed in a row; how it ended */
 	char name[20];
 };
+/* Who has logged in, and who has tried: written by core 1, read by `last`. In RAM only, so it begins anew with every start.
+ * Times are seconds since the board was switched on. how: 'p' password, '1' to '4' a key, 'w' the page's password */
+#define NVISIT 10
+struct visit { unsigned int in, out, ip; unsigned char how, slot, spare[2]; };
+struct miss { unsigned int when, ip; unsigned short n; unsigned char how, spare; };	/* n: so often from there */
+/* The firewall: the first rule that fits a new connection decides, and without one it may come in. Written by `firewall`. */
+#define NRULE 12
+#define FW_SHUT 255			/* rules: nobody comes in, while they are changed or when they could not be read */
+struct rule { unsigned int net; unsigned short port; unsigned char bits, allow; };	/* net as in a packet; port 0: every one */
 struct shm {
 	unsigned int magic;
 	struct port port[NPORT];
@@ -71,5 +80,8 @@ struct shm {
 	char reply[768];
 	unsigned char out0[1024], in0[256];
 	struct svc svc[NSVC];		/* belongs to init; `service` writes here and sends init a SIGHUP */
+	struct visit visit[NVISIT]; struct miss miss[NVISIT];
+	struct rule rule[NRULE];
+	volatile unsigned int visits, rules, turned;	/* logins so far; rules in use; connections that they kept out */
 };
 #endif

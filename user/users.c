@@ -27,6 +27,7 @@ static int person(const char *name, struct person *p)
 }
 static long become(struct person *p) { long r = sys(206, p->n, p->groups); if (r >= 0) r = sys(210, p->gid, p->gid, p->gid); if (r >= 0) r = sys(208, p->uid, p->uid, p->uid); return r; }
 static u32 uid(void) { return sys(201); }
+long be_user(u32 id) { char n[16]; struct person p; if (!id) return 0; ownername(id, 0, n); if (person(n, &p) < 0 || p.uid != id) return -1; return become(&p); }	/* for good, with all his groups; root stays root */
 int whoami_main(int c, char **v) { char b[16]; (void)c; (void)v; ownername(uid(), 0, b); pf("%s\n", b); return 0; }
 int id_main(int c, char **v)
 {
@@ -65,12 +66,12 @@ int adduser_main(int c, char **v)	/* adduser [--no-pins] NAME; deluser NAME */
 	if (c > 1 && !strcmp(v[1], "--no-pins")) pins = 0, v++, c--; if (c != 2) return usage(); n = v[1]; if (uid()) return bad("only root can do this");
 	if (del) { if (person(n, &w) < 0 || w.uid < 1000) return bad("there is no such user, or it belongs to the system"); if (load("/etc/passwd", b, sizeof b) <= 0) return 1; drop(b, n); if (rewrite("/etc/passwd", b) < 0) return 1; if (load("/etc/group", b, sizeof b) <= 0) return 1; drop(b, n); if (rewrite("/etc/group", b) < 0) return 1; pf("%s stays; rm -r removes it\n", w.home); return 0; }
 	if (!plain(n)) return bad("a name has 1 to 15 small letters, digits, - or _"); if (person(n, &w) >= 0) return bad("this user exists already");
-	if ((r = load("/etc/passwd", b, sizeof b)) <= 0 || r > 560) return bad("/etc/passwd is full"); for (q = b; (q = strstr(q, ":x:")); ) { u32 k = num(q + 3, NULL); q += 3; if (k >= id && k < 60000) id = k + 1; }
+	if ((r = load("/etc/passwd", b, sizeof b)) <= 0 || r > 520) return bad("/etc/passwd is full"); for (q = b; (q = strstr(q, ":x:")); ) { u32 k = num(q + 3, NULL); q += 3; if (k >= id && k < 60000) id = k + 1; }
 	if (b[r - 1] != '\n') b[r++] = '\n', b[r] = 0;
 	{ char d[8]; int k = 8; u32 x = id; d[--k] = 0; do d[--k] = '0' + x % 10; while (x /= 10); p = line; q = d + k;
 	  #define PUT(s) (memcpy(p, s, strlen(s)), p += strlen(s))
 	  PUT(n); PUT(":x:"); PUT(q); PUT(":"); PUT(q); PUT("::/home/"); PUT(n); PUT(":/bin/sh\n"); *p = 0; memcpy(b + r, line, p - line + 1); if (rewrite("/etc/passwd", b) < 0) return 1;
-	  if ((r = load("/etc/group", b, sizeof b)) <= 0 || r > 600) return bad("/etc/group is full"); if (b[r - 1] != '\n') b[r++] = '\n', b[r] = 0;
+	  if ((r = load("/etc/group", b, sizeof b)) <= 0 || r > 540) return bad("/etc/group is full"); if (b[r - 1] != '\n') b[r++] = '\n', b[r] = 0;
 	  if (pins && (q = (char *)strstr(b, "gpio:x:"))) { char *z; u32 l = strlen(n); for (z = q; *z != '\n'; z++) ; { int more = z[-1] != ':'; memmove(z + l + more, z, strlen(z) + 1); if (more) *z++ = ','; memcpy(z, n, l); r += l + more; } }
 	  q = d + k; p = line; PUT(n); PUT(":x:"); PUT(q); PUT(":\n"); *p = 0; memcpy(b + r, line, p - line + 1); if (rewrite("/etc/group", b) < 0) return 1; }
 	p = line; PUT("/home/"); PUT(n); *p = 0; r = sys(NR_mkdir, line, 0755); if (r < 0 && r != -17) return fail(line, r); sys(212, line, id, id);

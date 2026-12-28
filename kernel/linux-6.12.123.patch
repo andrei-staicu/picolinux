@@ -765,6 +765,15 @@ index 06a297a27..90596d0c2 100644
  #if defined(CONFIG_SUN_OPENPROMFS) || defined(CONFIG_SUN_OPENPROMFS_MODULE)
  	/* just give it a mountpoint */
  	proc_create_mount_point("openprom");
+diff --git a/fs/romfs/internal.h b/fs/romfs/internal.h
+index e90df22bd..b80863131 100644
+--- a/fs/romfs/internal.h
++++ b/fs/romfs/internal.h
+@@ -41,3 +41,4 @@ extern ssize_t romfs_dev_strnlen(struct super_block *sb,
+ 				 unsigned long pos, size_t maxlen);
+ extern int romfs_dev_strcmp(struct super_block *sb, unsigned long pos,
+ 			    const char *str, size_t size);
++unsigned long romfs_find(struct super_block *sb, unsigned long pos, const char *name, size_t len);
 diff --git a/fs/romfs/mmap-nommu.c b/fs/romfs/mmap-nommu.c
 index 4520ca413..1cbee70c4 100644
 --- a/fs/romfs/mmap-nommu.c
@@ -812,10 +821,10 @@ index 4520ca413..1cbee70c4 100644
  	.get_unmapped_area	= romfs_get_unmapped_area,
  	.mmap_capabilities	= romfs_mmap_capabilities,
 diff --git a/fs/romfs/storage.c b/fs/romfs/storage.c
-index b57b3ffcb..a03ee48f0 100644
+index b57b3ffcb..239c730c7 100644
 --- a/fs/romfs/storage.c
 +++ b/fs/romfs/storage.c
-@@ -14,7 +14,37 @@
+@@ -14,7 +14,49 @@
  #error no ROMFS backing store interface configured
  #endif
  
@@ -831,6 +840,18 @@ index b57b3ffcb..a03ee48f0 100644
 +	if (mtd != sb->s_mtd && !mtd_point(sb->s_mtd, 0, sb->s_mtd->size, &got, &image, NULL))
 +		mtd = sb->s_mtd;
 +	return image;
++}
++/* The entry with this name in the list that begins at `pos`, or 0: straight in the flash, since every start of a program asks. */
++unsigned long romfs_find(struct super_block *sb, unsigned long pos, const char *name, size_t len)
++{
++	const u8 *image = romfs_image(sb), *p;
++
++	for (; pos && pos + ROMFH_SIZE + len < romfs_maxsize(sb); pos = be32_to_cpu(*(const __be32 *)p) & ROMFH_MASK) {
++		p = image + pos;
++		if (p[ROMFH_SIZE] == *name && !memcmp(p + ROMFH_SIZE, name, len) && !p[ROMFH_SIZE + len])
++			return pos;
++	}
++	return 0;
 +}
 +
 +static int romfs_mtd_read(struct super_block *sb, unsigned long pos, void *buf, size_t buflen)
@@ -855,10 +876,19 @@ index b57b3ffcb..a03ee48f0 100644
  
  /*
 diff --git a/fs/romfs/super.c b/fs/romfs/super.c
-index 9b997831a..0ec531fd9 100644
+index 9b997831a..5eace913e 100644
 --- a/fs/romfs/super.c
 +++ b/fs/romfs/super.c
-@@ -325,6 +325,15 @@ static struct inode *romfs_iget(struct super_block *sb, unsigned long pos)
+@@ -221,6 +221,8 @@ static struct dentry *romfs_lookup(struct inode *dir, struct dentry *dentry,
+ 
+ 	name = dentry->d_name.name;
+ 	len = dentry->d_name.len;
++	if (dir->i_sb->s_mtd)
++		offset = romfs_find(dir->i_sb, offset, name, len);
+ 
+ 	for (;;) {
+ 		if (!offset || offset >= maxoff)
+@@ -325,6 +327,15 @@ static struct inode *romfs_iget(struct super_block *sb, unsigned long pos)
  
  	/* set up mode and ops */
  	mode = romfs_modemap[nextfh & ROMFH_TYPE];

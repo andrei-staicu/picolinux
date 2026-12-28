@@ -4,9 +4,9 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history, completion and job control, about 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: 1.11, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
+> **Status: 1.12, not yet run on real hardware.** The released image is tested as it is, in an emulator that executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip, with a real OpenSSH client and a real browser at the other end. The emulator enforces the chip's access rules, but the first power-up on a real board is still ahead: `selftest` is there for it.
 
 | A session over SSH | nano |
 |---|---|
@@ -77,6 +77,9 @@ What stands between the board and others on the network:
 - Three connections from one address may wait at the login at the same time, and a request for the web page may take 15 seconds without progress.
 - An address with five wrong passwords, for SSH or the page, has to wait 5 seconds, then 10, 20 and so on up to 320. New connections from there are dropped before they cost anything, so others can still log in.
 - The page of another web site, open in your browser, cannot use the board through it: requests that come from elsewhere, or under a name that does not belong to this network, are refused, and `/led`, `/pin` and `/tone` have to be sent with POST: `curl -d '' 'http://pico.local/led?1'`. A program of your own in `/root/www` that changes something should look at `$REQUEST_METHOD`, too.
+- `firewall allow 192.168.1.20 ssh; firewall deny all ssh` says who may connect at all, by address and port. `last` shows who has logged in, from where, `lastb` who has given wrong passwords.
+
+[What is protected, and what is not](docs/security.md) has the whole list, also what was never tried.
 
 ## Using it
 What works as on any Linux:
@@ -97,6 +100,9 @@ The words of a command complete with Tab (`wifi j`Tab), `man NAME` explains the 
     mqtt pub -h 192.168.1.5 -t pico/temp -m 21.5  # or mosquitto_pub, with the same options
     mqtt sub -h 192.168.1.5 -t light | while read x; do led $x; done
     curl -u name:password -d @data.json https://example.com/api
+    wol 01:23:45:67:89:ab                         # wakes a computer; or a name from /etc/ethers
+    logread -f | logger -n 192.168.1.9 &          # the log, to a computer that collects logs (syslog)
+    nc -z 192.168.1.5 20-25; echo hi | nc -u 192.168.1.5 7777
 
 ### A browser in the terminal
     weblyne                               # a start page; g asks for an address or for words to search
@@ -138,7 +144,7 @@ A restore is unpacked beside what is there and checked to the last byte before a
 Users cannot read the passwords and the files of others, change the system, stop programs of others, restart the board or listen at other terminals. The kernel sees to that, down to the memory: without the group `gpio`, a program cannot even reach the registers of the pins. There are no passwords for them, since only root logs in with one.
 
 ### Web pages of your own
-`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input). It runs as the user `www`, who may use the pins but cannot read passwords or change files; after `chmod u+s PAGE` it runs as the owner of the file. What it prints as errors goes to `dmesg`:
+`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input). It runs as the user `www`, who may use the pins but cannot read passwords or change files; after `chmod u+s PAGE` it runs as the owner of the file. What lies in a folder that belongs to a user is read and run with that user's rights. What it prints as errors goes to `dmesg`:
 
     mkdir www; cp /usr/share/examples/page.sh www/index.cgi       # http://pico.local is yours now, /board the board's
 
@@ -176,7 +182,7 @@ New boards all start as `pico.local`, so name them one after another.
     sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
     ssh root@pico.local update - < picolinux.up           # from another computer; `update -n FILE` only looks
 
-Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. A `.up` file by itself carries only a checksum, so take it from where you trust; the repository's list is signed.
+Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/mkrepo.py sign`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
 
 ### Servers and applications
     serve 7000 ./program                  # everyone who connects to port 7000 talks to the program
@@ -321,7 +327,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `plot.sh` for `plot` and `pinout`, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`, `session.py` for sessions whose connection breaks, `daily.sh` for the commands of every day with backup and restore, `restore-cut.sh` for power cuts during a restore, `pages.py` for the packages with a page, in Chrome
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 158 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `plot.sh` for `plot` and `pinout`, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `accounts.sh` for users and pages, `session.py` for sessions that stay, `daily.sh` for the commands of every day with backup and restore, `restore-cut.sh` for power cuts during a restore, `pages.py` for the packages with a page, in Chrome, `udp.sh` for datagrams, `update-sign.sh` for signed updates, `guard.sh` for logins and the firewall, `fuzz/` for the code that reads what others send (`test/fuzz/run.sh`), `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
@@ -339,7 +345,9 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/pc.sh /tmp/pc && test/cases.py compare /tmp/pc/run.sh   # the programs alone, on the PC; root, qemu-user
     test/power-cut.sh build/picolinux.uf2
     test/update-cut.sh OLD.uf2 NEW.up NEW.bin            # power cuts while the system is renewed; mtd-utils
+    test/update-sign.sh OLD.uf2 NEW.up NEW.bin           # which files a board with a key takes; mtd-utils
     test/own-net.sh build/picolinux.uf2                  # the board as an access point, with a guest
+    test/udp.sh                                         # datagrams, inside the simulated network
     test/ros.sh ADDRESS; test/apps.sh ADDRESS            # the packages on a running board; the micro-ROS agent, cyclonedds, redis-tools
     RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass, sshd, mosquitto; through a simulated CYW43439
     test/pkg.sh /tmp/pc/r /tmp/pc/run.sh; test/keys.py /tmp/pc/run.sh

@@ -99,11 +99,7 @@ static u32 load24_le(const u8 s[3])
 
 static u32 load32_le(const u8 s[4])
 {
-	return
-		((u32)s[0] <<  0) |
-		((u32)s[1] <<  8) |
-		((u32)s[2] << 16) |
-		((u32)s[3] << 24);
+	u32 r; __builtin_memcpy(&r, s, 4); return r; // PicoLinux: one load, the chip is little-endian
 }
 
 static u64 load64_le(const u8 s[8])
@@ -113,10 +109,7 @@ static u64 load64_le(const u8 s[8])
 
 static void store32_le(u8 out[4], u32 in)
 {
-	out[0] =  in        & 0xff;
-	out[1] = (in >>  8) & 0xff;
-	out[2] = (in >> 16) & 0xff;
-	out[3] = (in >> 24) & 0xff;
+	__builtin_memcpy(out, &in, 4);
 }
 
 static void store64_le(u8 out[8], u64 in)
@@ -163,6 +156,8 @@ int crypto_verify64(const u8 a[64], const u8 b[64]){ return neq0(x64(a, b)); }
 void crypto_wipe(void *secret, size_t size)
 {
 	volatile u8 *v_secret = (u8*)secret;
+	while (size && ((size_t)v_secret & 3)) { *v_secret++ = 0; size--; } // PicoLinux: words where possible
+	while (size >= 4) { *(volatile u32 *)v_secret = 0; v_secret += 4; size -= 4; }
 	ZERO(v_secret, size);
 }
 

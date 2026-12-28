@@ -164,3 +164,7 @@ trap 'echo bye $?' EXIT; trap 'echo usr1' USR1; kill -USR1 $$; echo after; f() {
 set -- -a -bfoo -c -d rest; while getopts ab:c o 2>/dev/null; do echo $o $OPTARG; done; shift $((OPTIND-1)); echo $1
 touch a.c b.h c.o; mkdir s; touch s/d.c; find . -name '*.c' -o -name '*.h' | sort; find . \( -name '*.c' -o -name '*.o' \) -exec echo got {} \; | sort; find . -type f ! \( -name '*.c' -o -name '*.o' \); find . -mmin -5 -type d | sort; find . -mtime +3; find . -name '*.o' -o -name '*.h' -print; basename -s .c a.c x/b.c
 printf 'a10\na2\na1\n' | sort -V; printf 'v1.10\nv1.9\nv1.9.1\n' | sort -V; printf 'a\nb\n' | sort --reverse; seq 9 | head --lines=2; echo ABC | grep --ignore-case abc
+printf '1\n2\n3\n' > f; exec 3<f; read a <&3; read b <&3; echo $a$b; exec 3<&-; while read x <&4; do echo "<$x>"; done 4<f; cat 0<f | tail -1
+exec 5>&1; (echo err >&2) 2>&1 >/dev/null | sed s/e/E/; { echo out; echo bad >&2; } 3>&1 1>&2 2>&3 2>/dev/null; echo five >&5; exec 5>&-; echo gone 2>/dev/null >&5; echo $?
+echo hello > f; exec 6<>f; read a <&6; echo again >&6; exec 6>&-; cat f; echo both >&g; cat g; echo x3y 3>h; cat h; echo 3 >h; cat h; echo a 2>&1 | cat; date +%s 2>&- | wc -l
+f() { echo in; echo to3 >&3; }; f 3>t; cat t; for i in 1 2; do echo $i >&3; done 3>>t; cat t; exec 3>u 4<t; echo x >&3; cat <&4 | head -1; cat u; sh -c 'echo child >&3'; cat u

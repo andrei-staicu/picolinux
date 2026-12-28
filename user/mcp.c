@@ -281,7 +281,7 @@ static void call(void)
 	if (k == 4) { a[0] = "sh"; a[1] = "-c"; a[2] = s; a[3] = NULL; perform(a, secs, most); return; }
 	{	/* the program goes into a file; the compiler's messages name it */
 		static const char dir[] = "/tmp/mcp-", tail[] = ".lyne"; char f[32]; int fd; long r; decimal(d1, sys(NR_getpid)); memcpy(f, dir, 9); memcpy(f + 9, d1, strlen(d1)); memcpy(f + 9 + strlen(d1), tail, 6);
-		if ((fd = sys(NR_open, f, 01101, 0600)) < 0) { tell(f, reason(fd), 1); return; }
+		sys(NR_unlink, f); if ((fd = sys(NR_open, f, 01301, 0600)) < 0) { tell(f, reason(fd), 1); return; }
 		r = whole(fd, s, n); sys(NR_close, fd); if (r < 0) { sys(NR_unlink, f); tell(f, reason(r), 1); return; }
 		a[0] = "picolyne"; a[1] = f; a[2] = NULL; perform(a, secs, most); sys(NR_unlink, f);
 	}
