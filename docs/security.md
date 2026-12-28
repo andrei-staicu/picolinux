@@ -54,7 +54,7 @@ This is good against mistakes, and against programs and AI models that go too fa
   search for their pieces in the flash. `net`: all of core 1's network code with the real lwIP: frames, DHCP, names, the page, SSH before the login, calls, servers, with memory running out.
   `user`: pictures for `img` and `digit`, `tar`, `gzip`. `test/ssh_fuzz.c` does SSH messages behind the encryption.
 - `test/accounts.sh`: what users and pages may not do. `test/protect.sh`: programs that reach for the memory of others. `test/login.sh`: guessing, foreign pages, connections that lead nowhere.
-  `test/guard.sh`: logins and firewall. `test/pkg.sh`, `test/update-cut.sh`: signatures, damage, power cuts.
+  `test/guard.sh`: logins and firewall. `test/pkg.sh`, `test/update-sign.sh`, `test/update-cut.sh`: signatures, damage, power cuts.
 
 ## What was never tried
 - **Anything on a real board**: the memory protection unit, ACCESSCTRL, the random numbers of the chip, the radio with real routers and real guests.
