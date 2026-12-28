@@ -79,6 +79,7 @@ What stands between the board and others on the network:
 - The page of another web site, open in your browser, cannot use the board through it: requests that come from elsewhere, or under a name that does not belong to this network, are refused, and `/led`, `/pin` and `/tone` have to be sent with POST: `curl -d '' 'http://pico.local/led?1'`. A program of your own in `/root/www` that changes something should look at `$REQUEST_METHOD`, too.
 - `firewall allow 192.168.1.20 ssh; firewall deny all ssh` says who may connect at all, by address and port. `last` shows who has logged in, from where, `lastb` who has given wrong passwords.
 
+[What is protected, and what is not](docs/security.md) has the whole list, also what was never tried.
 
 ## Using it
 What works as on any Linux:

@@ -1,0 +1,67 @@
+# What is protected, and what is not
+
+PicoLinux runs on a chip without a memory management unit, with 520 KB of RAM, and it has not run on a real board yet. This page says what
+stands between the board and others, what does not, and how each thing was tried. "Tried" always means: on a simulated board, which executes the
+released image, or on a PC.
+
+## The short version
+- Meant for: a network at home, in a lab or in a workshop, behind a router. **Do not open its ports to the internet.**
+- Whoever has the SSH password, or a key without `--only`, controls the board completely. So does whoever holds it in his hands: the USB
+  console asks for no password, and the flash can be read out with the BOOTSEL button.
+- Nothing in the flash is encrypted: the Wi-Fi password, the SSH host key and your files are there as they are. The SSH and page passwords are kept
+  as salted sums (PBKDF2-SHA256, 3000 rounds, which is little: take long passwords).
+- The boot does not check who made the system. Signatures are checked once, when a new version is installed.
+
+## From people on the network
+| What | How |
+|---|---|
+| SSH | off until there is a password or a key. Curve25519, Ed25519, ChaCha20-Poly1305 and strict key exchange, nothing older. No post-quantum key exchange |
+| Guessing | after five wrong passwords an address waits 5 s, then up to 320 s; a new connection from there is refused before it costs anything. Six addresses are remembered: somebody with many of them gets more tries |
+| The page | off until `web on`, then open to everybody until `web password`. HTTP, so whoever can listen to the network reads the password and the pages |
+| Pages of other sites in your browser | requests under a foreign name or from a foreign page are refused; what changes something needs POST |
+| Too many connections | places, packets and memory are counted for each connection, and those who do not log in lose theirs. Somebody on the same network can still keep the page busy, or the radio |
+| `firewall` | who may connect to SSH, the page and servers of your own, by address and port. Looked at for the first packet of a connection, before it costs memory. Not for ping, for mDNS, or for addresses and names in a network of the board's own. An address in the same network can be forged |
+| `last`, `lastb` | who came in, from where and how; who gave wrong passwords. In RAM: a restart empties it, so an intruder can, too. Keys that were refused are not counted, since every client offers all it has |
+| The network of the board's own | WPA2 with your password, or open. Its six addresses go to whoever asks: a guest who asks under many names can take the places of others |
+| https, ssh from the board | certificates and known computers are checked; TLS 1.3 only. `curl -k`, `wget -k` and `ssh -y` do not check |
+
+## From a new version, a package
+- A list of packages is signed (Ed25519) and has the SHA-256 of everything, the system too. An older list is refused.
+- A `.up` file given by hand: with a `key` in `/etc/pkg.conf`, `update` takes it only when it is signed with that key
+  (`tools/mkrepo.py sign SECRETFILE picolinux.up`). `-f` takes any. Without a key there is only a sum, which shows damage and nothing else.
+- What is checked is the copy in the flash that the boot stage will read, not only the file.
+- A signed **older** version is accepted when it is given by hand. If it had a hole, the hole is back.
+- `pkg install FILE.tgz` checks nothing: it is for packages that you made.
+
+## Between the users of a board
+Users that `adduser` makes cannot read passwords and files of others, change the system, or reach the memory of the kernel, of core 1 and of other
+programs: the memory protection unit sees to that. Pages run as `www`, or as the user in whose folder they lie; with `chmod u+s` as their owner.
+
+This is good against mistakes, and against programs and AI models that go too far. It is not made for people who attack each other on one board:
+- Everybody shares 420 KB of RAM and one processor. A user can use them up, or hold `/dev/pico`, and with it Wi-Fi commands and pins for all, until
+  root stops him. There are no limits for each user.
+- Users with pins (`adduser` gives them, `--no-pins` does not; `www` has them) reach the registers of most devices. The chip itself keeps them from DMA, flash and watchdog, but
+  they can stop the board, or its flash, by switching the wrong thing off.
+- `su - NAME` in a terminal of root leaves that terminal in the hands of the user's programs, also after the shell has ended. For somebody you do not
+  trust, use a key of his own: `sshkey add --only 'su - NAME'`.
+- In `/tmp` the kernel does not refuse links that others have put there. The programs of the system make their files there anew and are safe from it; a script of
+  yours that writes to a fixed name in `/tmp` as root is not. `mktemp` helps.
+- When a user has been removed, the next one can get his number, and with it the files that he left.
+- `ps` and `dmesg` show everybody what runs and what it says. Do not put passwords into commands.
+
+## How it was tried
+- `test/fuzz/run.sh`: the parts that read what others send, built for a PC with the checks for addresses and undefined behaviour, against changed inputs. `up`: `.up` files, their unpacker, the
+  search for their pieces in the flash. `net`: all of core 1's network code with the real lwIP: frames, DHCP, names, the page, SSH before the login, calls, servers, with memory running out.
+  `user`: pictures for `img` and `digit`, `tar`, `gzip`. `test/ssh_fuzz.c` does SSH messages behind the encryption.
+- `test/accounts.sh`: what users and pages may not do. `test/protect.sh`: programs that reach for the memory of others. `test/login.sh`: guessing, foreign pages, connections that lead nowhere.
+  `test/guard.sh`: logins and firewall. `test/pkg.sh`, `test/update-cut.sh`: signatures, damage, power cuts.
+
+## What was never tried
+- **Anything on a real board**: the memory protection unit, ACCESSCTRL, the random numbers of the chip, the radio with real routers and real guests.
+  The simulated board checks what programs reach, but not what the kernel itself does against the protection unit: one mistake of that kind was found
+  only by reading (1.12), and there may be others.
+- Attacks on the electronics, on timing or on power consumption.
+- Nobody from outside has looked at the code. The SSH server, the TLS client and the web server were written for this board; only the
+  cryptography itself (Monocypher) and TCP/IP (lwIP) are widely used code.
+
+If you find something: [open an issue](https://github.com/andrei-staicu/picolinux/issues), or write to the author first when it is serious.
