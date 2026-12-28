@@ -157,7 +157,7 @@ static void lend(int i)
 		e->lend = LEND_NONE;
 	} else if (e->lend == LEND_WANT) {
 		p->in_r = p->in_w = p->out_r = p->out_w = 0;
-		if (global_zone_page_state(NR_FREE_PAGES) > LEND_KEEP)
+		if (global_zone_page_state(NR_FREE_PAGES) + global_node_page_state(NR_ACTIVE_FILE) + global_node_page_state(NR_INACTIVE_FILE) > LEND_KEEP)	/* copies of files make room */
 			e->mem = (void *)__get_free_page(GFP_ATOMIC | __GFP_NOWARN);
 		mb();
 		e->lend = e->mem ? LEND_LENT : LEND_REFUSED;
@@ -766,9 +766,9 @@ static DEFINE_MUTEX(cmd_lock);
 
 /* ---- flash storage: core 1 does the work while Linux waits in RAM ---- */
 #define SECTOR		4096
+#define BLOCK		0x10000		/* erased at once: 0.09 s, sector by sector 0.6 s */
 #define STAGE		0x7c000	/* boot/update.h */
 #define STAGE_SIZE	0x2000
-static bool blank;	/* nothing was ever written: erasing can be skipped */
 
 static int flash_op(u32 cmd, u32 a0, u32 a1, u32 a2)
 {
@@ -787,6 +787,7 @@ static int flash_op(u32 cmd, u32 a0, u32 a1, u32 a2)
 	return s->cmd_ret;
 }
 
+static bool blank;	/* nothing was ever written: erasing can be skipped */
 static bool is_blank(u32 off, size_t len)
 {
 	const u32 *p = (const u32 *)(0x10000000 + off);
@@ -802,15 +803,15 @@ static int data_erase(struct mtd_info *m, struct erase_info *e)
 	u32 o, ret = 0;
 
 	mutex_lock(&cmd_lock);
-	for (o = e->addr; o < e->addr + e->len && !ret; o += SECTOR) {
-		if (blank && is_blank(DATA_OFF + o, SECTOR))
+	for (o = e->addr; o < e->addr + e->len && !ret; o += BLOCK) {
+		if (blank && is_blank(DATA_OFF + o, BLOCK))
 			continue;
-		ret = flash_op(CMD_ERASE, DATA_OFF + o, 0, 0);
+		ret = flash_op(CMD_ERASE, DATA_OFF + o, BLOCK, 0);
 		cond_resched();
 	}
 	mutex_unlock(&cmd_lock);
 	if (ret)
-		e->fail_addr = o - SECTOR;
+		e->fail_addr = o - BLOCK;
 	return ret ? -EIO : 0;
 }
 
@@ -840,7 +841,7 @@ static struct mtd_info data_mtd = {
 	.type = MTD_NORFLASH,
 	.flags = MTD_CAP_NORFLASH,
 	.size = DATA_SIZE,
-	.erasesize = 0x10000,
+	.erasesize = BLOCK,
 	.writesize = 1,
 	.writebufsize = 1,
 	.owner = THIS_MODULE,

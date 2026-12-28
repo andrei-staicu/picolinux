@@ -70,14 +70,15 @@ static int flash_job(uint32_t cmd)
 		memset(page, 0xff, sizeof page);
 		memcpy(page + off - base, (void *)mbx->a1, mbx->a2);
 	}
+	uint32_t len = mbx->a1 == FLASH_BLOCK_SIZE && !(off & (FLASH_BLOCK_SIZE - 1)) && off >= 0x200000u ? FLASH_BLOCK_SIZE : FLASH_SECTOR_SIZE;
 	irq = save_and_disable_interrupts();
 	if (cmd == CMD_ERASE)
-		flash_range_erase(off, FLASH_SECTOR_SIZE);
+		flash_range_erase(off, len);
 	else
 		flash_range_program(base, page, FLASH_PAGE_SIZE);
 	restore_interrupts(irq);
 	if (cmd == CMD_ERASE) {
-		for (i = 0; i < FLASH_SECTOR_SIZE; i += 4)
+		for (i = 0; i < len; i += 4)
 			if (*(uint32_t *)(XIP_BASE + off + i) != ~0u)
 				return -5;
 		return 0;
@@ -133,6 +134,7 @@ static void command(uint32_t cmd)
 	mbx->cmd = CMD_NONE;
 }
 
+bool flash_turn(void) { uint32_t c = mbx->cmd; if (c != CMD_ERASE && c != CMD_PROG) return false; command(c); return true; }
 void net_bell(void) { sio_hw->doorbell_out_set = 1; }
 
 /* Until a terminal opens the port, keep only the newest output. */

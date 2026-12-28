@@ -69,7 +69,8 @@ static struct conn *take(uint8_t kind)
 	if (i == NSLOT) return NULL;
 	c = &conn[i]; e = &mbx->sess[i]; p = &mbx->port[1 + i];
 	e->lend = LEND_WANT; __dmb(); net_bell();
-	while (e->lend == LEND_WANT && time_us_32() - t0 < 20000) tight_loop_contents();
+	/* Linux may be waiting for us with its interrupts off, while it writes a file: that comes first, or both would wait. */
+	while (e->lend == LEND_WANT && time_us_32() - t0 < 20000) if (flash_turn()) t0 = time_us_32();
 	__dmb(); if (e->lend != LEND_LENT) { if (e->lend == LEND_REFUSED) e->lend = LEND_NONE; poor = ssh_ms() | 1; return NULL; }
 	m = e->mem; memset(c, 0, sizeof *c); memset(&m->s, 0, LEAN); c->s = &m->s; c->s->slot = i; c->kind = kind;
 	p->osz = sizeof m->out; p->isz = sizeof m->in; p->out = m->out; p->in = m->in; p->eof = p->gone = 0; p->size = 0; e->cmd = (char *)m->s.rx + SSH_RX - CMDLEN;
