@@ -2,7 +2,7 @@
 # own-net.sh UF2: the board as an access point, with a guest who asks for an address, a name, the page and a login. Runs as root in a
 # network world of its own (unshare -n). The radio is simulated, so who may join and how far it reaches is not tested.
 cd "$(dirname "$0")/.."; bad=0; T=${TMPDIR:-/tmp}; ok() { [ "$2" = "$3" ] && echo "ok   $1" || { echo "FAIL $1: '$2' instead of '$3'"; bad=1; }; }
-test/net-up.sh; I=$(ip -br addr | awk '/10.7.0.1/ { print $1 }'); printf 'passwd\\x0d\\xfemoonlight\\x0d\\xfemoonlight\\x0d\nweb on\nwifi own "Rover 1" drive-me-home\nwifi\nifconfig\n' > $T/own
+test/net-up.sh; I=$(ip -br addr | awk '/10.7.0.1/ { print $1 }'); printf 'passwd\\x0d\\xfemoonlight\\x0d\\xfemoonlight\\x0d\nwifi join "Test Network" secret123\nweb on\nwifi own "Rover 1" drive-me-home\nwifi\nifconfig\n' > $T/own
 RADIO=tap STAY=1 setsid test/run.sh "$1" $T/own 600 > $T/own.log 2>&1 & for i in $(seq 90); do sleep 1; grep -aq "192.168.4.1  *netmask\|inet 192.168.4.1\|sessions: 0 of 6" $T/own.log && break; done; sleep 3
 ok "the radio is told" "$(grep -ao 'own network "Rover 1" up, password "drive-me-home"' $T/own.log | head -1)" 'own network "Rover 1" up, password "drive-me-home"'
 ip addr flush dev $I; ip link set $I up; ip route add 255.255.255.255 dev $I 2> /dev/null; A=$(python3 test/guest.py $I); ok "an address" "$A" "192.168.4.10 mask 255.255.255.0 router 192.168.4.1 names 192.168.4.1"
