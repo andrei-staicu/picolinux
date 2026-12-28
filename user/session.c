@@ -103,7 +103,7 @@ static int make(const char *name, char **w, int c)	/* starts the server, and wai
 {
 	char dir[48], who[40] = "SESSION=", *cmd = scratch; const char *a[] = { "session", "--serve", name, c ? cmd : NULL, NULL }, *e[24]; u32 n = 0, i, k; struct stat64 st; int pid, fd; long r;
 	for (i = 0; name[i]; i++) if (!((name[i] | 32) >= 'a' && (name[i] | 32) <= 'z') && !(name[i] >= '0' && name[i] <= '9') && !strchr("-_.", name[i])) break; if (!i || i > 15 || name[i] || *name == '.') return bad("a name has 1 to 15 letters, digits, - _ or .");
-	if (load("/proc/meminfo", cmd, 400) > 0) { const char *m = strstr(cmd, "MemAvailable:"); if (m) { for (m += 13; *m == ' '; m++) ; if (num(m, NULL) < 60) return bad("not enough memory for one more: it takes 40 to 60 KB"); } }
+	if (load("/proc/meminfo", cmd, 400) > 0) { const char *m = strstr(cmd, "MemAvailable:"); if (m) { for (m += 13; *m == ' '; m++) ; if (num(m, NULL) < 90) return bad("not enough memory for one more: it takes 40 to 60 KB");	/* and what is left must do for commands */ } }
 	if ((fd = pair(dir)) < 0) return bad("no terminal is free: there are four, for the sessions and the desktop"); sys(NR_close, fd);
 	sys(NR_mkdir, spot(dir, NULL), 0700); if (sys(NR_lstat64, dir, &st) < 0 || !ISDIR(st.mode) || st.uid != (u32)sys(201) || st.mode & 077) return bad("/tmp/.session-.. belongs to somebody else");
 	for (i = 0; i < (u32)c; i++) { k = strlen(w[i]); if (n + k > 700) return bad("the command is too long"); memcpy(cmd + n, w[i], k); n += k; cmd[n++] = ' '; } if (n) cmd[n - 1] = 0;
