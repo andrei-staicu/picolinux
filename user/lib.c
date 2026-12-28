@@ -31,11 +31,11 @@ u32 num(const char *s, const char **end)
 int isfile(int fd) { struct stat64 st; return sys(197, fd, &st) >= 0 && ISREG(st.mode); }
 static char *page4(void) { long m = sys(NR_mmap2, 0, 4096, 3, 0x22, -1, 0); return BADPTR(m) ? NULL : (char *)m; }
 static char *gb; static u32 gn;
-long gather(int fd, const char *p, u32 n)	/* n bytes for this file; p NULL: that was all for now. 0, or what went wrong */
+long tofile(int fd, const char *p, u32 n)	/* n bytes for this file; p NULL: that was all for now. 0, or what went wrong */
 {
 	long r; if (!p) { r = gn ? sys(NR_write, fd, gb, gn) : 0; n = gn; gn = 0; return r == (long)n ? 0 : r < 0 ? r : -28; }
 	if (!gb && !(gb = page4())) return (r = sys(NR_write, fd, p, n)) == (long)n ? 0 : r < 0 ? r : -28;
-	while (n) { u32 k = 4096 - gn; if (k > n) k = n; memcpy(gb + gn, p, k); gn += k; p += k; n -= k; if (gn == 4096 && (r = gather(fd, NULL, 0))) return r; }
+	while (n) { u32 k = 4096 - gn; if (k > n) k = n; memcpy(gb + gn, p, k); gn += k; p += k; n -= k; if (gn == 4096 && (r = tofile(fd, NULL, 0))) return r; }
 	return 0;
 }
 static char obuf_[192], *obuf = obuf_; static u32 on, osize = sizeof obuf_; static long oerr; u8 ofd = 1;

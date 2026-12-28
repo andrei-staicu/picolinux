@@ -138,8 +138,8 @@ static int copyfile(const char *from, const char *to, struct stat64 *st)
 	}
 	if ((a = sys(NR_open, from, 0, 0)) < 0) return fail(from, a) + 1;
 	if ((b = sys(NR_open, to, 01101, st->mode & 0777)) < 0) { sys(NR_close, a); return fail(to, b) + 1; }
-	while ((r = sys(NR_read, a, IO, IOLEN)) > 0) if ((w = gather(b, IO, r))) { r = w; break; }
-	if ((w = gather(b, NULL, 0)) && r >= 0) r = w;
+	while ((r = sys(NR_read, a, IO, IOLEN)) > 0) if ((w = tofile(b, IO, r))) { r = w; break; }
+	if ((w = tofile(b, NULL, 0)) && r >= 0) r = w;
 	sys(NR_close, a); sys(NR_close, b);
 	if (r >= 0 && cf & (C_p | C_a)) { struct ts t[2] = { { st->at, 0 }, { st->mt, 0 } }; sys(NR_utimensat, -100, to, t, 0); }
 	return r < 0 ? fail(to, r) + 1 : 0;
