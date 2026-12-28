@@ -6,6 +6,7 @@
 static inline uint32_t MIN(uint32_t a, uint32_t b) { return a < b ? a : b; }
 
 void net_poll(void);
+bool flash_turn(void);			/* main.c: writes to the flash if Linux waits for that */
 struct netif;
 void ap_serve(struct netif *n);		/* ap.c: addresses and names for the guests of our own network */
 void ap_stop(void);
