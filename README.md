@@ -6,15 +6,16 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: 1.12.7, runs on a real Pico 2 W** (first start on 28 December 2026). Versions up to 1.12 do not start on real hardware. Wi-Fi, SSH, files, the web page, https and the desktop have been used on one board, for a few hours. An update over the network (1.12.5 to 1.12.6) worked, too. Pins, sensors, packages and power cuts have only been tried in an emulator, which executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip.
+> **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, updates over the network, and a network of the board's own with a Mac as its guest. Still to be tried on real hardware: things wired to the pins, power cuts, the packages, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
-Measured on that board with 1.12.5, over Wi-Fi from a Mac:
+Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.7):
 
 | | |
 |---|---|
 | free memory after the start | 296 of 420 KB |
-| a new SSH connection, with a key | 0.36 s |
-| from the board, to the board | 119 to 155 KB/s, 93 to 124 KB/s |
+| a new SSH connection, with a key | 0.16 to 0.54 s, half of them below 0.25 s |
+| from the board, to the board | up to 157 KB/s, up to 124 KB/s; about 55 in the first seconds after a start |
+| the same in the board's own network | 137 to 157 KB/s, 58 to 75 KB/s |
 | a page from the board | 81 ms |
 | starting a command | 6.2 ms |
 | writing and reading flash | 243 KB/s, 4.8 MB/s |
@@ -41,7 +42,7 @@ Measured on that board with 1.12.5, over Wi-Fi from a Mac:
 
 </details>
 
-(The session, nano, the self-test, PicoLyne and WebLyne were recorded on the real board; the oscilloscope, the web page, the display and the station are from the emulator, with simulated signals.)
+(Session, nano, self-test, PicoLyne and WebLyne: recorded on the real board. Oscilloscope, web page, display and station: from the simulator, with invented signals.)
 
 <p align="center"><img src="docs/logo/story.svg" width="520" alt="A bead jumps out of a raspberry and lands on a penguin's flipper"><br><i>One small piece of the raspberry is enough for a whole Linux. The bead is also the one that surfs in the logo of <a href="picolyne/README.md">PicoLyne</a>, its language.</i></p>
 
@@ -195,7 +196,7 @@ New boards all start as `pico.local`, so name them one after another.
     sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
     ssh root@pico.local update - < picolinux.up           # from another computer; `update -n FILE` only looks
 
-Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/mkrepo.py sign`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
+Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/sign.py`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
 
 ### Servers and applications
     serve 7000 ./program                  # everyone who connects to port 7000 talks to the program

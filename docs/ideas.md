@@ -1,6 +1,6 @@
 # What to build with it
 
-A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power from any USB port and is always on. These applications are in [`packages/`](../packages), small enough to read in one sitting. They were tested with the tools named here at the other end, on the simulated board; nothing of this has run on a real one yet.
+A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power from any USB port and is always on. These applications are in [`packages/`](../packages), small enough to read in one sitting. They were tested in the simulator, with the tools named here at the other end.
 
 | Application | What it is | In flash | RAM while it runs |
 |---|---|---|---|
@@ -38,7 +38,7 @@ These five are programs that the web server runs for each request, as the user `
 |---|---|---|---|
 | ![notes](notes.png) | ![house](house.png) | ![poll](poll.png) | ![stock](stock.png) |
 
-(From the simulated board, with invented contents.)
+(With invented contents.)
 
 ## Servers of your own
 `serve` makes a server out of any program. It runs once for everyone who connects, and that person is its input and output:
