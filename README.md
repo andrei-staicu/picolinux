@@ -6,9 +6,9 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: 1.12.7, runs on a real Pico 2 W** (first start on 28 December 2026). Versions up to 1.12 do not start on real hardware. Wi-Fi, SSH, files, the web page, https and the desktop have been used on one board, for a few hours. Pins, sensors, updates over the network and power cuts have only been tried in an emulator, which executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip.
+> **Status: 1.12.7, runs on a real Pico 2 W** (first start on 28 December 2026). Versions up to 1.12 do not start on real hardware. Wi-Fi, SSH, files, the web page, https and the desktop have been used on one board, for a few hours. An update over the network (1.12.5 to 1.12.6) worked, too. Pins, sensors, packages and power cuts have only been tried in an emulator, which executes the real boot ROM, both cores, USB, and the real Wi-Fi driver against a simulated radio chip.
 
-Measured on that board, over Wi-Fi from a Mac:
+Measured on that board with 1.12.5, over Wi-Fi from a Mac:
 
 | | |
 |---|---|
@@ -41,7 +41,7 @@ Measured on that board, over Wi-Fi from a Mac:
 
 </details>
 
-(Screenshots from the emulator, with simulated signals.)
+(The session, nano, the self-test, PicoLyne and WebLyne were recorded on the real board; the oscilloscope, the web page, the display and the station are from the emulator, with simulated signals.)
 
 <p align="center"><img src="docs/logo/story.svg" width="520" alt="A bead jumps out of a raspberry and lands on a penguin's flipper"><br><i>One small piece of the raspberry is enough for a whole Linux. The bead is also the one that surfs in the logo of <a href="picolyne/README.md">PicoLyne</a>, its language.</i></p>
 
@@ -272,6 +272,8 @@ The icons are drawn in `tools/icons.py`. A PicoLyne program can open a window of
         led toggle
     when button:
         print "pressed at {time("%H:%M:%S")}, {temperature():.1f} C"
+
+![PicoLyne on the board](docs/picolyne.png)
 
 `cc` knows C99 with the usual headers and `<pico.h>` for the pins. Left out are 64-bit integers, bit fields and structures as arguments or results; `double` has 32 bits. The random programs of `test/ccfuzz.py` give the same results as with gcc and clang. Its code is simpler than theirs: about the speed of gcc -O2 for fractions, and up to two times slower elsewhere.
 
