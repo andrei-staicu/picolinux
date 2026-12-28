@@ -2,7 +2,7 @@
  * Filters run in place, keeping only two source rows aside. */
 #include "pico.h"
 #define MAXW 320
-#define FAST __attribute__((optimize("O2")))
+#define FAST	/* -O2 for the inner loops would cost every process 120 bytes: the compiler then keeps an address in RAM for each text of this file */
 static u32 W, H; static u8 *px;
 int img_raw;				/* always write the PGM, even to a terminal */
 static u8 *const r0 = (u8 *)scratch, *const r1 = (u8 *)scratch + MAXW;	/* unmodified rows y-1, y */
