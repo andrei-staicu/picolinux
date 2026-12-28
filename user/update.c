@@ -42,26 +42,31 @@ static long some(int fd, const struct stage *s, u32 at, char *d, u32 n)	/* the n
 	for (i = 0; i < s->n && at >= (l = s->piece[i] & 4095); i++) at -= l;
 	if (i == s->n) return 0; l -= at; if (l > n) l = n; memcpy(d, FLASHED((s->piece[i] >> 12) * 4) + at, l); return l;
 }
+/* A signed one ends with "PICOSIG1" and 64 bytes: an Ed25519 signature for the first 40 bytes of the head and the SHA-256 of
+ * what lies between head and this tail. The sum in the head covers the tail, too. */
+#define TAIL 72
 static void final(const u32 *was, const u8 *part, u32 len, u8 *out)	/* the sum, when no more than len bytes would come */
 {
 	u32 h[8], n = len & 63, i; u8 b[64]; memcpy(h, was, 32); memcpy(b, part, n); b[n++] = 0x80; if (n > 56) { memset(b + n, 0, 64 - n); sha256(h, b); n = 0; }
 	memset(b + n, 0, 64 - n); for (i = 0; i < 4; i++) b[63 - i] = len << 3 >> 8 * i; b[59] = len >> 29; sha256(h, b); for (i = 0; i < 32; i++) out[i] = h[i / 4] >> (24 - i % 4 * 8);
 }
-static int whole_(int fd, const struct stage *s, u32 size)	/* 0: damaged, 1: whole */
+static int whole_(int fd, const struct stage *s, u32 size, const u8 *key)	/* 0: damaged, 1: whole, 2: and signed with this key */
 {
-	struct head g; u32 h[8], at, i, len = 0; u8 b[64], sum[32]; long r;
+	struct head g; u32 h[8], at, i, len = 0, cut = size - sizeof g - TAIL; u8 b[64], sum[32], msg[72], tail[TAIL]; long r;
 	for (at = 0; at < sizeof g; at += r) if ((r = some(fd, s, at, (char *)&g + at, sizeof g - at)) <= 0) return 0;
-	memcpy(h, shak + 64, 32);
+	if (size < sizeof g + TAIL) return 0; memcpy(h, shak + 64, 32);
 	for (; (r = some(fd, s, at, L1, 512)) > 0; at += r) for (i = 0; i < (u32)r; i++) {
+		if (len == cut) memcpy(msg, &g, 40), final(h, b, len, msg + 40);
+		if (len >= cut && len - cut < TAIL) tail[len - cut] = L1[i];
 		b[len++ & 63] = L1[i]; if (!(len & 63)) sha256(h, b);
 	}
 	final(h, b, len, sum); if (len != size - sizeof g || memcmp(sum, g.sha, 32)) return 0;
-	return 1;
+	return key && !memcmp(tail, "PICOSIG1", 8) && !crypto_ed25519_check(tail + 8, key, msg, 72) ? 2 : 1;
 }
 static int said(const char *f, const char *why) { flush(); ofd = 2; pf("update: %s: %s\n", f, why); flush(); ofd = 1; return 1; }
 int update_main(int c, char **v)
 {
-	u32 only = opts(&c, &v, "n", NULL), size, got; const char *f; struct head *h; struct stat64 st; char req[24] = "stage "; struct node *n; int fd, i, r; u8 *b; long x;
+	u32 f_ = opts(&c, &v, "nf", NULL), only = f_ & 1, size, got; const char *f; struct head *h; struct stat64 st; char req[24] = "stage "; struct node *n; int fd, i, r, keyed; u8 *b, k[32]; const u8 *key; long x;
 	if (c != 1) return usage(); f = v[0];
 	if (sys(201)) return bad("only root may do this");
 	x = sys(NR_mmap2, 0, sizeof(struct stage), 3, 0x22, -1, 0); if (BADPTR(x)) return fail(f, x); b = (u8 *)x; x = sys(NR_mmap2, 0, MOST * sizeof(struct node), 3, 0x22, -1, 0); if (BADPTR(x)) return fail(f, x); n = (struct node *)x;
@@ -75,12 +80,13 @@ int update_main(int c, char **v)
 	if ((fd = sys(NR_open, f, 0, 0)) < 0) return fail(f, fd);
 	sys(NR_stat64, f, &st); size = st.size; x = sys(NR_read, fd, h, sizeof *h);
 	if (x != sizeof *h || memcmp(h->magic, "PICOUP01", 8) || h->version[15]) { sys(NR_close, fd); r = said(f, "this is no new version of PicoLinux; the file is called picolinux.up"); goto out; }
-	sys(NR_lseek, fd, 0, 0); i = whole_(fd, NULL, size); sys(NR_close, fd); r = !i; if (r) { said(f, "damaged on the way; nothing was changed"); goto out; }
-	pf("this is %s, the file has %s\n", VERSION, h->version); flush(); if (only) goto out;
+	sys(NR_lseek, fd, 0, 0); keyed = setting("key", URL, 200); key = keyed && !unhex(k, URL, 32) ? k : NULL; i = whole_(fd, NULL, size, key); sys(NR_close, fd); r = !i; if (r) { said(f, "damaged on the way; nothing was changed"); goto out; }
+	pf("this is %s, the file has %s, %s\n", VERSION, h->version, i == 2 ? "signed with the key in /etc/pkg.conf" : keyed ? "not signed with the key in /etc/pkg.conf" : "and there is no key in /etc/pkg.conf to check who made it"); flush(); if (only) goto out;
+	if (keyed && i != 2 && !(f_ & 2)) { r = said(f, "nothing was changed; -f installs it in spite of that"); goto out; }
 	sys(NR_sync);
 	pico("mailbox", NULL, 0);	/* lets this program see the flash of /data */
 	if (stage((u32)st.ino, size, (struct stage *)b, n)) { r = said(f, "it must be a file in /data, in one piece; try: update - < FILE"); goto out; }
-	if (whole_(-1, (struct stage *)b, size) != i) { r = said(f, "its pieces in the flash are not right; nothing was changed"); goto out; }
+	if (whole_(-1, (struct stage *)b, size, key) != i) { r = said(f, "its pieces in the flash are not right; nothing was changed"); goto out; }
 	for (i = 0; i < 8; i++) req[6 + i] = "0123456789abcdef"[(u32)b >> (28 - 4 * i) & 15]; req[14] = 0; if ((x = pico(req, NULL, 0)) < 0) { r = fail("update", x); goto out; }
 	ps("restarting with the new version; this takes about a minute. Do not cut the power.\n"); flush(); sys(NR_sync);
 	return fail("reboot", sys(NR_reboot, 0xfee1dead, 672274793, 0x01234567, NULL));

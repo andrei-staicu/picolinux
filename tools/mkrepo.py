@@ -2,6 +2,8 @@
 """Makes a package repository for `pkg`: a folder of files that any web server can offer.
 
   mkrepo.py key SECRETFILE                     makes a key pair; prints the public half for /etc/pkg.conf
+  mkrepo.py sign SECRETFILE FILE.up ..         signs systems that are given by hand: a board with this key in /etc/pkg.conf
+                                               takes only signed ones (`build` signs them, too)
   mkrepo.py build RECIPES OUT SECRETFILE [SYSTEM.up ..]
                                                packs every recipe and signs the list; build/picolinux.up is the system
                                                itself, which `pkg upgrade` then offers (with "desktop" in its name: to
@@ -39,6 +41,11 @@ def program(path):
     d = open(path, 'rb').read()
     return d if ext not in START or d[:2] == b'#!' else START[ext] + d
 
+def signed(d, key, name):   # see user/update.c: a tail with a signature for the head without its sum, and for the sum of the rest
+    if d[:8] != b'PICOUP01' or hashlib.sha256(d[72:]).digest() != d[40:72]: stop(name + ' is no system for `update`')
+    body = d[72:-72] if d[-72:-64] == b'PICOSIG1' else d[72:]
+    body += b'PICOSIG1' + key.sign(d[:40] + hashlib.sha256(body).digest()); return d[:40] + hashlib.sha256(body).digest() + body
+
 def recipe(folder):
     r = {'name': os.path.basename(folder), 'version': '', 'text': '', 'needs': '', 'system': '1.7'}; files = []; newest = os.stat(folder + '/pkg.txt').st_mtime
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,30}', r['name']): stop(f'{r["name"]}: names have letters, digits and -+._')
@@ -70,8 +77,7 @@ def build(recipes, out, keyfile, *systems):
     for r, _, _ in lines:
         for x in r['needs'].split(): x in known or stop(f'{r["name"]} needs {x}, which is not here')
     for s in systems:
-        d = open(s, 'rb').read(); v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
-        if d[:8] != b'PICOUP01' or hashlib.sha256(d[72:]).digest() != d[40:72]: stop(s + ' is no system for `update`')
+        d = signed(open(s, 'rb').read(), key, s); v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
         open(f'{out}/{n}-{v}.up', 'wb').write(d); print(f'  {n}-{v}.up: {len(d)} bytes')
         lines.append(({'name': n, 'version': v, 'system': '1.11', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
     b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text']]) + '\n' for r, n, h in lines]).encode()
@@ -82,5 +88,7 @@ if len(sys.argv) == 3 and sys.argv[1] == 'key':
     if os.path.exists(sys.argv[2]): stop(sys.argv[2] + ' exists already')
     k = Ed25519PrivateKey.generate(); fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.write(fd, k.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption()).hex().encode() + b'\n'); print('key ' + public(k))
+elif len(sys.argv) >= 4 and sys.argv[1] == 'sign':
+    for f in sys.argv[3:]: d = signed(open(f, 'rb').read(), secret(sys.argv[2]), f); open(f + '.new', 'wb').write(d); os.replace(f + '.new', f); print(f'{f}: signed, {len(d)} bytes')
 elif len(sys.argv) >= 5 and sys.argv[1] == 'build': build(*sys.argv[2:])
 else: sys.exit(__doc__)
