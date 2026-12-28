@@ -97,6 +97,7 @@ command echo hi; command cd /; pwd; command -v nothing; echo $?
 printf 'b 2\na 10\nc 1\n' > f; sort f; sort -r f; sort -k2 -n f; sort -k2 f; sort -nr -k 2 f; printf '3\n1\n2\n1\n' | sort -u; printf '3\n1\n2\n1\n' | sort -n | uniq -c
 printf 'a:b:c\nd:e:f\n' | cut -d: -f2; printf 'a:b:c\nd:e:f\n' | cut -d: -f1,3; printf 'abcdef\n' | cut -c2-4; echo 'a b c' | cut -d' ' -f2-
 echo hello | tr a-z A-Z; echo hello | tr -d l; echo aabbcc | tr -s b; echo 'a b  c' | tr -s ' ' '\n'; echo abc123 | tr -cd 0-9; echo; echo Hello | tr '[:upper:]' '[:lower:]'
+awk 'BEGIN { x = 19999900000; print x, int(x / 7), -x; printf "%d %12d|\n", x, x + 1; print 2^31, 2^53, 0.1 + 0.2 }'; seq 30000 | tail -n 2; seq 30000 | tail -c 9
 printf 'one\ntwo\nthree\nfour\n' > f; head -n 2 f; tail -n 2 f; head -1 f; tail -1 f; tail -n +3 f; head -c 5 f; tail -c 5 f
 wc f 2>/dev/null | tr -s ' '; printf 'one\ntwo\n' > f; wc -l f; wc -c < f; wc -w f
 printf 'one\ntwo\nthree\n' > f; grep t f; grep -v t f; grep -c t f; grep -n o f; grep -i ONE f; grep '^t' f; grep 'e$' f; grep -E 'one|two' f; grep -o 't.' f; grep -q zzz f; echo $?; grep -w tw f; grep -x two f; grep -F 'o' f; egrep '(x)?one' f | wc -l

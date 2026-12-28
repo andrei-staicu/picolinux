@@ -392,19 +392,31 @@ int head_main(int c, char **v)
 	}
 	return ret;
 }
+static u32 last_ones(const char *b, u32 len, u32 n, int by)	/* where the last n lines, or bytes, begin */
+{ u32 k = len; if (by) return len > n ? len - n : 0; if (n) for (; k; k--) if (b[k - 1] == '\n' && k != len && !--n) break; return k; }
+/* The end of what comes through a pipe: no more is kept than that takes. */
+static char *ending(int fd, u32 *len, u32 *room, u32 want, int by)
+{
+	u32 size = 8192, n = 0; long r; char *m, *b = (char *)sys(NR_mmap2, 0, size, 3, 0x22, -1, 0); if (BADPTR(b)) return NULL;
+	while ((r = sys(NR_read, fd, b + n, size - n)) > 0 || r == -4) if (r > 0 && (n += r) == size) {
+		u32 k = last_ones(b, n, want, by); if (k >= size / 4) { memmove(b, b + k, n -= k); continue; }
+		m = (char *)sys(NR_mmap2, 0, size * 2, 3, 0x22, -1, 0); if (BADPTR(m)) { sys(NR_munmap, b, size); return NULL; }
+		memcpy(m, b + k, n -= k); sys(NR_munmap, b, size); b = m; size *= 2;
+	}
+	*len = n; *room = size; return b;
+}
 int tail_main(int c, char **v)
 {
 	int by = 0, plus = 0, follow = 0, i = 0, r, ret = 0, hdr = 0; u32 n = count(&c, &v, &by, &plus, &follow), len, room, k, m, at = 0; long w; struct stat64 st;
 	while ((r = input(c, v, &i))) {
-		char *b; if (r < 0) { ret = 1; continue; }
+		char *b; int whole = plus; if (r < 0) { ret = 1; continue; }
 		if (c > 1) pf("%s==> %s <==\n", hdr++ ? "\n" : "", v[i - 1]), flush();
-		if (sys(197, rfd, &st) >= 0 && ISREG(st.mode) && !plus) {	/* a file: only its end is read */
+		if (sys(197, rfd, &st) >= 0 && ISREG(st.mode) && (whole = 1) && !plus) {	/* a file: only its end is read */
 			u32 back = by ? n : 65536; if ((u32)st.size > back) sys(NR_lseek, rfd, (u32)st.size - back, 0);
 		}
-		if (!(b = readall(rfd, &len, &room))) return fail(c ? v[i - 1] : "standard input", 12);
+		if (!(b = whole ? readall(rfd, &len, &room) : ending(rfd, &len, &room, n, by))) return fail(c ? v[i - 1] : "standard input", 12);
 		if (plus) { for (k = 0, m = n ? n - 1 : 0; k < len && m; k++) if (by || b[k] == '\n') m--; }
-		else if (by) k = len > n ? len - n : 0;
-		else { for (k = len, m = n; k && m; k--) if (b[k - 1] == '\n' && k != len && !--m) break; if (!n) k = len; }
+		else k = last_ones(b, len, n, by);
 		for (; k < len && (w = sys(NR_write, 1, b + k, len - k)) > 0; k += w) ;
 		sys(NR_munmap, b, room); at = (u32)sys(NR_lseek, rfd, 0, 1);
 	}

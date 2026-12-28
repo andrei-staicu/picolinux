@@ -391,6 +391,15 @@ c
 hello
 rc 0
 === 87
+19999900000 2857128571 -19999900000
+19999900000  19999900001|
+2147483648 9007199254740992 0.3
+29999
+30000
+99
+30000
+rc 0
+=== 88
 one
 two
 three
@@ -402,12 +411,12 @@ four
 one
 tfour
 rc 0
-=== 88
+=== 89
 2 f
 8
 2 f
 rc 0
-=== 89
+=== 90
 two
 three
 one
@@ -429,7 +438,7 @@ one
 two
 1
 rc 0
-=== 90
+=== 91
 aab
 ab
 b
@@ -443,7 +452,7 @@ ab
 ac
 a.b
 rc 0
-=== 91
+=== 92
 one 2
 2 three
 0ne tw0
@@ -470,7 +479,7 @@ two
 two
 three
 rc 0
-=== 92
+=== 93
 a
 e
 b
@@ -488,12 +497,12 @@ A
 2
 b
 rc 0
-=== 93
+=== 94
 -a-b-c-
 X bar
 heLo
 rc 0
-=== 94
+=== 95
 1
 2
 3
@@ -510,7 +519,7 @@ rc 0
 4
 3
 rc 0
-=== 95
+=== 96
 a
 
 b
@@ -523,7 +532,7 @@ in
 x
 x
 rc 0
-=== 96
+=== 97
 0bee89b07a248e27c83fc3d5951213c1  f
 edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  f
 0bee89b07a248e27c83fc3d5951213c1  -
@@ -531,19 +540,19 @@ f: OK
 d41d8cd98f00b204e9800998ecf8427e  -
 541b3e9daa09b20bf85fa273e5cbd3e80185aa4ec298e765db87742b70138a53  -
 rc 0
-=== 97
+=== 98
 aGVsbG8gd29ybGQsIHRoaXMgaXMgYSBsb25nZXIgbGluZSBvZiB0ZXh0IHRvIGVuY29kZSBpbiBi
 YXNlNjQgd2l0aCB3cmFwcGluZyBvZiBsaW5lcw==
 hello
 YQ==
 YWI=
 rc 0
-=== 98
+=== 99
 a b differ: byte 3 line 1
 0
 1
 rc 0
-=== 99
+=== 100
 d
 d/e
 d/e/f
@@ -564,7 +573,7 @@ d/e/y.txt
 d/e/f/z.txt
 d/x
 rc 0
-=== 100
+=== 101
 g
 g/a
 g/e
@@ -580,7 +589,7 @@ e
 1
 1
 rc 0
-=== 101
+=== 102
 a
 c
 d
@@ -595,7 +604,7 @@ new
 a
 new
 rc 0
-=== 102
+=== 103
 1
 1
 t1
@@ -605,7 +614,7 @@ t1
 1
 0
 rc 0
-=== 103
+=== 104
 t
 a
 lrwxrwxrwx
@@ -621,14 +630,14 @@ t1
 link
 dangling
 rc 0
-=== 104
+=== 105
 -rwxr-xr-x
 -rw-r-xr-x
 -rw-------
 -rw-r--r--
 -rwxr-xr-x
 rc 0
-=== 105
+=== 106
 C
 a
 b
@@ -673,7 +682,7 @@ t1
 ./d:
 i
 rc 0
-=== 106
+=== 107
 c.txt
 c
 /a/b
@@ -682,7 +691,7 @@ c
 b
 /a
 rc 0
-=== 107
+=== 108
 Thu Jan  1 00:00:00 UTC 1970
 2023-11-14 22:13:20 318 Tue Nov 14 2 1700000000
 1709208000
@@ -692,12 +701,12 @@ Wed Jul  3 05:46:40 EDT 2024
 Tue, 14 Nov 2023 22:13:20 +0000
 11/14/23 22:13 PM 10 23 %
 rc 0
-=== 108
+=== 109
 3072
 cd
 200
 rc 0
-=== 109
+=== 110
 hi
 hi
 hi
@@ -709,7 +718,7 @@ y
 no
 no
 rc 0
-=== 110
+=== 111
 x y z
 a b
 c d
@@ -718,24 +727,24 @@ a b
 c
 xay
 rc 0
-=== 111
+=== 112
 00000000  61 62 63 0a                                       |abc.|
 00000004
 00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  |0123456789abcdef|
 00000010  58 59 5a                                          |XYZ|
 00000013
 rc 0
-=== 112
+=== 113
 1
 2
 /bin/ls
 1
 rc 0
-=== 113
+=== 114
 alive
 gone
 rc 0
-=== 114
+=== 115
 v=k
 v2=k2
 k v
@@ -743,12 +752,12 @@ k v
 1 no newline
 a\nb
 rc 0
-=== 115
+=== 116
 a
 b
 A
 rc 0
-=== 116
+=== 117
 b:1
 c:2
 a:3
@@ -760,7 +769,7 @@ A
 b
 c
 rc 0
-=== 117
+=== 118
 123foobar
 abcabc
 x.y
@@ -782,7 +791,7 @@ abcabc
 x.y
 #4-01-02
 rc 0
-=== 118
+=== 119
 xbxcx
 -a-b-c-
 aba
@@ -791,7 +800,7 @@ x
 a-b-c
 a:b
 rc 0
-=== 119
+=== 120
 two one three
 One Two
 lead
@@ -800,7 +809,7 @@ a,b,c
 x
 a-b
 rc 0
-=== 120
+=== 121
 a
 b
 new
@@ -817,7 +826,7 @@ b
 d
 2
 rc 0
-=== 121
+=== 122
 ab
 ab
 abab
@@ -830,7 +839,7 @@ colour
 a
 c
 rc 0
-=== 122
+=== 123
 192.168.1.1
 bird
 foo(bar)
@@ -841,7 +850,7 @@ $5
 x*y
 a|b
 rc 0
-=== 123
+=== 124
 1
 a b
 key:value
@@ -852,7 +861,7 @@ b
 [x][x]
 &
 rc 0
-=== 124
+=== 125
 a
 b
 c
@@ -863,7 +872,7 @@ xy
 a b c
 AxC
 rc 0
-=== 125
+=== 126
 2
 3
 4
@@ -879,13 +888,13 @@ y
 a
 b
 rc 0
-=== 126
+=== 127
 f: OK
 f: OK
 f: FAILED
 1
 rc 0
-=== 127
+=== 128
 aaa bbb
 The
 the
@@ -894,7 +903,7 @@ xyz
 1
 1,2,3,4,5,
 rc 0
-=== 128
+=== 129
 a_b
 don"t
 1.5
@@ -904,7 +913,7 @@ l2
 l3 end
 end
 rc 0
-=== 129
+=== 130
 a/x/1 a/x/2 a/y/3 b/x/4
 a/x/1 a/x/2 b/x/4
 a/y/3
@@ -917,7 +926,7 @@ a/x/2 b/x/4
 <a/y/3>
 2
 rc 0
-=== 130
+=== 131
 3
 2
 1
@@ -934,7 +943,7 @@ z yx
      2	
      3	b
 rc 0
-=== 131
+=== 132
 the quick 
 brown fox 
 jumps over
@@ -950,7 +959,7 @@ fghij
 ab
 c
 rc 0
-=== 132
+=== 133
 hello
 world!
 ab
@@ -958,7 +967,7 @@ hello
 123456789
 567892
 rc 0
-=== 133
+=== 134
 1	1
 2	2
 3	3
@@ -983,7 +992,7 @@ rc 0
 :4;
 :5;
 rc 0
-=== 134
+=== 135
 a
 		b
 	c
@@ -994,7 +1003,7 @@ a
 a
 	c
 rc 0
-=== 135
+=== 136
 t1
 xaa
 xab
@@ -1006,13 +1015,13 @@ p01
 p02
 gh
 rc 0
-=== 136
+=== 137
 a     bb  ccc
 aaaa  b   c
 a     bb  ccc
 aaaa      c
 rc 0
-=== 137
+=== 138
 0000000   h   e   l   l   o  \n 001  \n
 0000010
  68 65 6c 6c 6f
@@ -1027,7 +1036,7 @@ rc 0
 0000000 141 377
 0000002
 rc 0
-=== 138
+=== 139
 14
 20
 3
@@ -1052,7 +1061,7 @@ ell
 2
 -3
 rc 0
-=== 139
+=== 140
 d
 ├── a
 ├── e
@@ -1082,7 +1091,7 @@ d
 
 2 directories, 1 file
 rc 0
-=== 140
+=== 141
 100
 90
 1114
@@ -1093,7 +1102,7 @@ dir
 ./a
 1
 rc 0
-=== 141
+=== 142
 4f285d0c0cc77286d8731798b7aae2639e28270d4166f40d769cbbdca5230714d848483d364e2f39fe6cb9083c15229b39a33615ebc6d57605f7c43f6906739d  -
 cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  -
 33d2768487a466e69c6399cdadc8c4dbfb0999073c356be48e1b6031f0f8fdbe57c567d9f08a1d46a892efc5a670fb16fd699b4bf74d3cca120d39b1e8bfb4e3  -
@@ -1114,7 +1123,7 @@ Su Mo Tu We Th Fr Sa
 20 21 22 23 24 25 26
 27 28 29 30
 rc 0
-=== 142
+=== 143
 00000000: 6865 6c6c 6f20 776f 726c 642c 2074 6869  hello world, thi
 00000010: 7320 6973 2074 6578 740a                 s is text.
 68656c6c6f
@@ -1122,18 +1131,18 @@ hello
 0000000   r   o   u   n   d       t   r   i   p  \n 001
 0000014
 rc 0
-=== 143
+=== 144
 1 1 11
 2 2
 1 1
 hi-hi 1
 1
 rc 0
-=== 144
+=== 145
 1 2 3 4 5 abd acd x x.bak a1 a2 b1 b2 a b c d e 01 02 03 04 05 06 07 08 09 10 1 4 7 10 5 4 3 2 1 ae bde cde {a,b} {1..3} {} {x} a b1 a b2 {a,b} pr qr -2 -1 0 1 2
 1 2 3 z7 z8 {a,b}
 rc 0
-=== 145
+=== 146
 q/a:
 c
 d
@@ -1144,7 +1153,7 @@ d
 q/f1.txt q/f2.txt q/f3.txt q/g*.txt
 3
 rc 0
-=== 146
+=== 147
 f 1
 g
 4
@@ -1156,7 +1165,7 @@ a
 b
 9
 rc 0
-=== 147
+=== 148
 1
 2
 3
@@ -1170,7 +1179,7 @@ rc 0
 11
 1
 rc 0
-=== 148
+=== 149
 012
 0
 2
@@ -1179,12 +1188,12 @@ rc 0
 20
 21
 rc 0
-=== 149
+=== 150
 /X/b/c.txt -a-b-c.txt /a//c.txt /a/b/z /_/_/_.txt /A/B/C.TXT /a/b/c.txt
 Hello heLLLLo
 a_b_c a x y c
 rc 0
-=== 150
+=== 151
 usr1
 after
 term
@@ -1195,14 +1204,14 @@ y sub2
 still
 bye 4
 rc 4
-=== 151
+=== 152
 a
 b foo
 c
 ?
 rest
 rc 0
-=== 152
+=== 153
 ./a.c
 ./b.h
 ./s/d.c
@@ -1217,7 +1226,7 @@ got ./s/d.c
 a
 b
 rc 0
-=== 153
+=== 154
 a1
 a2
 a10
@@ -1230,19 +1239,19 @@ a
 2
 ABC
 rc 0
-=== 154
+=== 155
 12
 <1>
 <2>
 <3>
 3
 rc 0
-=== 155
+=== 156
 Err
 five
 1
 rc 0
-=== 156
+=== 157
 hello
 again
 both
@@ -1251,7 +1260,7 @@ x3y
 a
 1
 rc 0
-=== 157
+=== 158
 in
 to3
 to3
