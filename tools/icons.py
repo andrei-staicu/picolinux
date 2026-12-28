@@ -94,7 +94,7 @@ BIG = {	# half a cell for each letter, 16 by 8; at most two colours in a cell, t
 'pins': """||....dddddddd....|..yyddmmddddyy..|....dddddddd....|....dddddddd....|..yyddddddddyy..|....dddddddd....|""", 'pics': """||..........yyy...|.....ww...yyy...|....wwww........|...wwwwww.vv....|..wwwwwwwwvvvv..|..wwwwwwwwvvvv..|""",
 'code': """||..wwwwwww.......||....mmmmmmmm....||....yyyyy.......||""", 'set': """||...ww.wwww.ww...|....wwwwwwww....|..wwww....wwww..|..wwww....wwww..|....wwwwwwww....|...ww.wwww.ww...|""", 'web': """||.....wwwwww.....|...ww..ww..ww...|...wwwwwwwwww...|...wwwwwwwwww...|...ww..ww..ww...|.....wwwwww.....|""",
 'plot': """||...........dd...|...dd.....dd....|..dddd...dd.....|..dd.dd.dd......|......ddd.......|..wwwwwwwwwwww..|"""}
-SMALL = {'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|yyddddyy|..dddd..|yyddddyy|..dddd..', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......dd|.dd..dd.|dd.ddd..|........'}
+SMALL = {'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|........|y.dddd.y|y.dddd.y|........', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......dd|.dd..dd.|dd.ddd..|........'}
 QUAD = {0: 0x20, 1: 0x2598, 2: 0x259d, 3: 0x2580, 4: 0x2596, 5: 0x258c, 6: 0x259e, 7: 0x259b, 8: 0x2597, 9: 0x259a, 10: 0x2590, 11: 0x259c, 12: 0x2584, 13: 0x2599, 14: 0x259f, 15: 0x2588}
 def drawn(n, small=False):
     """a plate with a gradient and round corners, and a symbol from letters above"""
@@ -109,6 +109,30 @@ def drawn(n, small=False):
             f = lambda c: -1 if c == ' ' else tone(2*cy+.5) if c == '.' else np.array(hx(INK[c]), float)
             if len(kinds) == 1: out.append((0x20, None, f(kinds[0]))); continue
             out.append((QUAD[sum(1 << i for i in range(4) if q[i] == kinds[0])], f(kinds[0]), f(kinds[1])))
+    return out
+# The terminal of macOS draws these characters inside the box of a letter: from 5/30 to 29.5/30 of the cell. Only those of the
+# lower half touch no other edge, and the halves meet at 17.5/30. So each cell is chosen again, with these shapes.
+AY, AX = np.mgrid[0:30, 0:14]; AM = {0x20: np.zeros((30, 14), bool)}
+for q_, ch_ in {4: 0x2596, 8: 0x2597, 1: 0x2598, 13: 0x2599, 9: 0x259a, 2: 0x259d, 6: 0x259e, 14: 0x259f, 12: 0x2584, 5: 0x258c, 10: 0x2590}.items(): AM[ch_] = (((q_ >> ((AX > 6) + 2*(AY > 16))) & 1) == 1) & (AY >= 5) & (AY < 30)
+def apple(n, small=False):
+    w, h = (4, 2) if small else (8, 4); src = drawn(n, small); im = np.zeros((h*30, w*14, 4)); out = []
+    for i, (ch, f, b) in enumerate(src):
+        m = np.asarray(Image.fromarray((M[ch]*255).astype('uint8')).resize((14, 30), Image.NEAREST)) > 0; y, x = i//w*30, i % w*14
+        for part, c in ((m, f), (~m, b)):
+            if c is not None and not np.isscalar(c): im[y:y+30, x:x+14][part] = [*c, 255]
+    for cy in range(h):
+        for cx in range(w):
+            t = im[cy*30:cy*30+30, cx*14:cx*14+14]; al = t[:, :, 3] > 0; c = t[:, :, :3]; best = None
+            for ch, m in AM.items():
+                e = 0; col = []
+                for part in (m, ~m):
+                    n_ = part.sum()
+                    if not n_: col.append(None); continue
+                    o = al & part
+                    if o.sum()*2 < n_: col.append(-1); e += o.sum()*30000; continue
+                    v, k = np.unique(c[o].round(), axis=0, return_counts=True); v = v[k.argmax()]; col.append(v); e += np.abs(c[o]-v).sum()*60 + (n_-o.sum())*30000	# the colour that is there most, no mixtures
+                if best is None or e < best[0]*.97: best = (e, ch, col)
+            f, b = best[2]; out.append((best[1], f, b))
     return out
 def paint(cs, w, h, bg, s, deep=False):
     im = Image.new('RGB', (w*s, h*2*s), bg); d = np.asarray(im).copy(); q = lambda c: np.array(bg) if c is None or np.isscalar(c) else np.array(c) if deep else X[near(np.array(c, float))]
@@ -132,19 +156,21 @@ def sheet(out):
         y += 285
     im.save(out)
 def header(out):
-    tones = {}; big, small = [], []
+    tones = {}; big, small, mac, mac2 = [], [], [], []
     def tone(c):
         if c is None: return 0
         if np.isscalar(c): return 255
         i = near(np.array(c, float)); tones.setdefault(i, []).append(c); return 1000+i
     for lst, w, h, sm in ((big, 8, 4, False), (small, 4, 2, True)):
         for n in NAMES: lst.append([(ch - 0x2580 if ch != 32 else 63, tone(f), tone(b)) for ch, f, b in drawn(n, sm)])
+    for n in NAMES: mac.append([(ch - 0x2580 if ch != 32 else 63, tone(f), tone(b)) for ch, f, b in apple(n)])
+    for n in NAMES: mac2.append([(ch - 0x2580 if ch != 32 else 63, tone(f), tone(b)) for ch, f, b in apple(n, True)])
     use = sorted(tones, key=lambda t: -len(tones[t]))[:62]; to = {t: t if t in use else min(use, key=lambda u: ((X[u]-X[t])**2).sum()) for t in tones}	# the rarest go to their neighbours
     places = {t: 192+k for k, t in enumerate(sorted(use))}; ix = {t: places[to[t]] for t in tones}; tones = {t: tones[t] for t in use}; fix = lambda v: ix[v-1000] if v >= 1000 else 192 if v == 0 else 255
     with open(out, 'w') as f:
         f.write('/* made by tools/icons.py: character (U+2580 + n, 63: blank), colour, colour behind; 255: what is there stays */\n#define TONES %d\nstatic const struct tone icon_tones[TONES] = {' % len(places))
         f.write(','.join(' { 0x%02x%02x%02x, %d }' % (*np.mean(tones[t], 0).round().astype(int), t+16) for t in sorted(tones)) + ' };\n')
-        for nm, l, n in (('icon_big', big, 32), ('icon_small', small, 8)): f.write('const u8 %s[NAPPS][%d][3] = {\n' % (nm, n) + ',\n'.join('\t{ ' + ', '.join('{ %d, %d, %d }' % (ch, fix(a), fix(b)) for ch, a, b in q) + ' }' for q in l) + ' };\n')
+        for nm, l, n in (('icon_big', big, 32), ('icon_small', small, 8), ('icon_mac', mac, 32), ('icon_mac_small', mac2, 8)): f.write('const u8 %s[NAPPS][%d][3] = {\n' % (nm, n) + ',\n'.join('\t{ ' + ', '.join('{ %d, %d, %d }' % (ch, fix(a), fix(b)) for ch, a, b in q) + ' }' for q in l) + ' };\n')
     print(len(places), 'tones')
 if __name__ == '__main__':
     header(sys.argv[1])

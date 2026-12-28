@@ -10,7 +10,7 @@ const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mo
 int ends(const char *s, const char *w) { u32 a = strlen(s), b = strlen(w); return a >= b && !strcmp(s + a - b, w); }
 static u32 ms(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 1000 + (u32)t.ns / 1000000; }
 /* ---- windows ---- */
-static int big(void) { return H >= 32 && W >= NAPPS * 9 + 6; }	/* room for the large dock */
+static int big(void) { return H >= 28 && W >= NAPPS * 9 + 6; }	/* room for the large dock */
 int dock_h(void) { return big() ? 6 : 2; }
 static int dock_w(void) { return big() ? NAPPS * 9 + 3 : NAPPS * 6 + 1; }
 static struct win *front(void) { int i; for (i = nwin - 1; i >= 0; i--) if (!order[i]->min) return order[i]; return NULL; }
@@ -144,6 +144,7 @@ static void mouse(int what, int x, int y)
 	if (!(w = under(x, y, &part))) return; if (what == WHEELUP || what == WHEELDOWN) { if (part == 5 && app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1); return; }
 	raise_(w); if (part == 1) { i = w->x + w->w - 1 - x; if (i < 4 && i > 0) { ask_shut(w); return; } if (i >= 4 && i < 7) { maximise(w); return; } if (i >= 7 && i < 10) { minimise(w); return; } if (what == TWICE) { maximise(w); return; } } held = w; hold = part; hx = x; hy = y; if (part == 5 && app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1);
 }
+void relay(void) { int i; for (i = 0; i < nwin; i++) { struct win *w = order[i]; if (w->max) w->w = W, w->h = H - 1; fit(w); } all(); }	/* the dock has another height */
 static u8 in[256]; static u32 nin;
 static int parse(int last)	/* takes one key or mouse event from the front of in; 0: it is not complete */
 {
@@ -153,7 +154,7 @@ static int parse(int last)	/* takes one key or mouse event from the front of in;
 			int p[4] = { 0 }, np = 0, k = 0, m; if (nin == 2) { if (!last) return 0; key(K_ALT | in[1]); n = 2; goto out; } i = 2; if (in[1] == '[') { if (in[2] == '<') i++; for (; i < nin && in[i] < 64; i++) { if (in[i] == ';') { if (np < 3) np++; } else if (in[i] >= '0' && in[i] <= '9' && p[np] < 9999) p[np] = p[np] * 10 + in[i] - '0'; } } if (i >= nin) { if (last || nin > 40) nin = 0; return 0; } n = i + 1; c = in[i];
 			if (in[2] == '<' && in[1] == '[') { int b = p[0], x = p[1] - 1, y = p[2] - 1; if (b & 64) mouse(b & 1 ? WHEELDOWN : WHEELUP, x, y); else if (c == 'm') mouse(UP, x, y); else if (b & 32) { if ((b & 3) != 3) mouse(MOVE, x, y); } else if (!(b & 3)) mouse(DOWN, x, y); goto out; }
 			m = in[1] == '[' && p[1] > 1 && p[1] < 9 ? p[1] - 1 : 0; m = (m & 1 ? K_SHIFT : 0) | (m & 2 ? K_ALT : 0) | (m & 4 ? K_CTRL : 0);
-			switch (c) { case 'A': k = K_UP; break; case 'B': k = K_DOWN; break; case 'C': k = K_RIGHT; break; case 'D': k = K_LEFT; break; case 'H': k = K_HOME; break; case 'F': k = K_END; break; case 'Z': k = K_BTAB; break; case 'P': case 'Q': case 'R': case 'S': k = K_F1 + c - 'P'; break; case 'M': k = '\r'; break;
+			switch (c) { case 'c': if (in[2] == '>' && !blocks && p[0] == 1 && p[1] == 95) mac = 1, relay(); break; case 'A': k = K_UP; break; case 'B': k = K_DOWN; break; case 'C': k = K_RIGHT; break; case 'D': k = K_LEFT; break; case 'H': k = K_HOME; break; case 'F': k = K_END; break; case 'Z': k = K_BTAB; break; case 'P': case 'Q': case 'R': case 'S': k = K_F1 + c - 'P'; break; case 'M': k = '\r'; break;
 			case '~': i = p[0]; if (i == 200 || i == 201) pasting = i == 200; else k = i == 1 || i == 7 ? K_HOME : i == 4 || i == 8 ? K_END : i == 2 ? K_INS : i == 3 ? K_DEL : i == 5 ? K_PGUP : i == 6 ? K_PGDN : i >= 11 && i <= 15 ? K_F1 + (int)i - 11 : i >= 17 && i <= 21 ? K_F1 + (int)i - 12 : i == 23 || i == 24 ? K_F1 + (int)i - 13 : 0; } if (k) key(k | m);
 		} else if (in[1] == 27) key(27); else { n = 2; if (in[1] < 128) key(K_ALT | in[1]); }
 	} else if (c >= 0xc0) { u32 need = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4; if (nin < need) { if (!last) return 0; need = nin; } c &= 63 >> (need - 1); for (i = 1; i < need; i++) c = c << 6 | (in[i] & 63); n = need; if (c < 0x3000 && c > 127) key(c); } else if (c < 128) key(c == '\n' && !pasting ? '\r' : c == '\n' ? '\r' : c);
@@ -163,8 +164,8 @@ out:	if (n > nin) n = nin; memmove(in, in + n, nin - n); nin -= n; return 1;
 static void leave(int sig) { if (raw_) { restore(); sys(NR_ioctl, 0, 0x5402, &was); raw_ = 0; } if (sig) sys(NR_exit, 128 + sig); }
 int put_file(const char *p, const char *b, u32 n) { int fd = sys(NR_open, p, 01101, 0644); long r; if (fd < 0) return fd; r = sys(NR_write, fd, b, n); sys(NR_close, fd); return r == (long)n ? 0 : -1; }	/* a small file, without a word on the screen when it fails */
 static char *mine(char *p) { const char *h = env("HOME"); fmt(p, "%s/.desktop", h && strlen(h) < 80 ? h : "/root"); return p; }	/* what each person has chosen: dark or light, the wallpaper */
-static void settings(void) { char b[16], p[96]; long n = load(mine(p), b, 15); if (n < 2) return; if (b[0] == '1') theme = 1; if (b[1] >= '0' && b[1] <= '2') wallpaper = b[1] - '0'; }
-void keep_settings(void) { char b[8], p[96]; fmt(b, "%d%d\n", theme, wallpaper); put_file(mine(p), b, 3); }
+static void settings(void) { char b[16], p[96]; long n = load(mine(p), b, 15); if (n < 2) return; if (b[0] == '1') theme = 1; if (b[1] >= '0' && b[1] <= '2') wallpaper = b[1] - '0'; if (b[2] >= '0' && b[2] <= '2') blocks = b[2] - '0', mac = blocks == 1; }
+void keep_settings(void) { char b[8], p[96]; fmt(b, "%d%d%d\n", theme, wallpaper, blocks); put_file(mine(p), b, 4); }
 int desktop_main(int c, char **v)
 {
 	struct termios t; int i, n, start = -1, chosen = 0; u32 tick, last = 0; settings(); for (i = 1; i < c; i++) if (!strcmp(v[i], "-l") || !strcmp(v[i], "-d")) theme = v[i][1] == 'l', chosen = 1; else if (!strcmp(v[i], "-w") && i + 1 < c && v[i + 1][0] >= '0' && v[i + 1][0] <= '3') wallpaper = v[++i][0] - '0', chosen = 1; else if (v[i][0] != '-') { for (n = 0; n < NAPPS; n++) { int j; for (j = 0; v[i][j] && (v[i][j] | 32) == (app[n]->name[j] | 32); j++) ; if (j && !v[i][j] && start < 0) start = n; } if (start < 0) return usage(); } else return usage();

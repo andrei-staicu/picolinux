@@ -10,6 +10,7 @@ typedef struct { u16 ch; u8 fg, bg; } cell;	/* ch: a character below U+3000, and
 #define SHADE 128	/* every colour has a darker one this much further on */
 /* colours: 0..15 belong to programs in terminal windows; then those of the theme; the wallpaper's; a cube of 4 x 4 x 4 */
 enum { BAR = 16, BARTEXT, FRAME, FRAMETEXT, IDLE, IDLETEXT, PAGE, TEXT, DIM, FIELD, SELECT, SELTEXT, ACCENT, DEEP, LEAF, AMBER, SKY, WHITE, INK, DOCK, GREY, BLUSH, SIDE, STEEL, WALL = 40, BERRY = 52, CUBE = 64 };
+extern int blocks, mac;	/* 0 find out, 1 as the terminal of macOS draws them, 2 exact; mac: the first is so */
 extern int W, H, theme, wallpaper, rows0;	/* the screen; 0 dark, 1 light */
 extern u32 sent, now;	/* bytes to the terminal; milliseconds */
 /* drawing: only what the clip lets through, and only into the rows being painted */

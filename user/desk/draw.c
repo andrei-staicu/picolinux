@@ -1,7 +1,7 @@
 /* The screen: cells are painted from the wallpaper up into a few rows at a time, compared with what the terminal shows,
  * and only the differences are sent. */
 #include "desk.h"
-int W, H, theme, wallpaper, rows0; u32 sent, now; struct box clip;
+int W, H, theme, wallpaper, rows0, blocks, mac; u32 sent, now; struct box clip;
 static cell *front, *band; static u32 room; static int by; static u8 *dx0, *dx1; static int deep;	/* deep: 1 256 colours, 2 all of them */
 #define BAND 6
 static u8 near_[256]; static u8 rgb[256][3];
@@ -71,11 +71,11 @@ void shadow(int x, int y, int w, int h)	/* below and to the right of a window */
 	int i; cell *c; for (i = y + 1; i < y + h; i++) { if ((c = at(x + w, i))) c->fg = dark(c->fg), c->bg = dark(c->bg); if ((c = at(x + w + 1, i))) c->fg = dark(c->fg), c->bg = dark(c->bg); }
 	for (i = x + 2; i < x + w + 2; i++) if ((c = at(i, y + h))) { int u = CHAR(c->ch); if (u == ' ' || u == HALF) { int up = behind(c, 0), lo = behind(c, 1); c->ch = HALF; c->fg = dark(up); c->bg = lo; } else c->fg = dark(c->fg), c->bg = dark(c->bg); }
 }
-static void corner(int x, int y, u32 ch, int lower, int col) { cell *c = at(x, y); if (!c) return; { int b = behind(c, lower); c->ch = ch; c->fg = col; c->bg = b; } }
+static void corner(int x, int y, u32 ch, int lower, int col) { cell *c = at(x, y); if (!c) return; { int b = behind(c, lower); if (mac) { c->ch = HALF; c->fg = lower ? col : b; c->bg = lower ? b : col; return; } c->ch = ch; c->fg = col; c->bg = b; } }
 void rounded(int x, int y, int w, int h, int top, int bottom)	/* a plate without its four corners */
 { corner(x, y, 0x259f, 0, top); corner(x + w - 1, y, 0x2599, 0, top); fill(x + 1, y, w - 2, 1, top); if (h > 2) fill(x, y + 1, w, h - 2, bottom); if (h > 1) { corner(x, y + h - 1, 0x259c, 1, bottom); corner(x + w - 1, y + h - 1, 0x259b, 1, bottom); fill(x + 1, y + h - 1, w - 2, 1, bottom); } }
 void icon(int x, int y, int a, int small)
-{ int i, w = small ? 4 : 8; const u8 *q = small ? icon_small[a][0] : icon_big[a][0]; for (i = 0; i < (small ? 8 : 32); i++, q += 3) { cell *c = at(x + i % w, y + i / w); if (!c) continue; if (q[0] == 63) { if (q[2] < 255) c->ch = ' ', c->bg = q[2]; } else c->bg = q[2] < 255 ? q[2] : behind(c, 1), c->fg = q[1] < 255 ? q[1] : c->bg, c->ch = 0x2580 + q[0]; } }
+{ int i, w = small ? 4 : 8; const u8 *q = small ? mac ? icon_mac_small[a][0] : icon_small[a][0] : mac ? icon_mac[a][0] : icon_big[a][0]; for (i = 0; i < (small ? 8 : 32); i++, q += 3) { cell *c = at(x + i % w, y + i / w); if (!c) continue; if (q[0] == 63) { if (q[2] < 255) c->ch = ' ', c->bg = q[2]; } else c->bg = q[2] < 255 ? q[2] : behind(c, 1), c->fg = q[1] < 255 ? q[1] : c->bg, c->ch = 0x2580 + q[0]; } }
 void button(int x, int y, const char *s, int on_) { int n = strlen(s), bg = on_ ? ACCENT : FIELD, fg = on_ ? WHITE : TEXT; put(x, y, ' ', fg, bg); n = text(x + 1, y, s, fg | (on_ ? B : 0), bg, 40); put(x + 1 + n, y, ' ', fg, bg); }
 void dirty(int x, int y, int w, int h) { int i, x1 = x + w; if (x < 0) x = 0; if (x1 > W) x1 = W; if (x >= x1) return; if (h > H) h = H; for (i = y < 0 ? 0 : y; i < y + h && i < H; i++) { if (x < dx0[i]) dx0[i] = x; if (x1 > dx1[i]) dx1[i] = x1; } }
 void all(void) { dirty(0, 0, W, H); }
@@ -98,7 +98,7 @@ int screen(void)	/* the size of the terminal; 1: it is another one now */
 void forget(void) { u32 i; for (i = 0; i < (u32)(W * H); i++) front[i].ch = 0; for (i = 0; i < (u32)H; i++) dx0[i] = 0, dx1[i] = W; px = py = pf_ = pb_ = -1; pa_ = 0; }	/* the terminal may show anything */
 void set_theme(int t) { const char *c = env("COLORTERM"); theme = t; deep = c && (!strcmp(c, "truecolor") || !strcmp(c, "24bit")) ? 2 : 1; palette(); if (front) forget(); }
 void restore(void) { os("\033[0m\033[?1006l\033[?1002l\033[?2004l\033[?25h\033[?1049l"); send(); }
-void begin(void) { os("\033[?1049h\033[?1002h\033[?1006h\033[?2004h\033[0m\033[2J"); }
+void begin(void) { os("\033[?1049h\033[?1002h\033[?1006h\033[?2004h\033[>c\033[0m\033[2J"); }
 /* ---- the wallpaper: flat shapes, so that a whole screen costs few bytes ---- */
 static int sine(int a)	/* a: 1024 is once around; -256..256 */
 { static const u16 q[] = { 0, 50, 98, 142, 181, 213, 237, 251, 256 }; int s = 1, i; a &= 1023; if (a >= 512) a -= 512, s = -1; if (a > 256) a = 512 - a; i = a >> 5; return s * (i == 8 ? 256 : q[i] + ((q[i + 1] - q[i]) * (a & 31) >> 5)); }
