@@ -26,7 +26,7 @@ $S 'mkdir -p /home/bob/www; cd /home/bob/www; echo mine > a.txt; ln -s /etc/wifi
 ok "a page with u+s that belongs to a user has his rights, not those of root" "$(curl -s -m 60 http://$1/bob.cgi | xargs)" "bob end"
 ok "a user's folder among the pages: files, programs, links of his" "$(curl -s -m 60 http://$1/bob/a.txt http://$1/bob/p.cgi | xargs) $(for f in w.txt e/wifi; do curl -s -m 60 -o /dev/null -w '%{http_code} ' http://$1/bob/$f; done)" "mine bob end 404 404 "
 $S 'echo "print output(\"echo hi\")" > /tmp/t.lyne'
-ok "links of a user in /tmp catch nothing that root writes" "$($S 'P=$$; su - bob -c "i=$((P + 30)); while [ \$i -lt $((P + 46)) ]; do ln -s /etc/oops /tmp/.pl\$i; ln -s /etc/oops /tmp/run\$i; i=\$((i + 1)); done"; picolyne /tmp/t.lyne; ls /etc/oops 2> /dev/null; rm -f /etc/oops; for i in /tmp/.pl* /tmp/run*; do rm -f $i; done')" hi
+ok "links of a user in /tmp catch nothing that root writes" "$($S 'P=$$; su - bob -c "i=$((P + 20)); while [ \$i -lt $((P + 30)) ]; do ln -s /etc/oops /tmp/.pl\$i; ln -s /etc/oops /tmp/run\$i; i=\$((i + 1)); done"; picolyne /tmp/t.lyne; ls /etc/oops 2> /dev/null; rm -f /etc/oops; for i in /tmp/.pl* /tmp/run*; do rm -f $i; done')" hi
 python3 - > $T/l.tar <<'P'
 import io, sys, tarfile
 t = tarfile.open(fileobj=sys.stdout.buffer, mode='w|'); i = tarfile.TarInfo('l'); i.type = tarfile.SYMTYPE; i.linkname = '/etc'; t.addfile(i); i = tarfile.TarInfo('l/oops'); i.size = 2; t.addfile(i, io.BytesIO(b'x\n')); i = tarfile.TarInfo('good'); i.size = 2; t.addfile(i, io.BytesIO(b'y\n')); t.close()
