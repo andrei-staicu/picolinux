@@ -306,7 +306,11 @@ static char *word(void)
 	char *w; int q = 0, sp = 0;
 	blanks(); glob = many = 0;
 	if (fback && !*p) { sys(NR_munmap, forms, PAGE); p = fback; fback = NULL; blanks(); }
-	if (mayform && !fback && !skip && !dry && !isend(*p) && !isassign(p)) writeout(wordend(p));
+	if (mayform && !fback && !skip && !dry) {	/* most words have neither { nor quotes: seen at once */
+		const char *q = p; while ((u8)(*q - '%') < 86 && *q != '\'' && !isend(*q) && *q != '\\' && *q != '`') q++;
+		if (*q == '$' && q[1] != '(' && q[1] != '{') while ((u8)(*q - '$') < 87 && *q != '\'' && !isend(*q) && *q != '\\' && *q != '`') q++;
+		if (!isend(*q) && !isassign(p)) writeout(wordend(p));
+	}
 	mayform = 0;
 	if (isend(*p)) return NULL;
 	for (w = ap; *p && (q || !isend(*p)); ) {
