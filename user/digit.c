@@ -43,7 +43,7 @@ FAST static int isolate(u8 *o)
 	for (i = 0; i < n; i++) if (i < W || i >= n - W || i % W == 0 || i % W == W - 1) edge += px[i], ne++;
 	histogram(h); lo = otsu(h);	/* then halfway between the two classes */
 	for (i = 0; i < 256; i++) if (i <= lo) x += h[i] * i, m += h[i]; else y += h[i] * i;
-	lo = (x / m + (m < n ? y / (n - m) : lo)) / 2; m = 0;
+	lo = (x / (m + !m) + (m < n ? y / (n - m) : lo)) / 2; m = 0;
 	if (edge / ne > lo) { for (i = 0; i < n; i++) px[i] = ~px[i]; lo = 255 - lo; }	/* ink on paper */
 	for (i = 0; i < n; i++) if (px[i] > lo) {
 		x = i % W; y = i / W; if (px[i] > hi) hi = px[i];
