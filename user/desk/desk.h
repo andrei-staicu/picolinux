@@ -34,7 +34,7 @@ extern const struct app *const app[NAPPS]; extern const struct app app_term, app
 enum { DOWN = 1, MOVE, UP, WHEELUP, WHEELDOWN, TWICE };
 struct win *launch(int app, const char *arg); void redraw(struct win *w); void shut(struct win *w); void retitle(struct win *w, const char *t); struct win *focused(void); void say(const char *msg);
 int dock_h(void); void set_theme(int t); void all(void); void quit(void);
-void icon(int x, int y, int app, int small);	/* 8 by 4, or 4 by 2 */
+void icon(int x, int y, int app, int size);	/* 0: 8 by 4, 1: 4 by 2, 2: 6 by 3 */
 int ends(const char *s, const char *with); void keep_settings(void); int put_file(const char *path, const char *b, u32 n);
 #define inner_w(w) ((w)->w)
 #define inner_h(w) ((w)->h - 1)

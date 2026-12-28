@@ -10,9 +10,10 @@ const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mo
 int ends(const char *s, const char *w) { u32 a = strlen(s), b = strlen(w); return a >= b && !strcmp(s + a - b, w); }
 static u32 ms(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 1000 + (u32)t.ns / 1000000; }
 /* ---- windows ---- */
-static int big(void) { return H >= 28 && W >= NAPPS * 9 + 6; }	/* room for the large dock */
-int dock_h(void) { return big() ? 6 : 2; }
-static int dock_w(void) { return big() ? NAPPS * 9 + 3 : NAPPS * 6 + 1; }
+static int big(void) { return H >= 40 && W >= NAPPS * 9 + 6 ? 2 : H >= 28 && W >= NAPPS * 7 + 6; }	/* room for the large dock, 1: for one between */
+int dock_h(void) { return big() == 2 ? 6 : big() ? 5 : 2; }
+static int slot(void) { return big() == 2 ? 9 : big() ? 7 : 6; }
+static int dock_w(void) { return NAPPS * slot() + (big() ? 3 : 1); }
 static struct win *front(void) { int i; for (i = nwin - 1; i >= 0; i--) if (!order[i]->min) return order[i]; return NULL; }
 struct win *focused(void) { struct win *w = menu || prefix ? NULL : front(); return w && w->app == APP_CODE ? code_focus(w) : w; }
 static int covered(void) { struct win *w = front(); return w && w->max; }
@@ -44,7 +45,7 @@ void quit(void) { static u32 asked; int i; for (i = 0; i < nwin; i++) if (unsave
 static int open_(int a) { int i, n = 0; for (i = 0; i < nwin; i++) n += order[i]->app == a; return n; }
 static void draw_dock(void)	/* a dot below or beside the icon of a program that is open */
 {
-	int i, w = dock_w(), x = (W - w) / 2, y = H - dock_h(), n, z = big(); rounded(x, y, w, dock_h(), DOCK, DOCK); for (i = 0; i < NAPPS; i++) { n = open_(i); if (z) { icon(x + 2 + i * 9, y + 1, i, 0); if (n) text(x + 6 + i * 9 - (n > 1), y + 5, n > 1 ? "\xe2\x80\xa2\xe2\x80\xa2" : "\xe2\x80\xa2", ACCENT, DOCK, 2); } else { icon(x + 1 + i * 6, y, i, 1); if (n) put(x + 5 + i * 6, y + 1, 0x2022, ACCENT, DOCK); } }
+	int i, w = dock_w(), x = (W - w) / 2, y = H - dock_h(), n, z = big(), s = slot(); if (z == 1) { for (i = x + 1; i < x + w - 1; i++) dot(i, 2 * y + 1, DOCK); rounded(x, y + 1, w, 4, DOCK, DOCK); fill(x, y + 1, w, 1, DOCK); } else rounded(x, y, w, dock_h(), DOCK, DOCK); for (i = 0; i < NAPPS; i++) { n = open_(i); if (z) { icon(x + 2 + i * s, y + 1, i, z == 1 ? 2 : 0); if (n) text(x + (z == 1 ? 5 : 6) + i * s - (n > 1), y + dock_h() - 1, n > 1 ? "\xe2\x80\xa2\xe2\x80\xa2" : "\xe2\x80\xa2", ACCENT, DOCK, 2); } else { icon(x + 1 + i * 6, y, i, 1); if (n) put(x + 5 + i * 6, y + 1, 0x2022, ACCENT, DOCK); } }
 }
 static void draw_bar(void)
 {
@@ -140,7 +141,7 @@ static void mouse(int what, int x, int y)
 	if (what == MOVE || what == UP) return; if (what == DOWN) { if (now - tapt < 400 && x == tapx && y == tapy) what = TWICE, tapt = 0; else tapt = now; tapx = x; tapy = y; if (moving || prefix) moving = prefix = 0, hint_line(), dock(); if (toast[0] && y >= H - dock_h() - 4 && y < H - dock_h() - 1) toast_end = now; }
 	if (menu && what <= UP + 3) { int mx, my; if (what == WHEELUP || what == WHEELDOWN) return; menu_box(&mx, &my); x -= mx; y -= my; if (x < 0 || y < 0 || x >= MW || y >= MH) { menu_on(0); return; } if (y == MH - 1 && x > MW - 14) { quit(); return; } if (y >= 3 && y < 15 && x >= 3 && x < 58) { i = (y - 3) / 6 * 5 + (x - 3) / 11; if (i >= NAPPS) return; menu_on(0); launch(i, NULL); } return; }
 	if (!y) { if (what == WHEELUP || what == WHEELDOWN) return; if (x < 14) menu_on(1); else if (x >= W - 3) other_theme(); else if (x > W * 2 / 3) launch(x > W - 20 ? APP_MON : APP_SET, NULL); return; }
-	if (!covered() && y >= H - dock_h() && (i = x - (W - dock_w()) / 2) >= 0 && i < dock_w()) { int a = (i - 1) / (big() ? 9 : 6); if (what == WHEELUP || what == WHEELDOWN || a >= NAPPS) return; for (i = nwin - 1; i >= 0; i--) if (order[i]->app == a) break; if (i < 0 || what == TWICE) launch(a, NULL); else if (order[i] == front()) minimise(order[i]); else raise_(order[i]); return; }
+	if (!covered() && y >= H - dock_h() && (i = x - (W - dock_w()) / 2) >= 0 && i < dock_w()) { int a = (i - 1) / slot(); if (what == WHEELUP || what == WHEELDOWN || a >= NAPPS) return; for (i = nwin - 1; i >= 0; i--) if (order[i]->app == a) break; if (i < 0 || what == TWICE) launch(a, NULL); else if (order[i] == front()) minimise(order[i]); else raise_(order[i]); return; }
 	if (!(w = under(x, y, &part))) return; if (what == WHEELUP || what == WHEELDOWN) { if (part == 5 && app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1); return; }
 	raise_(w); if (part == 1) { i = w->x + w->w - 1 - x; if (i < 4 && i > 0) { ask_shut(w); return; } if (i >= 4 && i < 7) { maximise(w); return; } if (i >= 7 && i < 10) { minimise(w); return; } if (what == TWICE) { maximise(w); return; } } held = w; hold = part; hx = x; hy = y; if (part == 5 && app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1);
 }
