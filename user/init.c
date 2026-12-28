@@ -59,6 +59,7 @@ static void network(void)
 		sys(NR_close, n);
 	}
 	if (mbx->safe) return;
+	if (spare("/etc/firewall")) { static char *const fw[] = { "firewall", "load", NULL }; if (run(fw)) mbx->rules = FW_SHUT; }	/* before anybody can come in; when it goes wrong, nobody does */
 	memcpy(b, "key ", 5);
 	if (!spare("/etc/ssh_host_key") && pico("newkey", b, 65) >= 0) store("/etc/ssh_host_key", b, 64);
 	memcpy(b, "key ", 5); if ((n = load("/etc/ssh_host_key", b + 4, 65)) == 64) pico(b, NULL, 0);

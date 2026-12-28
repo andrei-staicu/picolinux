@@ -77,6 +77,9 @@ What stands between the board and others on the network:
 - Three connections from one address may wait at the login at the same time, and a request for the web page may take 15 seconds without progress.
 - An address with five wrong passwords, for SSH or the page, has to wait 5 seconds, then 10, 20 and so on up to 320. New connections from there are dropped before they cost anything, so others can still log in.
 - The page of another web site, open in your browser, cannot use the board through it: requests that come from elsewhere, or under a name that does not belong to this network, are refused, and `/led`, `/pin` and `/tone` have to be sent with POST: `curl -d '' 'http://pico.local/led?1'`. A program of your own in `/root/www` that changes something should look at `$REQUEST_METHOD`, too.
+- `firewall allow 192.168.1.20 ssh; firewall deny all ssh` says who may connect at all, by address and port. `last` shows who has logged in, from where, `lastb` who has given wrong passwords.
+
+[What is protected, and what is not](docs/security.md) has the whole list, also what was never tried.
 
 ## Using it
 What works as on any Linux:
@@ -124,7 +127,7 @@ All of this is done by `init`, so it costs no memory until something runs.
 Users cannot read the passwords and the files of others, change the system, stop programs of others, restart the board or listen at other terminals. The kernel sees to that, down to the memory: without the group `gpio`, a program cannot even reach the registers of the pins. There are no passwords for them, since only root logs in with one.
 
 ### Web pages of your own
-`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input). It runs as the user `www`, who may use the pins but cannot read passwords or change files; after `chmod u+s PAGE` it runs as the owner of the file. What it prints as errors goes to `dmesg`:
+`web on` shows the board's page with graphs of temperature, processor and memory, and the pins. Files in `/root/www` are pages too; an executable one is run, and what it prints is sent (as with CGI: `$QUERY_STRING`, `$REQUEST_METHOD`, the body on standard input). It runs as the user `www`, who may use the pins but cannot read passwords or change files; after `chmod u+s PAGE` it runs as the owner of the file. What lies in a folder that belongs to a user is read and run with that user's rights. What it prints as errors goes to `dmesg`:
 
     mkdir www; cp /usr/share/examples/page.sh www/index.cgi       # http://pico.local is yours now, /board the board's
 
@@ -162,7 +165,7 @@ New boards all start as `pico.local`, so name them one after another.
     sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
     ssh root@pico.local update - < picolinux.up           # from another computer; `update -n FILE` only looks
 
-Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. A `.up` file by itself carries only a checksum, so take it from where you trust; the repository's list is signed.
+Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/mkrepo.py sign`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
 
 ### Servers and applications
     serve 7000 ./program                  # everyone who connects to port 7000 talks to the program
@@ -258,7 +261,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `accounts.sh` for users and pages, `guard.sh` for logins and the firewall, `fuzz/` for the code that reads what others send (`test/fuzz/run.sh`), `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

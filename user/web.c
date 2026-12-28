@@ -24,19 +24,18 @@ static const char *kind(const char *f)	/* what a browser wants to hear about it 
 }
 /* Runs a program for a page, the way CGI does. Lines such as "Content-Type: text/html" may come first, then an
  * empty one; a program that knows nothing of this and just prints is fine too. */
-static int cgi(char *file, const char *method, const char *query, const char *length, int own)
+static int cgi(char *file, char *name, const char *method, const char *query, const char *length, int own)	/* own: whose rights it gets */
 {
-	char *const o = scratch + 1024, *e[24], *a[2], *x, *q; int p[2], pid, n = 0, st = 0, hdr = 0; long r; u32 k = 0, l, i; volatile long err = 0;
+	char *const o = scratch + 1024, *e[24], *a[2], *q; int p[2], pid, n = 0, st = 0, hdr = 0; long r; u32 k = 0, l, i; volatile long err = 0;
 	for (i = 0; environ[i] && n < 19; i++) e[n++] = environ[i];
 	#define SET(name, val) do { l = strlen(name); if (k + l + strlen(val) < 700) { e[n++] = scratch + 300 + k; memcpy(scratch + 300 + k, name, l); k += l; l = strlen(val) + 1; memcpy(scratch + 300 + k, val, l); k += l; } } while (0)
 	SET("REQUEST_METHOD=", method); SET("QUERY_STRING=", query); SET("CONTENT_LENGTH=", length); SET("SCRIPT_NAME=", file + sizeof WWW - 1); e[n] = NULL;
-	a[0] = file; a[1] = NULL; for (x = q = file; *q; q++) if (*q == '/') x = q;
-	*x = 0; sys(NR_chdir, file); *x = '/'; { char *here = scratch + 1000; u32 z = strlen(x); if (z < 20) { *here = '.'; memcpy(here + 1, x, z + 1); a[0] = here; } }	/* from where it lies: www cannot walk through /root */
+	a[1] = NULL; a[0] = name - 2; name[-2] = '.';	/* ./NAME, from the folder where it lies: www cannot walk through /root */
 	if (sys(NR_pipe2, p, 02000000) < 0) return 1;
-	/* a page runs as the user www, who may use the pins but can neither read the passwords nor change files; chmod u+s PAGE leaves it to its owner */
-	if (!(pid = vfork())) { int log = sys(NR_open, "/dev/kmsg", 1, 0); sys(NR_dup2, p[1], 1); if (log >= 0) sys(NR_dup2, log, 2), sys(NR_close, log);	/* what goes wrong is for dmesg, not for the reader */
-		if (!own) { static const u32 pins = 997; sys(206, 1, &pins); sys(210, 33, 33, 33); sys(208, 33, 33, 33); } err = sys(NR_execve, a[0], a, e); sys(NR_exit, 127); }
-	sys(NR_close, p[1]); if (err) { head("500 Error", "text/plain"); return fail(file, err); }
+	/* a page runs as the user www, who may use the pins but can neither read the passwords nor change files; with chmod u+s PAGE as its owner */
+	if (!(pid = vfork())) { int log = sys(NR_open, "/dev/kmsg", 1, 0); if (log < 0) log = sys(NR_open, "/dev/null", 1, 0); sys(NR_dup2, p[1], 1); if (log >= 0) sys(NR_dup2, log, 2), sys(NR_close, log);	/* what goes wrong is for dmesg, not for the reader */
+		if (sys(201) == 0 && be_user(own) < 0) sys(NR_exit, 126); err = sys(NR_execve, a[0], a, e); sys(NR_exit, 127); }
+	sys(NR_close, p[1]); if (err) { head("500 Error", "text/plain"); return fail(a[0], err); }
 	for (l = 0; l < 700 && (r = sys(NR_read, p[0], o + l, 700 - l)) > 0; l += r) if (strstr((o[l + r] = 0, o), "\n\n")) { l += r; break; }
 	o[l] = 0;
 	for (q = o; ((*q | 32) >= 'a' && (*q | 32) <= 'z') || (*q == '-' && q > o); q++) ;
@@ -49,6 +48,14 @@ static int cgi(char *file, const char *method, const char *query, const char *le
 	} else { head("200 OK", o[0] == '<' ? "text/html; charset=utf-8" : "text/plain; charset=utf-8"); i = 0; }
 	sys(NR_write, 1, o + i, l - i); while ((r = sys(NR_read, p[0], o, 896)) > 0) if (sys(NR_write, 1, o, r) < 0) break;
 	sys(NR_close, p[0]); while (sys(NR_wait4, pid, &st, 0, 0) == -4) ; return st != 0;
+}
+/* Into the folder of a file, step by step; the name that is left, or NULL. Where a folder belongs to a user, it goes on with his
+ * rights only: a link that he has put there leads nowhere that he could not go himself. */
+static char *into(char *f)
+{
+	struct stat64 st; char *p = f, *q; if (sys(NR_chdir, "/") < 0) return NULL;
+	while (*++p && (q = strchr(p, '/'))) { *q = 0; if (*p && sys(NR_chdir, p) < 0) return NULL; *q = '/'; p = q; if (sys(NR_stat64, ".", &st) < 0 || (!sys(201) && be_user(st.uid) < 0)) return NULL; }
+	return p;
 }
 static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
 static int own_page(char *p, char **v, const char *q, int dry)	/* a file of /root/www; -1 when there is none */
@@ -63,8 +70,9 @@ static int own_page(char *p, char **v, const char *q, int dry)	/* a file of /roo
 	}
 	if (!ISREG(st.mode)) return -1;
 	if (dry) return 0;
-	if (st.mode & 0111) return cgi(f, v[1], q, v[3], st.mode & 04000);
-	if ((fd = sys(NR_open, f, 0, 0)) < 0) return -1;
+	if (!(s = into(f))) return -1;
+	if (st.mode & 0111) return cgi(f, (char *)s, v[1], q, v[3], st.mode & 04000 ? st.uid : 33);
+	if ((fd = sys(NR_open, s, 0, 0)) < 0) return -1;
 	pf("HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: %u\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", kind(f), (u32)st.size); flush();
 	if (v[1][0] != 'H') while ((r = sys(NR_read, fd, scratch + 256, 1536)) > 0) if (sys(NR_write, 1, scratch + 256, r) < 0) break;
 	return 0;
@@ -115,6 +123,7 @@ system:	if (!strcmp(p, "/") || !strcmp(p, "/board")) { head("200 OK", "text/html
 		pf("%u\n", rate); flush(); sys(NR_write, 1, b, 2048); return 0;
 	}
 	if (!strcmp(p, "/tone")) { a[0] = "pwm"; a[1] = "15"; a[2] = *q > '0' ? q : "off"; a[3] = "50"; head("200 OK", "text/plain"); return pwm_main(*q > '0' ? 4 : 3, a); }
+	if (!strcmp(p, "/img") || !strcmp(p, "/digit")) if (be_user(33) < 0) return 1;	/* they read what a stranger sends */
 	if (!strcmp(p, "/img")) {	/* /img?blur,edges */
 		a[n++] = "img"; a[n++] = "-";
 		while (*q && n < 15) { a[n++] = q; if ((q = strchr(q, ','))) *q++ = 0; else break; }

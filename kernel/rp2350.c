@@ -115,6 +115,7 @@ static void ring(void)
 
 static struct tty_driver *term_drv;
 static struct tty_port term_port[NPORT];
+static u16 term_owner[NPORT];	/* the user who has made a call there */
 
 /* Interrupts off: the memory of the ring may go back to Linux in one. */
 static unsigned int ring_put(struct port *p, const u8 *b, unsigned int n)
@@ -145,7 +146,11 @@ static void lend(int i)
 	struct sess *e = &SHM->sess[i];
 	struct port *p = &SHM->port[1 + i];
 
+	if (e->lend == LEND_BACK || e->lend == LEND_WANT)
+		term_owner[1 + i] = 0;	/* who made the last call here has no business with the next one */
 	if (e->lend == LEND_BACK) {
+		if (p->used)
+			tty_port_tty_hangup(&term_port[1 + i], false);
 		free_page((unsigned long)e->mem);
 		e->mem = NULL;
 		mb();
@@ -166,7 +171,6 @@ static int term_install(struct tty_driver *d, struct tty_struct *tty)
 }
 
 /* Terminals belong to root, apart from calls that a user has made, and /dev/tty, which is the one he sits at */
-static u16 term_owner[NPORT];
 static int term_open(struct tty_struct *tty, struct file *f)
 {
 	int r = tty_port_open(&term_port[tty->index], tty, f);
@@ -609,9 +613,9 @@ static void mpu_stack(struct mm_struct *mm, struct task_struct *t)	/* a program 
 	int i;
 
 	mpu_mm = mm;
-	if (mm && mpu_pins(t) != mpu_open) {	/* the others may only read the time */
+	if (mm && mpu_pins(t) != mpu_open) {	/* the others may only read the time: TIMER0. A region binds the kernel, too, so its own TIMER1 must stay outside */
 		mpu_open = !mpu_open;
-		mpu_set(1, mpu_open ? 0x40000001 : 0x400b0001, mpu_open ? 0x60000000 : 0x400c0000, mpu_open ? 1 : 3, 1);
+		mpu_set(1, mpu_open ? 0x40000001 : 0x400b0001, mpu_open ? 0x60000000 : 0x400b8000, mpu_open ? 1 : 3, 1);
 		mpu_set(2, 0xd0000001, mpu_open ? 0xd0040000 : 0xd0000001, 1, 1);
 	}
 	for (i = MPU_STACK; i <= MPU_LAST; i++)
@@ -1019,13 +1023,18 @@ static ssize_t ctl_write(struct file *f, const char __user *b, size_t n, loff_t 
 		return n;
 	}
 	if (!strncmp(s->req, "scope ", 6)) {
+		unsigned int ch, rate;
+		char *e;
+
 		if (!f->private_data)
 			f->private_data = kmalloc(SCOPE_SIZE, GFP_KERNEL);
 		if (!f->private_data) {
 			mutex_unlock(&cmd_lock);
 			return -ENOMEM;
 		}
-		snprintf(s->req + n, 12, " %lu", (unsigned long)f->private_data);
+		ch = simple_strtoul(s->req + 6, &e, 10);	/* only two numbers are the caller's: the third says where core 1 writes */
+		rate = simple_strtoul(e + 1, NULL, 10);
+		snprintf(s->req, sizeof(s->req), "scope %u %u %lu", ch, rate, (unsigned long)f->private_data);
 	}
 	ret = strncmp(s->req, "accept ", 7) ? request(s) : ctl_accept_req(s);
 	if (!ret && (!strncmp(s->req, "dial ", 5) || !strncmp(s->req, "accept ", 7)) && s->reply[0] > '0' && s->reply[0] < '0' + NPORT)

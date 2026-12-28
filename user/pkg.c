@@ -196,7 +196,7 @@ static int system_(int yes)	/* the system itself, when the list has a newer one:
 	if (!setting("repo", URL, 200)) return bad("no repository in /etc/pkg.conf"); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; l = strlen(me_); memcpy(URL + n, me_, l); n += l; URL[n++] = '-'; l = strlen(ver); memcpy(URL + n, ver, l); memcpy(URL + n + l, ".up", 4);
 	if (call("wget", "-O", to, URL, NULL)) { sys(NR_unlink, to); return bad("the new version could not be fetched; is there enough room in /data?"); }
 	if (sys(NR_stat64, to, &st) < 0 || (u32)st.size != size || !hashed(to, sum)) { sys(NR_unlink, to); return bad("the new version is not what the list says; nothing was changed"); }
-	return call("update", to, NULL);
+	return call("update", "-f", to, NULL);	/* the list, which is signed, has its sum */
 }
 static int within(const char *a, const char *b)	/* capital letters or not */
 { for (; *a; a++) { u32 i; for (i = 0; b[i] && (a[i] | 32) == (b[i] | 32); i++) ; if (!b[i]) return 1; } return !*b; }

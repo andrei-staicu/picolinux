@@ -42,9 +42,9 @@ void ch_start(struct ssh *s, const char *cmd, size_t n);
 void ch_size(struct ssh *s, uint32_t cols, uint32_t rows);
 int ch_exit(struct ssh *s);			/* exit status, or -1 while running */
 bool ssh_check_pw(const uint8_t *pw, size_t n);
-bool ssh_check_key(const uint8_t key[32]);	/* may this ed25519 key log in? */
+int ssh_check_key(const uint8_t key[32]);	/* 0, or the number of an ed25519 key that may log in */
 int ssh_only(const uint8_t key[32]);		/* 0, or the number of a key that is tied to a command */
-void ssh_login(struct ssh *s, bool good);	/* somebody has tried */
+void ssh_login(struct ssh *s, int how);		/* somebody has tried: 0 wrong, 'p' with the password, '1' to '4' with a key */
 bool ssh_wait(struct ssh *s);			/* too many wrong ones from there */
 const char *ssh_methods(void);			/* ways to log in, for the client */
 void ssh_rand(void *d, size_t n);

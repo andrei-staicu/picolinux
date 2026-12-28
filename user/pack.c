@@ -189,7 +189,8 @@ static int tadd(struct tar *t, char *path, u32 room)
 	  while (nextname(path, ALL, f, f) > 0) { u32 m = strlen(f); if (k + m + 2 > room) { e = fail(path, 36); break; } path[k] = '/'; memcpy(path + k + 1, f, m + 1); e |= tadd(t, path, room); path[k] = 0; } }
 	return e;
 }
-static void parents(char *n) { char *p; for (p = n + 1; *p; p++) if (*p == '/') { *p = 0; sys(NR_mkdir, n, 0755); *p = '/'; } }
+static int parents(char *n)	/* makes the folders above; a link among them could lead anywhere, and an archive can bring its own */
+{ char *p; struct stat64 st; int link = 0; for (p = n + 1; *p && !link; p++) if (*p == '/') { *p = 0; if (sys(NR_mkdir, n, 0755) < 0) link = sys(NR_lstat64, n, &st) >= 0 && ISLNK(st.mode); *p = '/'; } return link; }
 static void closing(struct tar *t) { if (t->out > 2) { struct ts w[2] = { { t->mtime, 0 }, { t->mtime, 0 } }; sys(NR_close, t->out); sys(NR_utimensat, -100, t->name, w, 0); } t->out = -1; if (t->kind != 'L') t->name[0] = 0; }
 static void member(struct tar *t)	/* a complete header is in b */
 {
@@ -209,7 +210,7 @@ static void member(struct tar *t)	/* a complete header is in b */
 	}
 	if (t->list) return;
 	if (t->print) { if (t->left && t->kind == '0') t->out = 1; return; }
-	parents(nm); k = 0;
+	if (parents(nm)) { t->err = bad("a name that goes through a link was left out"); return; } k = 0;
 	if (t->kind == '5') { for (i = strlen(nm); i && nm[i - 1] == '/'; ) nm[--i] = 0; if (i) sys(NR_mkdir, nm, t->mode); return; }
 	if (t->kind != '0' && t->kind != '7' && t->kind != '1' && t->kind != '2') return;
 	sys(NR_unlink, nm);

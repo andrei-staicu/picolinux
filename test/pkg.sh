@@ -31,6 +31,23 @@ printf x | dd of="$P/one-1.10.tgz" bs=1 seek=60 conv=notrunc 2>/dev/null; ok "a 
 make; run 'echo mine > /usr/local/bin/one'; ok "a file of somebody else" "$(run 'pkg update > /dev/null; pkg install one > /dev/null; cat /usr/local/bin/one; ls /data/pkg')" $'pkg: /data/local/bin/one: exists and belongs to somebody else (--force replaces it)\nmine\ndb\nindex'
 ok "--force" "$(run 'pkg install --force one | tail -1; one')" $'one 1.10 installed\none news'
 ok "a package from a file" "$(run "pkg remove one; pkg install $N/one-1.10.tgz; pkg remove one")" $'one removed\none 1.10 installed\none removed'
+# a new version of the system, given by hand: with a key in /etc/pkg.conf it has to be signed
+python3 - "$P/x.up" <<'X'
+import hashlib, os, struct, sys; b = os.urandom(5000); open(sys.argv[1], 'wb').write(b'PICOUP01' + b'9.9'.ljust(16, b'\0') + struct.pack('<4I', 0, 0, 0, 0) + hashlib.sha256(b).digest() + b)
+X
+no="not signed with the key in /etc/pkg.conf
+update: $N/x.up: nothing was changed; -f installs it in spite of that"; up() { run "update $N/x.up" | sed 's/.*file has 9.9, //'; }
+ok "a system without a signature" "$(up)" "$no"; [ "$(run "update -f $N/x.up" | grep -c 'in spite')" = 0 ]; ok "forced" $? 0
+sed -i 's/^key/#key/' "$R/etc/pkg.conf"; ok "without a key it may pass" "$(run "update -n $N/x.up" | grep -c 'no key in')" 1; sed -i 's/^#key/key/' "$R/etc/pkg.conf"
+python3 "$D/tools/mkrepo.py" sign "$W/other" "$P/x.up" > /dev/null; ok "signed by somebody else" "$(up)" "$no"
+python3 "$D/tools/mkrepo.py" sign "$W/secret" "$P/x.up" > /dev/null; ok "signed" "$(run "update -n $N/x.up" | sed 's/.*9.9, //')" "signed with the key in /etc/pkg.conf"; cp "$P/x.up" "$W/x.up"
+python3 - "$P/x.up" <<'X'
+import hashlib, sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[3000] ^= 1; d[40:72] = hashlib.sha256(d[72:]).digest(); open(sys.argv[1], 'wb').write(d)
+X
+ok "changed after that, with the right sum" "$(up)" "$no"
+cp "$W/x.up" "$P/x.up"; printf 8 | dd of="$P/x.up" bs=1 seek=8 conv=notrunc 2>/dev/null; ok "another number for the version" "$(run "update $N/x.up" | grep -c 'in spite')" 1
+cp "$W/x.up" "$P/x.up"; printf xx | dd of="$P/x.up" bs=1 seek=4000 conv=notrunc 2>/dev/null; ok "damaged" "$(run "update $N/x.up")" "update: $N/x.up: damaged on the way; nothing was changed"
+sed -i 's/^key .*/key 12/' "$R/etc/pkg.conf"; cp "$W/x.up" "$P/x.up"; ok "a key that is none" "$(up)" "$no"; printf 'repo http://x/repo/\n%s\n' "$K" > "$R/etc/pkg.conf"
 # the power goes at any moment: afterwards the package is there completely or not at all
 r big 1.0 "bin a.sh\n$(for i in 1 2 3 4 5 6 7 8 9; do printf 'file t%s share/big/d%s/t%s\\n' $i $i $i; done)"; echo 'cat /usr/local/share/big/*/*' > "$W/in/big/a.sh"; for i in 1 2 3 4 5 6 7 8 9; do echo $i > "$W/in/big/t$i"; done; make; run 'pkg update' > /dev/null
 yes=0; no=0; for i in $(seq ${3:-40}); do
