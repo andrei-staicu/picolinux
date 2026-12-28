@@ -111,7 +111,7 @@ static int topen(struct win *w, const char *arg)
 int term_fd(struct win *w) { return w->data && !V(w)->dead ? V(w)->fd : -1; }
 void term_feed(struct win *w)
 {
-	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_WEB || (w->app == APP_TERM && (!t->cmd[0] || i))) { shut(w); return; } { const char *s = w->app == APP_CODE ? "\r\n\033[2m[finished: Esc goes back to the text]\033[0m" : "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
+	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_WEB || (w->app == APP_TERM && (!t->cmd[0] || i || ends(t->cmd, "; exec sh")))) { shut(w); return; } { const char *s = w->app == APP_CODE ? "\r\n\033[2m[finished: Esc goes back to the text]\033[0m" : "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
 	for (i = 0; i < r; i++) eat(w, b[i]); t->ma = t->mz = 0; redraw(w);
 }
 static void tresize(struct win *w)

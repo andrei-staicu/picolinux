@@ -1,0 +1,5 @@
+version 1.0
+text Pages of notes in the browser, with links between them, lists to tick off and a search; plain text files
+system 1.11
+bin notes.c
+file index.html share/notes/index.html

@@ -1,0 +1,21 @@
+# What stands on the page, one thing on each line. It is read anew for every look, so there is nothing to start again.
+#   title NAME                what stands at the top
+#   part NAME                 a heading; what follows belongs to it
+#   link NAME = ADDRESS       a button that leads there
+#   value NAME = COMMAND      the first line that this command prints; it runs as the user www and has 5 seconds
+#   graph NAME = ADDRESS      a curve of the last numbers of a file with a line "TIME NUMBER" for each, as `station` writes it
+#   lookout                   the places that the package lookout watches, and whether they are there
+title Home
+
+part This board
+value Temperature = temp
+value Free memory = free | awk '/Mem/ { print $NF " KB" }'
+value On for = uptime -p | sed 's/^up //; s/,.*//'
+
+part Machines
+lookout
+
+part Links
+# link Router = http://192.168.1.1
+# graph Outside = /station/data.csv
+link What this board can do = /board

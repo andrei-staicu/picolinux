@@ -43,15 +43,21 @@ def tell(text):
             elif run("mqtt pub -h {quoted(w[1])} -t {quoted(w[2])} -m {quoted(text)}"): print "no broker at", w[1]
         except e: print e
 
+def note():                       # for the package house: 1 or 0, the name, since when
+    try: write("/tmp/lookout", "".join(["{int(p.good)}\t{p.name}\t{p.since}\n" for p in places]))
+    except e: print e
+
 def look(place):
     good = is_good(place) or is_good(place)        # one lost packet is no news
     if good != place.good:
         place.good = good
         place.since = time("%d.%m. %H:%M")
+        note()
         tell("{place.name} is {'back' if good else 'gone'}")
 
 if not places: raise "there is nothing to watch in this file"
 print "watching", len(places), "places"
+note()
 
 every pause * 1000 // len(places) ms:
     turn = (turn + 1) % len(places)

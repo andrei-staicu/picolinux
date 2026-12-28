@@ -11,6 +11,11 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
 | [`quiz`](../packages/quiz) | up to five people guess at the same time: `nc pico.local 7100`; in PicoLyne, 74 lines | 3 KB | 48 KB |
 | [`panel`](../packages/panel) | the board in the browser: values, a curve, buttons with a password; in PicoLyne, 38 lines | 4 KB | 52 KB |
 | [`lookout`](../packages/lookout) | watches servers and pages, tells MQTT or a web hook when one is gone; in PicoLyne, 62 lines | 3 KB | 80 KB |
+| [`drop`](../packages/drop) | files and a piece of text between telephones, computers and the board, in the browser, with a password | 14 KB | nothing in between |
+| [`notes`](../packages/notes) | pages of notes in the browser, with links, lists to tick off and a search; plain files in `/data/notes` | 19 KB | nothing in between |
+| [`house`](../packages/house) | a first page for the house: links, values that commands print, curves, the machines that `lookout` watches | 14 KB | nothing in between |
+| [`poll`](../packages/poll) | a question for a class or a meeting: telephones answer, the bars grow on the big screen, the results stay as a table | 14 KB | nothing in between |
+| [`stock`](../packages/stock) | what is in the workshop, where it lies, how many there are, what has to be bought; one table for any spreadsheet | 14 KB | nothing in between |
 | [`rover`](../packages/rover) | a base with two wheels, driven from a telephone, over the network or by ROS 2, see [robots](robots.md) | 16 KB | 80 KB |
 | [`life`](../packages/life), [`cowsay`](../packages/cowsay) | the usual ones | 1 KB | |
 
@@ -22,6 +27,18 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
     station on 1 'picolyne /root/outside.lyne'       # or whatever a program prints: a sensor, a price, a distance
     mqttd -u me -P secret &                          # then: mqtt pub -h pico.local -t garden/soil -m 41
     kv /root/kv.db &                                 # then, from anywhere: redis-cli -h pico.local incr visitors
+
+    drop on                                          # asks for a password; then http://pico.local/drop/
+    notes on; stock on; poll on                      # the same: pages with a password of their own
+    house on; house edit                             # links, `value Cellar = cat /tmp/cellar`, `graph Outside = /station/data.csv`, `lookout`
+
+These five are programs that the web server runs for each request, as the user `www`, so they cost no memory while nobody looks (about 20 KB while somebody does). What they keep is in `/data/NAME`, and `backup` takes it along. The pages are dark, with a button for light, and fit a telephone. Passwords and files travel unencrypted, as all pages of the board do: they are for your own network. `notes` tells when two people change the same page, and keeps the version before.
+
+| notes | house | poll | stock |
+|---|---|---|---|
+| ![notes](notes.png) | ![house](house.png) | ![poll](poll.png) | ![stock](stock.png) |
+
+(From the simulated board, with invented contents.)
 
 ## Servers of your own
 `serve` makes a server out of any program. It runs once for everyone who connects, and that person is its input and output:

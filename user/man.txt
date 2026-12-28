@@ -268,7 +268,7 @@ Ctrl-] and a letter or number does the same without F keys. The mouse copies in 
 CodeLyne and Editor:   Ctrl-S save       Ctrl-Z Y undo, redo   Ctrl-F find, Tab replace     Ctrl-G again    Ctrl-L line
                        Tab names         Ctrl-D definition     Ctrl-/ comment               Ctrl-C X V copy, cut, paste
 CodeLyne:   F5 run   Shift-F5 stop   F8 output or text   Ctrl-P plot   Ctrl-O list   Ctrl-N new   Ctrl-W close
-Files:      c x v copy, cut, paste   r rename   n new file   f new folder   d d delete   e edit   . look again
+Files:      c x v copy, cut, paste   r rename   n new file   f new folder   d d delete   e edit   t terminal here   . look again
 Monitor:    arrows choose a program   s s stops it
 Plot:       arrows what is drawn   c a command   space holds   s saves the numbers
 = weblyne

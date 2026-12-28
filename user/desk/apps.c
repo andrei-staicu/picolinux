@@ -13,14 +13,14 @@ static int program(const char *n);
 static const char *last_(const char *p) { const char *q = p; for (; *p; p++) if (*p == '/' && p[1]) q = p + 1; return q; }
 /* ---- Files ---- */
 #define NF 120
-struct files { char dir[184], src[184], ask[44]; int room, n, sel, top, sure, many; u8 asking, move; u32 size[NF]; u16 at[NF]; u8 type[NF]; char pool[4096 - 368 - 44 - 32 - NF * 7]; };	/* src: what was copied or cut; asking: 1 a new folder, 2 another name, 3 a new file */
+struct files { char dir[184], src[184], ask[44]; u32 made; int room, n, sel, top, sure, many; u8 asking, move; u32 size[NF]; u16 at[NF]; u8 type[NF]; char pool[4096 - 368 - 44 - 36 - NF * 7]; };	/* made: when the folder was changed last; src: what was copied or cut; asking: 1 a new folder, 2 another name, 3 a new file */
 _Static_assert(sizeof(struct files) <= 4096, "one page");
 #define F(w) ((struct files *)(w)->data)
 static const char *const place[] = { "/root", "Home", "/usr/share/examples", "Examples", "/etc", "Settings", "/tmp", "Temporary", "/data", "Flash disk", "/", "Everything" };
 #define SIDEW 16
 static void fread_(struct win *w, const char *dir, const char *want)
 {
-	struct files *t = F(w); char name[NAMELEN], p[256]; u32 k = 0; int pass; struct stat64 st; if (dir != t->dir) memcpy(t->dir, dir, strlen(dir) + 1); t->n = t->sel = t->top = t->sure = t->many = 0;
+	struct files *t = F(w); char name[NAMELEN], p[256]; u32 k = 0; int pass; struct stat64 st; if (dir != t->dir) memcpy(t->dir, dir, strlen(dir) + 1); t->n = t->sel = t->top = t->sure = t->many = 0; t->made = sys(NR_stat64, dir, &st) < 0 ? 0 : st.mt;
 	{ struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; t->room = sys(NR_statfs64, dir, 88, &s) >= 0 && s.blocks && s.bfree && s.bs >= 512 ? (int)(((u32)s.bavail >> 1) * (s.bs >> 9)) : -1; }	/* in KB; -1: nothing can be written here */
 	for (pass = 0; pass < 2; pass++) { name[0] = 0; while (nextname(t->dir, NULL, name, name) == 1) { u32 l = strlen(name) + 1; if (!*join(p, t->dir, name) || sys(NR_stat64, p, &st) < 0) st.mode = 0, st.size = 0; if ((ISDIR(st.mode) ? 0 : 1) != pass) continue; if (t->n == NF || k + l > sizeof t->pool) { t->many = 1; return; } if (want && !strcmp(want, name)) t->sel = t->n; t->type[t->n] = ISDIR(st.mode) ? 1 : ISREG(st.mode) ? 0 : 2; t->size[t->n] = st.size; t->at[t->n++] = k; memcpy(t->pool + k, name, l); k += l; } }
 	{ char b[36]; const char *q = last_(t->dir); u32 l; for (pass = 0; pass < 6; pass++) if (!strcmp(place[2 * pass], t->dir)) q = place[2 * pass + 1]; l = strlen(q); if (l > 34) l = 34; memcpy(b, q, l); b[l] = 0; retitle(w, b); }
@@ -41,7 +41,7 @@ static void fdraw(struct win *w, int x, int y, int cw, int ch)
 static void fgo(struct win *w, int edit)
 {
 	struct files *t = F(w); char p[256]; const char *n; if (t->sel >= t->n) return; n = t->pool + t->at[t->sel]; if (!*join(p, t->dir, n)) return;
-	if (t->type[t->sel] == 1) { fread_(w, p, NULL); redraw(w); } else if (t->type[t->sel]) say("This is a device, not a file."); else launch(picture(n) && !edit ? APP_PICS : (ends(n, ".html") || ends(n, ".htm")) && !edit ? APP_WEB : program(n) && !edit ? APP_CODE : APP_EDIT, p);
+	if (t->type[t->sel] == 1) { fread_(w, p, NULL); redraw(w); } else if (t->type[t->sel]) say("This is a device, not a file."); else if (!edit && strlen(p) < 50 && !strchr(p, '\'') && (ends(n, ".tgz") || ends(n, ".tar") || ends(n, ".tar.gz") || ends(n, ".zip"))) { char c[80]; term_run(fmt(c, "%s '%s' | less", ends(n, ".zip") ? "unzip -l" : "tar tvf", p), n); } else launch(picture(n) && !edit ? APP_PICS : (ends(n, ".html") || ends(n, ".htm")) && !edit ? APP_WEB : program(n) && !edit ? APP_CODE : APP_EDIT, p);
 }
 static void fup(struct win *w) { struct files *t = F(w); char p[184], *q; const char *l; if (!t->dir[1]) return; memcpy(p, t->dir, 184); l = last_(t->dir); q = p + (l - t->dir); { char name[NAMELEN]; u32 n = strlen(q); if (n > 63) n = 63; memcpy(name, q, n); name[n] = 0; if (q > p + 1) q--; *q = 0; fread_(w, p, name); } redraw(w); }
 static int quietly(const char *a, const char *b, const char *c, const char *d)	/* runs a command without a word; 0 when it went well */
@@ -71,16 +71,21 @@ static void fdel(struct win *w)
 }
 static void fkey(struct win *w, int k)
 {
-	struct files *t = F(w); int page = w->h - 6; if (t->asking) { u32 n = strlen(t->ask); if (k == 27) t->asking = 0; else if (k == '\r') { fdone(w); return; } else if ((k == 127 || k == 8) && n) t->ask[n - 1] = 0; else if (k == 21) t->ask[0] = 0; else if (k >= 32 && k < 127 && n < 42) t->ask[n] = k, t->ask[n + 1] = 0; redraw(w); return; } if (k != K_DEL && k != 'd') t->sure = 0; switch (k) { case K_UP: t->sel--; break; case K_DOWN: t->sel++; break; case K_PGUP: t->sel -= page; break; case K_PGDN: t->sel += page; break; case K_HOME: t->sel = 0; break; case K_END: t->sel = t->n; break; case '\r': case K_RIGHT: fgo(w, 0); return; case 127: case 8: case K_LEFT: fup(w); return; case 'e': fgo(w, 1); return; case 'n': fask(w, 3); return; case 'f': fask(w, 1); return; case 'r': fask(w, 2); return; case 3: case 'c': ftake(w, 0); return; case 24: case 'x': ftake(w, 1); return; case 22: case 'v': case 'p': fput(w); return; case 'd': case K_DEL: fdel(w); return; case '.': fread_(w, t->dir, NULL); break;
+	struct files *t = F(w); int page = w->h - 6; if (t->asking) { u32 n = strlen(t->ask); if (k == 27) t->asking = 0; else if (k == '\r') { fdone(w); return; } else if ((k == 127 || k == 8) && n) t->ask[n - 1] = 0; else if (k == 21) t->ask[0] = 0; else if (k >= 32 && k < 127 && n < 42) t->ask[n] = k, t->ask[n + 1] = 0; redraw(w); return; } if (k != K_DEL && k != 'd') t->sure = 0; switch (k) { case K_UP: t->sel--; break; case K_DOWN: t->sel++; break; case K_PGUP: t->sel -= page; break; case K_PGDN: t->sel += page; break; case K_HOME: t->sel = 0; break; case K_END: t->sel = t->n; break; case '\r': case K_RIGHT: fgo(w, 0); return; case 127: case 8: case K_LEFT: fup(w); return; case 'e': fgo(w, 1); return; case 't': { char c[80]; if (strlen(t->dir) > 60 || strchr(t->dir, '\'')) return; term_run(fmt(c, "cd '%s'; exec sh", t->dir), last_(t->dir)); return; } case 'n': fask(w, 3); return; case 'f': fask(w, 1); return; case 'r': fask(w, 2); return; case 3: case 'c': ftake(w, 0); return; case 24: case 'x': ftake(w, 1); return; case 22: case 'v': case 'p': fput(w); return; case 'd': case K_DEL: fdel(w); return; case '.': fread_(w, t->dir, NULL); break;
 	case 9: { int i; for (i = 0; i < 6 && strcmp(place[2 * i], t->dir); i++) ; fread_(w, place[2 * ((i + 1) % 6)], NULL); } break; default: return; } if (t->sel >= t->n) t->sel = t->n - 1; if (t->sel < 0) t->sel = 0; redraw(w);
 }
 static void fmouse(struct win *w, int what, int x, int y)
 {
-	int h; if (what == WHEELUP || what == WHEELDOWN) { fkey(w, what == WHEELUP ? K_UP : K_DOWN); return; } if (what != DOWN && what != TWICE) return; h = probe(w, x, y); if (h != 8) F(w)->sure = 0; F(w)->asking = 0;
+	int h; if (what == WHEELUP || what == WHEELDOWN) { int i; if (!F(w)->asking) for (i = 0; i < 3; i++) fkey(w, what == WHEELUP ? K_UP : K_DOWN); return; } if (what != DOWN && what != TWICE) return; h = probe(w, x, y); if (h != 8) F(w)->sure = 0; F(w)->asking = 0;
 	if (h == 1) fup(w); else if (h == 2) fask(w, 3); else if (h == 3) fask(w, 1); else if (h == 4 || h == 5) ftake(w, h - 4); else if (h == 6) fput(w); else if (h == 7) fask(w, 2); else if (h == 8) fdel(w); else if (h >= 100) { F(w)->sel = h - 100; if (what == TWICE) fgo(w, 0); redraw(w); } else if (h >= 10) fread_(w, place[2 * (h - 10)], NULL), redraw(w);
 }
+static void ftick(struct win *w)	/* somebody else has made or removed something here */
+{
+	struct files *t = F(w); struct stat64 st; char name[NAMELEN] = ""; int top = t->top, sel = t->sel; if (t->asking || t->sure || sys(NR_stat64, t->dir, &st) < 0 || st.mt == t->made) return;
+	if (sel < t->n) memcpy(name, t->pool + t->at[sel], strlen(t->pool + t->at[sel]) + 1); fread_(w, t->dir, name); if (t->n && !t->sel && sel) t->sel = sel < t->n ? sel : t->n - 1; t->top = top < t->n ? top : 0; redraw(w);
+}
 static void one_page(struct win *w) { giveback(w->data, 4096); }
-const struct app app_files = { "Files", 74, 20, fopen_, fdraw, fkey, fmouse, NULL, one_page };
+const struct app app_files = { "Files", 74, 20, fopen_, fdraw, fkey, fmouse, ftick, one_page };
 /* ---- Editor: one buffer, at most 32 KB ---- */
 #define EMAX 32768
 struct more; struct edit { char path[184], ask[64]; struct more *m; char *b; u32 n, room, cur, mark, top, want; int left, asking, follow, err, mod; char why[80]; };	/* err: the line that a compiler complained about */

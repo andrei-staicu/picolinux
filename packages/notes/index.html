@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Notes</title>
+<style>
+:root{color-scheme:dark;--bg:#15181d;--card:#1f242b;--line:#363e49;--ink:#eaeef3;--dim:#a0abb8;--a:#ff6b88;--on:#23070e;--bad:#ff9079}
+:root.light{color-scheme:light;--bg:#f5f3ef;--card:#fff;--line:#d5d0c7;--ink:#1f242b;--dim:#5a6470;--a:#b3164a;--on:#fff;--bad:#a8301b}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1000px;padding:16px 14px 40px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:8px;margin-bottom:12px}header h1{font-size:21px;margin:0;flex:1}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 14px;min-height:44px;cursor:pointer}button.main{background:var(--a);border-color:var(--a);color:var(--on);font-weight:600}
+input,textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:10px 12px}:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+#side ul{list-style:none;margin:10px 0 0;padding:0}#side a{display:block;padding:10px 8px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;overflow-wrap:anywhere}#side a[aria-current]{color:var(--a);font-weight:600}small{color:var(--dim);display:block;font-size:13.5px;font-weight:400}
+#page{overflow-wrap:anywhere}#page a{color:var(--a)}#page a.none{text-decoration-style:dotted;color:var(--dim)}#page h2{font-size:25px;line-height:1.25;margin:4px 0 10px}#page h3{font-size:19px;margin:22px 0 6px}#page h4,#page h5{font-size:16px;margin:16px 0 4px}#page p{margin:0 0 10px}#page ul,#page ol{margin:0 0 10px;padding-left:24px}
+#page li.box{list-style:none;margin-left:-24px;border-bottom:1px solid var(--line)}#page li.box label{display:flex;gap:12px;align-items:center;min-height:42px;cursor:pointer}#page input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:var(--a)}#page li.done{color:var(--dim);text-decoration:line-through}
+code,pre{font:14px/1.45 ui-monospace,Menlo,monospace;background:var(--card);border-radius:5px;padding:1px 5px}pre{padding:10px 12px;overflow-x:auto;border:1px solid var(--line)}blockquote{margin:0 0 10px;padding-left:12px;border-left:3px solid var(--line);color:var(--dim)}hr{border:0;border-top:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}#edit textarea{min-height:58vh;resize:vertical;font:15px/1.5 ui-monospace,Menlo,monospace}#say{min-height:24px;color:var(--bad);margin:0}#gate{max-width:360px;margin:9vh auto 12px}details{color:var(--dim);font-size:14.5px}
+[hidden]{display:none!important}@media(min-width:760px){#all{display:grid;grid-template-columns:270px 1fr;gap:28px}#back{display:none}}@media(max-width:759px){.open #side{display:none}body:not(.open) #main{display:none}}
+</style>
+<header><h1>Notes</h1><button id="new" type="button" class="main" hidden>New page</button><button id="mode" type="button">Light</button></header>
+<form id="gate" hidden><label for="key">Password of this page</label><input id="key" type="password" autocomplete="current-password" style="margin:8px 0"><button class="main">Open</button></form>
+<p id="say" role="status"></p>
+<div id="all" hidden>
+<nav id="side"><form id="seek"><input id="word" type="search" placeholder="Search all pages" aria-label="Search all pages"></form><ul id="list"></ul></nav>
+<main id="main"><div class="row"><button id="back" type="button">All pages</button><button id="change" type="button">Edit</button><button id="undo" type="button">Earlier</button><button id="del" type="button">Delete</button></div><article id="page"></article>
+<form id="edit" hidden><input id="name" maxlength="60" aria-label="Name of the page" placeholder="Name of the page" style="margin-bottom:8px"><textarea id="text" aria-label="Text"></textarea><div class="row"><button class="main">Save</button><button type="button" id="leave">Cancel</button><small id="note"></small></div>
+<details><summary>How to write</summary># heading, ## smaller one<br>- a list, 1. a numbered list, - [ ] something to tick off<br>[[Name of a page]] links to it, and makes it if it is new<br>**bold**, `code`, &gt; quotation, three ` around several lines of code</details></form></main></div>
+<script>
+const $=i=>document.getElementById(i),R=document.documentElement;let key=localStorage.noteskey||'',names=[],now='',mark='',body='',found=null;
+function mode(l){R.classList.toggle('light',l);$('mode').textContent=l?'Dark':'Light';localStorage.light=l?1:''}mode(!!localStorage.light);$('mode').onclick=()=>mode(!R.classList.contains('light'));
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),url=n=>'#'+encodeURIComponent(n),is=n=>names.find(x=>x[0].toLowerCase()==n.toLowerCase());
+function gate(w){$('all').hidden=$('new').hidden=true;$('gate').hidden=false;$('say').textContent=w;$('key').focus()}
+async function ask(what,...parts){let r;try{r=await fetch('api?'+what,{method:'POST',body:key+'\n'+parts.join('\n')})}catch(e){throw Error('The board does not answer. What you write stays in this browser.')}
+if(r.status==403){const w=(await r.text()).trim();gate(w=='password'?'':'This password is wrong.');throw null}if(!r.ok){const e=Error((await r.text()).trim());e.code=r.status;throw e}return r}
+const fail=e=>{if(e)$('say').textContent=e.message},say=t=>$('say').textContent=t;
+function line(s){const c=[];s=s.replace(/`([^`]+)`/g,(_,t)=>'\0'+(c.push('<code>'+esc(t)+'</code>')-1)+'\0');s=esc(s).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_,n,t)=>{n=n.trim();const p=is(n);return`<a href="${url(p?p[0]:n)}"${p?'':' class="none" title="a new page"'}>${t||n}</a>`})
+.replace(/(^|[\s(])(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g,'$1<a href="$2" rel="noreferrer">$2</a>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');return s.replace(/\0(\d+)\0/g,(_,i)=>c[i])}
+function draw(t){let o='',kind='',para=[];const end=()=>{if(para.length)o+='<p>'+para.join('<br>')+'</p>';para=[];if(kind)o+=`</${kind}>`;kind=''},open=k=>{if(kind!=k){end();o+=`<${k}>`;kind=k}};const l=t.split('\n');
+for(let i=0;i<l.length;i++){const s=l[i];let m;if(/^```/.test(s)){end();const c=[];while(++i<l.length&&!/^```/.test(l[i]))c.push(l[i]);o+='<pre>'+esc(c.join('\n'))+'</pre>'}
+else if(m=s.match(/^(#{1,3}) +(.*)/)){end();o+=`<h${m[1].length+2}>${line(m[2])}</h${m[1].length+2}>`}else if(m=s.match(/^\s*[-*] \[([ xX])\] (.*)/)){open('ul');const d=m[1]!=' ';o+=`<li class="box${d?' done':''}"><label><input type="checkbox" data-l="${i}"${d?' checked':''}><span>${line(m[2])}</span></label></li>`}
+else if(m=s.match(/^\s*[-*] (.*)/)){open('ul');o+='<li>'+line(m[1])+'</li>'}else if(m=s.match(/^\s*\d+[.)] (.*)/)){open('ol');o+='<li>'+line(m[1])+'</li>'}else if(m=s.match(/^> ?(.*)/)){open('blockquote');o+=line(m[1])+'<br>'}else if(/^---+\s*$/.test(s)){end();o+='<hr>'}else if(!s.trim())end();else{if(kind)end();para.push(line(s))}}end();
+$('page').innerHTML='<h2>'+esc(now)+'</h2>'+(o||'<p><small>This page is empty.</small></p>')}
+function side(){const u=$('list');u.textContent='';const l=found||names.map(n=>[n[0],new Date(n[1]*1e3).toLocaleDateString()]);if(!l.length)u.innerHTML=`<li><small style="padding:10px 8px">${found?'Nothing found.':'No pages yet. New page makes the first one.'}</small></li>`;
+for(const[n,t]of l){const a=document.createElement('a'),s=document.createElement('small');a.href=url(n);a.textContent=n;s.textContent=t;a.append(s);if(n==now)a.setAttribute('aria-current','page');const e=document.createElement('li');e.append(a);u.append(e)}}
+async function list(){names=(await(await ask('list')).json()).sort((a,b)=>b[1]-a[1]);$('gate').hidden=true;$('all').hidden=$('new').hidden=false;side()}
+function editing(on){$('edit').hidden=!on;$('page').hidden=on;for(const b of['change','undo','del'])$(b).hidden=on}
+function edit(name,text){editing(true);$('name').value=name;const d=localStorage['draft:'+name];$('text').value=d??text;$('note').textContent=d!=null&&d!=text?'This is what you had not saved.':'';document.body.classList.add('open');(name?$('text'):$('name')).focus()}
+async function open(){now=decodeURIComponent(location.hash.slice(1));say('');document.body.classList.toggle('open',!!now);document.title=now||'Notes';side();editing(false);if(!now){$('page').innerHTML='<p><small>Choose a page, or make a new one.</small></p>';for(const b of['change','undo','del'])$(b).hidden=true;return}
+if(!is(now)){mark='new';body='';edit(now,'');return}try{$('page').innerHTML='';const r=await(await ask('get',now)).json();mark=r.mark;body=r.text;draw(body);if(localStorage['draft:'+now]!=null&&localStorage['draft:'+now]!=body)say('There is a text here that was not saved: Edit shows it.')}catch(e){fail(e)}}
+async function save(name,text){if(now&&mark!='new'&&name!=now){await ask('ren',now,name)}const old=now;mark=(await(await ask('put',name,mark,text)).text()).trim();body=text;delete localStorage['draft:'+old];delete localStorage['draft:'+name];await list();if(name!=now){now=name;history.replaceState(0,'',url(name));document.title=name;side()}editing(false);draw(body);say('')}
+$('edit').onsubmit=e=>{e.preventDefault();const n=$('name').value.trim();if(!n){say('The page needs a name.');$('name').focus();return}save(n,$('text').value).catch(e=>{if(e&&e.code==409)e.message+='. Copy your text, then open the page again.';fail(e)})};
+$('text').oninput=()=>{localStorage['draft:'+now]=$('text').value};$('text').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key=='s'){e.preventDefault();$('edit').requestSubmit()}};
+$('leave').onclick=()=>{delete localStorage['draft:'+now];if(mark=='new'||!now){location.hash='';open()}else{editing(false);say('')}};$('change').onclick=()=>edit(now,body);$('back').onclick=()=>{location.hash=''};
+$('new').onclick=()=>{if(now)history.pushState(0,'','#');now='';mark='new';body='';side();edit('','')};
+$('undo').onclick=async()=>{try{const r=await(await ask('old',now)).json();edit(now,'');$('text').value=r.text;$('note').textContent='The earlier version. Save brings it back.'}catch(e){e&&e.code==404?say('There is no earlier version.'):fail(e)}};
+$('del').onclick=async()=>{const b=$('del');if(b.textContent=='Delete'){b.textContent='Really?';setTimeout(()=>b.textContent='Delete',4000);return}try{await ask('del',now,mark);location.hash='';await list();await open()}catch(e){fail(e)}b.textContent='Delete'};
+$('page').onchange=async e=>{const i=e.target.dataset.l;if(i==null)return;const l=body.split('\n');l[i]=l[i].replace(/\[[ xX]\]/,e.target.checked?'[x]':'[ ]');const t=l.join('\n');try{mark=(await(await ask('put',now,mark,t)).text()).trim();body=t;draw(t)}catch(x){fail(x);if(x&&x.code==409){await open();say('Somebody else had changed this page; it is up to date now. Tick again.')}else e.target.checked=!e.target.checked}};
+$('seek').onsubmit=async e=>{e.preventDefault();const w=$('word').value.trim();if(!w){found=null;side();return}try{found=await(await ask('find',w)).json();side()}catch(x){fail(x)}};$('word').oninput=()=>{if(!$('word').value){found=null;side()}};
+$('gate').onsubmit=e=>{e.preventDefault();key=localStorage.noteskey=$('key').value;start()};onhashchange=open;async function start(){try{await list();await open()}catch(e){fail(e)}}start()
+</script></html>

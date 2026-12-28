@@ -195,7 +195,7 @@ Everything in `/data` stays: files, settings, passwords, packages. The new versi
 
 The board becomes a node, over Wi-Fi. Several topics go through one `ros`, and `packages/ros/ros.h` does the same inside a C program. It has been tried with the original agent and with DDS at the other end, not yet with a complete ROS 2 installation. Messages have the fields that a small robot needs: `ros types` lists them.
 
-[What to build with it](docs/ideas.md) has more: an MQTT broker, a store that speaks the protocol of Redis, a chat room.
+[What to build with it](docs/ideas.md) has more: files from telephone to computer, notes, a page for the house, questions for a class, what is in the workshop, an MQTT broker, a store that speaks the protocol of Redis, a chat room.
 
 ## A desktop in the terminal
 Experimental, on the branch `desktop`. Type `desktop` on the USB console or over SSH (`ssh -t` when it is given as a command): windows, a dock and a mouse, made of characters in 256 colours, or in all colours when `COLORTERM` says so. No other cable and no program on the computer is needed.
@@ -232,7 +232,7 @@ There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM)
 | `Ctrl-P` | runs the program and draws the numbers it prints |
 | `Shift-F5` `F8` `Ctrl-O` | stop, change between text and output, the list of files |
 
-The Editor has the same keys, apart from those for running. In **Files** `c`, `x`, `v` copy, cut and paste a file or a folder, `r` gives another name, `f` makes a folder, `n` a file, and `d` twice deletes; a name that is taken gets `-2`, nothing is overwritten.
+The Editor has the same keys, apart from those for running. In **Files** `c`, `x`, `v` copy, cut and paste a file or a folder, `r` gives another name, `f` makes a folder, `n` a file, `t` opens a terminal there, and `d` twice deletes; a name that is taken gets `-2`, nothing is overwritten.
 
 **Monitor** lists the programs; `s` twice, or Stop, ends the chosen one.
 
@@ -321,7 +321,7 @@ When something breaks:
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
-- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `plot.sh` for `plot` and `pinout`, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`, `session.py` for sessions whose connection breaks, `daily.sh` for the commands of every day with backup and restore
+- `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 143 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `plot.sh` for `plot` and `pinout`, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`, `session.py` for sessions whose connection breaks, `daily.sh` for the commands of every day with backup and restore, `pages.py` for the packages with a page, in Chrome
 
 ## Build (Linux)
 Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.

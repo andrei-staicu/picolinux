@@ -26,8 +26,6 @@ int hostnamectl_main(int c, char **v)
 	char (*u)[65] = (void *)scratch; if (c > 2 && strstr(v[1], "hostname")) { char *a[] = { "hostname", v[2], NULL }; return by(a); } if (c > 1 && strcmp(v[1], "status")) return usage();
 	sys(NR_uname, u); pf(" Static hostname: %s\n         Chassis: a small board\nOperating System: PicoLinux " VERSION "\n          Kernel: Linux %s\n    Architecture: %s\n  Hardware Model: Raspberry Pi Pico 2 W\n", u[1], u[2], u[4]); return 0;
 }
-int lsb_main(int c, char **v)
-{ const char *k = c > 1 ? v[1] : "-a"; int brief = strchr(k, 's') != NULL; if (strchr(k, 'a') || strchr(k, 'i')) pf("%s%s\n", brief ? "" : "Distributor ID:\t", "PicoLinux"); if (strchr(k, 'a') || strchr(k, 'd')) pf("%sPicoLinux " VERSION "\n", brief ? "" : "Description:\t"); if (strchr(k, 'a') || strchr(k, 'r')) pf("%s" VERSION "\n", brief ? "" : "Release:\t"); return 0; }
 int journalctl_main(int c, char **v)	/* the log is what dmesg shows */
 {
 	const char *a[2] = { NULL, NULL }; u32 f = opts(&c, &v, "fn:u:exbkr", a), n = a[0] ? num(a[0], NULL) : 0; char *s = scratch + 1000, *w[] = { "sh", "-c", s, NULL }; const char *q;
