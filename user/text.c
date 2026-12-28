@@ -359,7 +359,11 @@ int cat_main(int c, char **v)
 			}
 			continue;
 		}
-		while ((k = sys(NR_read, rfd, scratch, 1024)) > 0) for (d = 0; d < k; d += w) if ((w = sys(NR_write, 1, scratch + d, k - d)) < 0) return fail("standard output", w);
+		if (isfile(1)) {	/* what comes slowly is written as it comes */
+			struct { int fd; short ev, re; } w1 = { rfd, 1, 0 }; int held = 0;
+			for (;;) { if (held && sys(NR_poll, &w1, 1, 100) == 0) { if ((w = gather(1, NULL, 0))) return fail("standard output", w); held = 0; } if ((k = sys(NR_read, rfd, scratch, 1024)) <= 0) break; if ((w = gather(1, scratch, k))) return fail("standard output", w); held = 1; }
+			if ((w = gather(1, NULL, 0))) return fail("standard output", w);
+		} else while ((k = sys(NR_read, rfd, scratch, 1024)) > 0) for (d = 0; d < k; d += w) if ((w = sys(NR_write, 1, scratch + d, k - d)) < 0) return fail("standard output", w);
 		if (k < 0) ret = fail(c ? v[i - 1] : "standard input", k);
 	}
 	return ret;

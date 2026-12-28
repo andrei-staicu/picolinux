@@ -77,6 +77,7 @@ int fail(const char *what, long err);	/* "command: what: reason" on standard err
 int bad(const char *msg);		/* "command: msg"; always 1 */
 int usage(void);			/* from the table of commands, on standard error; always 1 */
 extern const char *me;			/* the command's name */
+int isfile(int fd); long gather(int fd, const char *p, u32 n);
 extern u8 ofd;				/* where the buffered output goes */
 /* Options: letters of `set`, with "x:" for one that takes a value. Returns a bit for each letter, in
  * order; values land in val[]. c and v are left at the operands. */

@@ -829,7 +829,7 @@ static int data_write(struct mtd_info *m, loff_t to, size_t len, size_t *done, c
 
 	mutex_lock(&cmd_lock);
 	for (; len && !ret; len -= n, b += n, o += n, *done += ret ? 0 : n) {
-		n = min_t(u32, len, 256 - (o & 255));
+		n = !(o & 255) && len > 256 && (u32)b >= 0x20000000 ? min_t(u32, len & ~255, SECTOR) : min_t(u32, len, 256 - (o & 255));
 		ret = flash_op(CMD_PROG, o, (u32)b, n);
 	}
 	mutex_unlock(&cmd_lock);

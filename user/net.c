@@ -216,6 +216,7 @@ static void progress(const char *name, u32 got, u32 want, u32 t0)
 	if (want) pf("%3u%%  ", want > 100000 ? got / (want / 100) : got * 100 / want);
 	pf("%u KB  %u KB/s\033[K", (got + 1023) / 1024, t ? got / t * 10 / 1024 : 0); flush(); ofd = 1;
 }
+static long body(int fd, const char *p, long n) { static signed char f = -1; long r; if (f < 0) f = isfile(fd); if (f) return gather(fd, p, n); return !p || (r = sys(NR_write, fd, p, n)) == n ? 0 : r < 0 ? r : -28; }
 int wget_main(int c, char **v)
 {
 	char *const url = scratch + 1024, *b = scratch, *big = NULL, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
@@ -271,10 +272,10 @@ again:
 	bar = !quiet && out != 1 && term(2, NULL);
 	t0 = last = seconds10();
 	for (p = q, r = b + n - q, idle = 0, b = scratch; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear1(fd, b, 1000, line)) {
-		idle = r ? 0 : idle + 1; got += r; if (r && (n = sys(NR_write, out, p, r)) != r) { fail(out == 1 ? "standard output" : name, n < 0 ? n : 28); hang(fd); return 3; }
+		idle = r ? 0 : idle + 1; got += r; if (r && (n = body(out, p, r))) { fail(out == 1 ? "standard output" : name, n); hang(fd); return 3; }
 		if (bar && seconds10() - last >= 5) last = seconds10(), progress(name, got, want, t0);
 	}
-	hang(fd);
+	hang(fd); if ((n = body(out, NULL, 0))) return fail(name ? name : "standard output", n) + 2;
 	if (bar) progress(name, got, want, t0), sys(NR_write, 2, "\n", 1);
 	if (!quiet && !curl && out != 1) { flush(); ofd = 2; pf("'%s' saved [%u]\n", name, got); flush(); ofd = 1; }
 	return want && got != want ? bad("the transfer ended early") + 3 : 0;

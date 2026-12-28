@@ -66,7 +66,9 @@ static int flash_job(uint32_t cmd)
 	if ((off < 0x200000u || off >= 0x3f0000u) && (off < STAGE || off >= STAGE + sizeof(struct stage)))
 		return -22;		/* never touch the system itself */
 	while (!mbx->parked) tight_loop_contents();
-	if (cmd == CMD_PROG) {
+	bool whole = cmd == CMD_PROG && mbx->a2 > FLASH_PAGE_SIZE;	/* pages of Linux, up to 4 KB, as they are */
+	if (whole && (off != base || mbx->a2 > FLASH_SECTOR_SIZE || mbx->a2 % FLASH_PAGE_SIZE || mbx->a1 < SRAM_BASE)) return -22;
+	if (cmd == CMD_PROG && !whole) {
 		memset(page, 0xff, sizeof page);
 		memcpy(page + off - base, (void *)mbx->a1, mbx->a2);
 	}
@@ -75,7 +77,7 @@ static int flash_job(uint32_t cmd)
 	if (cmd == CMD_ERASE)
 		flash_range_erase(off, len);
 	else
-		flash_range_program(base, page, FLASH_PAGE_SIZE);
+		flash_range_program(base, whole ? (const uint8_t *)mbx->a1 : page, whole ? mbx->a2 : FLASH_PAGE_SIZE);
 	restore_interrupts(irq);
 	if (cmd == CMD_ERASE) {
 		for (i = 0; i < len; i += 4)
@@ -83,7 +85,7 @@ static int flash_job(uint32_t cmd)
 				return -5;
 		return 0;
 	}
-	return memcmp((void *)(XIP_BASE + off), page + off - base, mbx->a2) ? -5 : 0;
+	return memcmp((void *)(XIP_BASE + off), whole ? (const uint8_t *)mbx->a1 : page + off - base, mbx->a2) ? -5 : 0;
 }
 
 static void output(void);
