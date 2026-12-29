@@ -1,6 +1,6 @@
 # What to build with it
 
-A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power from any USB port and is always on. These applications are in [`packages/`](../packages), small enough to read in one sitting. They were tested in the simulator, with the tools named here at the other end.
+A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power from any USB port and is always on. These applications are in [`packages/`](../packages), small enough to read in one sitting. They were tested in the simulator, with the tools named here at the other end. On a real board all of them install, and `kv`, `mqttd`, `chat`, `drop` and `notes` were used over Wi-Fi; `lookout`, `quiz`, `panel`, `rover`, `ros` and `homeassistant` have not run there yet.
 
 | Application | What it is | In flash | RAM while it runs |
 |---|---|---|---|
