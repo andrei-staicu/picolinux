@@ -153,7 +153,7 @@ static int format(struct sink *s, const char *f, va_list ap, int dbl)
 		case 'u': case 'x': case 'X': case 'o': case 'p': { u64 v; if (*f == 'p') l = 0, alt = 1; v = l > 1 ? va_arg(ap, u64) : va_arg(ap, u32); sign = 0; n = digits(b + 68, v, *f == 'u' ? 10 : *f == 'o' ? 8 : 16, *f == 'X'); t = b + 68 - n; if (alt && (v || *f == 'p') && *f != 'u') pre = *f == 'o' ? "0" : *f == 'X' ? "0X" : "0x"; if (prec == 0 && !v) n = 0; break; }
 		case 'c': b[0] = va_arg(ap, int); n = 1; sign = 0; prec = -1; break;
 		case 's': t = va_arg(ap, char *); if (!t) t = dbl & 2 ? "" : "(null)"; for (n = 0; (prec < 0 || n < prec) && t[n]; n++) ; sign = 0; prec = -1; zero = 0; break;
-		case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': { double v; if (dbl & 1) v = va_arg(ap, double); else { union { u32 u; float f; } x; x.u = va_arg(ap, u32); v = x.f; } if (v < 0 || (v == 0 && 1 / v < 0)) sign = '-', v = -v; n = floating(b, v, prec < 0 ? 6 : prec, *f); prec = -1; break; }
+		case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'k': { double v; if (dbl & 1) v = va_arg(ap, double); else { union { u32 u; float f; } x; x.u = va_arg(ap, u32); v = x.f; } if (v < 0 || (v == 0 && 1 / v < 0)) sign = '-', v = -v; n = floating(b, v, prec < 0 ? 6 : prec, *f == 'k' ? 'g' : *f); prec = -1; if (*f == 'k') { for (i = 0; i < n && isdigit(b[i]); i++) ; if (i == n) b[n++] = '.', b[n++] = '0'; } break; }	/* %k is PicoLyne's: a fraction shows that it is one, 2.0 */
 		case '%': put(s, '%'); continue;
 		case 0: return s->n;
 		default: put(s, '%'); put(s, *f); continue;

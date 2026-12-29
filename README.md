@@ -6,9 +6,9 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
-> **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, updates over the network, and a network of the board's own with a Mac as its guest. Still to be tried on real hardware: things wired to the pins, power cuts, the packages, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
+> **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. Still to be tried on real hardware: things wired to the pins, power cuts, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
-Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.7):
+Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 
 | | |
 |---|---|
@@ -17,6 +17,8 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.7):
 | from the board, to the board | up to 157 KB/s, up to 124 KB/s; about 55 in the first seconds after a start |
 | the same in the board's own network | 137 to 157 KB/s, 58 to 75 KB/s |
 | a page from the board | 81 ms |
+| 200 KB to `drop` in the browser's way, and back | 3.9 s, 1.1 s |
+| 200 requests to `kv` in one go | 0.04 s |
 | starting a command | 6.2 ms |
 | writing and reading flash | 243 KB/s, 4.8 MB/s |
 | Wikipedia's main page as text, over https | 8.6 s |
