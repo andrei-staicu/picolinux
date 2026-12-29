@@ -228,19 +228,19 @@ int manual(const char *name);	/* pack.c */
 static int own_word(const char *n, const char *l) { const char *p = l; u32 k = strlen(n); while ((p = strstr(p, n))) { if (p > l && p[-1] == ' ' && p[k] == ' ') return 1; p++; } return 0; }
 int man_main(int c, char **v)
 {
-	const struct applet *a; const char *h, *w, *n; int p[2], pid = 0, st; if (c < 2) { ps("What manual page do you want?\nFor example, try 'man ls'; 'help' lists the commands, 'man -k WORD' searches.\n"); return 1; }
+	const struct applet *a; const char *h = NULL, *w, *n; int p[2], pid = 0, st; struct stat64 there_; if (c < 2) { ps("What manual page do you want?\nFor example, try 'man ls'; 'help' lists the commands, 'man -k WORD' searches.\n"); return 1; }
 	if (!strcmp(v[1], "-k") || me[0] == 'a') {	/* apropos */
 		int hits = 0; const char *x = v[c - 1]; for (a = applets; a->name; a++) { n = APP_NAME(a); if (*n == 2 || n[strlen(n) + 1] == 1) continue; h = helptext(a, &w); if (strstr(n, x) || strstr(w, x)) pf("%s - %s\n", n, w), hits++; }
 		if (!hits) pf("%s: nothing appropriate\n", x); return !hits;
 	}
 	if (c > 2 && v[1][0] >= '0' && v[1][0] <= '9') v++;
-	n = v[1]; if (!command(n) && own_word(n, " cd pwd exit export set unset wait source read shift break continue return eval exec type command history local umask logout alias unalias jobs fg bg trap let readonly declare getopts if for while case ")) n = "sh"; if (!(a = command(n)) || n[0] == 2) { pf("No manual entry for %s\n", n); return 16; }
+	n = v[1]; if (!command(n) && own_word(n, " cd pwd exit export set unset wait source read shift break continue return eval exec type command history local umask logout alias unalias jobs fg bg trap let readonly declare getopts if for while case ")) n = "sh"; if (!(a = command(n)) && own_word(n, " desktop codelyne ") && sys(NR_stat64, "/bin/desktop", &there_) >= 0) ;	/* a program of its own, with a page */ else if (!a || n[0] == 2) { pf("No manual entry for %s\n", n); return 16; }
 	if (width(1) && term(0, NULL) && sys(NR_pipe2, p, 02000000) >= 0) {	/* page by page */
 		const char *l[] = { "less", NULL }; if (!(pid = vfork())) { sys(NR_dup2, p[0], 0); sys(NR_execve, "/bin/less", l, environ); sys(NR_exit, 127); }
 		sys(NR_close, p[0]); ofd = p[1]; { u32 sa[5] = { 1 }; sys(NR_sigaction, 13, sa, 0, 8); }
 	}
-	h = helptext(a, &w); pf("\033[1mNAME\033[0m\n    %s - %s\n\n\033[1mSYNOPSIS\033[0m\n    %s ", n, w, n); while (h < w - 1) pc(*h++);
-	ps("\n\n\033[1mDESCRIPTION\033[0m\n"); if (!manual(n)) ps(a->fn + (long)&a->fn == (long)sh_main ? shhelp + 2 : "    There is not more to it.\n"); flush();
+	if (!a) w = "windows in the terminal, and an editor for programs"; else h = helptext(a, &w); pf("\033[1mNAME\033[0m\n    %s - %s\n\n\033[1mSYNOPSIS\033[0m\n    %s ", n, w, n); while (a && h < w - 1) pc(*h++);
+	ps("\n\n\033[1mDESCRIPTION\033[0m\n"); if (!manual(n)) ps(a && a->fn + (long)&a->fn == (long)sh_main ? shhelp + 2 : "    There is not more to it.\n"); flush();
 	if (pid > 0) { sys(NR_close, p[1]); ofd = 1; while (sys(NR_wait4, pid, &st, 0, 0) == -4) ; }
 	return 0;
 }
