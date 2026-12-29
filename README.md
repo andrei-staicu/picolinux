@@ -67,10 +67,10 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 <p align="center"><img src="docs/logo/story.svg" width="520" alt="A bead jumps out of a raspberry and lands on a penguin's flipper"><br><i>One small piece of the raspberry is enough for a whole Linux. The bead is also the one that surfs in the logo of <a href="picolyne/README.md">PicoLyne</a>, its language.</i></p>
 
 ## Install (macOS, Linux, Windows)
-Download `picolinux.uf2`, or `picolinux-desktop.uf2` for the one with the desktop, from the [releases](https://github.com/andrei-staicu/picolinux/releases). There is nothing to install on your computer: the board shows up as a USB drive, and the system is one file.
+Download `picolinux.zip`, or `picolinux-desktop.zip` for the one with the desktop, from the [releases](https://github.com/andrei-staicu/picolinux/releases), and unpack it: inside is one `.uf2` file. There is nothing to install on your computer: the board shows up as a USB drive, and the system is that one file.
 
 1. Hold BOOTSEL, plug the board in, let go. A drive called `RP2350` appears.
-2. Copy the file to it. The board restarts by itself, and the drive disappears.
+2. Copy the `.uf2` file to it. The board restarts by itself, and the drive disappears.
 3. Open the console on the same cable, then press Enter:
 
 | | copy the file | open the console | leave it |
