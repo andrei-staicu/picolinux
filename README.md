@@ -24,7 +24,7 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *Part of the idea comes from Apollo: in 1969 two computers with [2048 words of memory and 36 864 words of programs](https://www.righto.com/2019/01/inside-apollo-guidance-computers-core.html) each, about 4 KB and 72 KB, flew with Apollo 11 to the Moon. This board has 130 times that memory, so a whole Linux should fit. The picture is the package [`apollo`](packages/apollo), run on a real board; the free memory in it is measured at that moment.*
 
-> **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
+> **Public beta.** It runs on a real Pico 2 W since 28 December 2026, but on only one board so far: expect rough edges, and please report them (versions up to 1.12 do not start on real hardware). Used so far on that board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
 Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 
@@ -67,10 +67,10 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 <p align="center"><img src="docs/logo/story.svg" width="520" alt="A bead jumps out of a raspberry and lands on a penguin's flipper"><br><i>One small piece of the raspberry is enough for a whole Linux. The bead is also the one that surfs in the logo of <a href="picolyne/README.md">PicoLyne</a>, its language.</i></p>
 
 ## Install (macOS, Linux, Windows)
-There is nothing to install on your computer: the board shows up as a USB drive, and the system is one file.
+Download `picolinux.uf2`, or `picolinux-desktop.uf2` for the one with the desktop, from the [releases](https://github.com/andrei-staicu/picolinux/releases). There is nothing to install on your computer: the board shows up as a USB drive, and the system is one file.
 
 1. Hold BOOTSEL, plug the board in, let go. A drive called `RP2350` appears.
-2. Copy `picolinux.uf2` to it, or `picolinux-desktop.uf2` for the one with the desktop. The board restarts by itself, and the drive disappears.
+2. Copy the file to it. The board restarts by itself, and the drive disappears.
 3. Open the console on the same cable, then press Enter:
 
 | | copy the file | open the console | leave it |
@@ -225,6 +225,8 @@ New boards all start as `pico.local`, so name them one after another.
 ### A new version of the system
     sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
     ssh root@pico.local update - < picolinux.up           # from another computer; `update -n FILE` only looks
+
+The `.up` files are in the [releases](https://github.com/andrei-staicu/picolinux/releases) too: `picolinux.up`, and `picolinux-desktop.up` for the image with the desktop. While the project is in beta, 1.13.**1** repairs mistakes and 1.**14** brings new things; PicoLyne has the number of the PicoLinux it comes with.
 
 Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/sign.py`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
 
