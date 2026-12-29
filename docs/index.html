@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>PicoLinux</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A real Linux for the Raspberry Pi Pico 2 W, in 520 KB of RAM. Download it, copy one file, and log in.">
+<meta property="og:title" content="PicoLinux"><meta property="og:type" content="website">
+<meta property="og:description" content="A real Linux in 520 KB of RAM, on an unmodified Raspberry Pi Pico 2 W.">
+<meta property="og:url" content="https://andrei-staicu.github.io/picolinux/">
+<meta property="og:image" content="https://andrei-staicu.github.io/picolinux/site/card.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo/icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Jersey;src:url(site/jersey.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Figtree;src:url(site/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+@font-face{font-family:Mono;src:url(site/mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+:root{color-scheme:light;--berry:#c4004f;--deep:#8f0040;--plum:#3a0d24;--blush:#ffdbe7;--leaf:#0a7f52;--mint:#7df0b3;--beak:#ffb12b}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:#fff;color:var(--plum);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Jersey,system-ui,sans-serif;font-weight:400;line-height:.95;margin:0;text-wrap:balance}
+h2{font-size:clamp(42px,5.6vw,66px)}h3{font-size:20px;line-height:1.3;margin:0}p{margin:0;max-width:62ch}a{color:inherit}
+img,video{display:block;max-width:100%;height:auto}code,pre{font-family:Mono,ui-monospace,monospace;font-size:.88em}
+.in{max-width:1180px;margin:auto;padding-inline:24px}section{padding-block:clamp(64px,9vw,112px)}
+:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.hero{background:var(--berry);color:#fff;padding:0;overflow:hidden}
+nav{display:flex;align-items:center;gap:8px 28px;padding-block:20px;flex-wrap:wrap}nav a{text-decoration:none;font-weight:600;padding-block:10px}nav a:hover{text-decoration:underline;text-underline-offset:5px}
+nav .brand{display:flex;align-items:center;gap:12px;font:400 38px/1 Jersey;margin-right:auto}nav .brand img{width:44px}
+.lead{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px 56px;align-items:end;padding-block:clamp(28px,5vw,60px) 44px}
+h1{font-size:clamp(62px,9.4vw,122px);line-height:.86}.lead p{font-size:20px;line-height:1.5}
+.get{display:flex;flex-wrap:wrap;gap:14px;margin-top:26px}
+.btn{display:inline-flex;flex-direction:column;justify-content:center;min-height:62px;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:700;font-size:18px;line-height:1.25;background:#fff;color:var(--deep);box-shadow:0 5px 0 var(--plum);transition:transform .08s,box-shadow .08s}
+.btn small{font-weight:500;font-size:14px}.btn:hover{transform:translateY(2px);box-shadow:0 3px 0 var(--plum)}.btn:active{transform:translateY(5px);box-shadow:none}
+.btn.two{background:var(--plum);color:#fff;box-shadow:0 5px 0 #1d0411}
+.stage{position:relative;padding-left:9%}
+.screen{border:10px solid var(--plum);border-bottom:0;border-radius:16px 16px 0 0;overflow:hidden;background:#1c1c1c;}.screen img{width:100%}
+.stage .tux{position:absolute;right:5%;width:clamp(64px,9vw,104px);bottom:calc(100% - 9px)}
+.stage .pico{position:absolute;left:-3%;bottom:4%;width:clamp(190px,37vw,430px);filter:drop-shadow(0 16px 14px rgba(29,4,17,.55))}
+@media(min-width:1101px){.stage .tux{right:auto;left:43%}}@media(max-width:1100px){.lead{padding-bottom:112px}}@media(max-width:760px){.lead{grid-template-columns:minmax(0,1fr)}.stage{padding-left:0}.stage .pico{left:-8%;bottom:-3%}.stage .tux{right:3%}nav .brand{width:100%}}
+</style>
+<header class="hero"><div class="in">
+<nav><a class="brand" href="#"><img src="logo/symbol.svg" alt="">PicoLinux</a><a href="#install">Install</a><a href="#picolyne">PicoLyne</a><a href="https://github.com/andrei-staicu/picolinux#readme">Manual</a><a href="https://github.com/andrei-staicu/picolinux">Code</a></nav>
+<div class="lead"><h1>A real Linux in 520 KB of RAM</h1>
+<div><p>PicoLinux runs on a plain Raspberry Pi Pico 2 W. No added memory, no SD card: only the board and its USB cable.</p>
+<div class="get"><a class="btn" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.13.0/picolinux-desktop.zip">Download with desktop<small>the one in the picture, 1.3 MB</small></a><a class="btn two" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.13.0/picolinux.zip">Download PicoLinux<small>terminal only, 1.3 MB</small></a></div></div></div>
+<div class="stage"><img class="tux" src="logo/symbol.svg" alt=""><div class="screen"><img src="desktop.png" width="1200" height="680" alt="The PicoLinux desktop: a pixel raspberry above a dock with ten applications, drawn in a terminal"></div><img class="pico" src="pico-2-w.png" width="536" height="363" alt="A Raspberry Pi Pico 2 W, a green board of 51 by 21 millimetres"></div>
+</div></header>
+
+<style>
+.beta{background:var(--beak);padding-block:20px}.beta p{max-width:none;font-weight:500}
+.mem .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:40px 72px;align-items:center}
+.mem p{margin-top:20px}#cells{display:grid;grid-template-columns:repeat(13,1fr);gap:5px}
+#cells i{aspect-ratio:1;background:var(--blush);border-radius:2px}#cells .a{background:var(--plum)}#cells .f{background:var(--berry)}
+.key{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:18px;font-size:16px}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:2px;margin-right:9px;vertical-align:-1px;background:var(--c)}
+@media(max-width:820px){.mem .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="beta"><div class="in"><p><b>Public beta, version 1.13.0.</b> It works on a real board, but on only one so far. If yours behaves differently, please <a href="https://github.com/andrei-staicu/picolinux/issues">open an issue</a>.</p></div></div>
+<section class="mem"><div class="in"><div><h2>130 times the memory of Apollo 11’s computer</h2>
+<p>In 1969 a guidance computer with about 4 KB of working memory helped people land on the Moon. That is one square here. This little board has 130 of them, so a whole Linux should fit.</p>
+<p>It does, and 296 KB are still free after the start.</p></div>
+<div><div id="cells" role="img" aria-label="130 squares of 4 KB: one is the memory of an Apollo guidance computer, 74 are free after the start"></div>
+<div class="key"><span style="--c:var(--plum)">one Apollo computer</span><span style="--c:var(--berry)">free for you</span><span style="--c:var(--blush)">used by the system</span></div></div></div></section>
+
+<style>
+.does{background:var(--plum);color:#fff}.does .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 72px;align-items:end;margin-bottom:44px}
+.row{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px max(24px,calc((100vw - 1132px)/2)) 22px;scroll-padding-inline:max(24px,calc((100vw - 1132px)/2));scrollbar-color:var(--berry) transparent}
+.row figure{flex:none;width:min(760px,84vw);margin:0;scroll-snap-align:start}.row .pic{background:#000;border-radius:10px;overflow:hidden;aspect-ratio:1.62;display:grid;align-items:center}.row img{width:100%}
+figcaption{margin-top:16px;color:#ffdbe7;max-width:56ch}figcaption b{display:block;color:#fff;font-size:19px}
+.arrows{display:flex;gap:10px;margin-top:6px}.arrows button{width:48px;height:48px;border:0;border-radius:6px;background:var(--berry);color:#fff;font:400 34px/1 Jersey;cursor:pointer}.arrows button:hover{background:#e00a63}
+@media(max-width:760px){.does .top{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="does"><div class="in top"><h2>It behaves like the Linux you know</h2><p>More than 200 commands, users and passwords, Wi-Fi, SSH, scheduled jobs and packages. These pictures were recorded on the board itself.</p></div>
+<div class="row" id="row" tabindex="0" aria-label="Screens of PicoLinux">
+<figure><div class="pic"><img src="windows.png" loading="lazy" alt="Three windows: a system monitor, a terminal and the file manager"></div><figcaption><b>Windows and a mouse</b>The desktop is drawn out of characters, so it opens in any terminal, over SSH too.</figcaption></figure>
+<figure><div class="pic"><img src="session.png" loading="lazy" alt="A terminal session with free, df, ls and ps"></div><figcaption><b>A shell with the usual tools</b>History, completion, pipes and scripts, with nano, vi, awk and a C compiler.</figcaption></figure>
+<figure><div class="pic"><img src="weblyne.png" loading="lazy" alt="The site of the Linux kernel in the text browser WebLyne"></div><figcaption><b>A small web browser</b>WebLyne reads real https pages, here the site of the Linux kernel.</figcaption></figure>
+<figure><div class="pic"><img src="pinout.png" loading="lazy" alt="A map of all the pins of the board in the terminal"></div><figcaption><b>The pins, always at hand</b>The command pinout shows what every pin can do.</figcaption></figure>
+</div><div class="in arrows"><button id="prev" aria-label="Previous picture">&lt;</button><button id="next" aria-label="Next picture">&gt;</button></div></section>
+
+<style>
+.inst{background:var(--blush)}.inst .in>p{margin-top:16px}
+.os{display:flex;flex-wrap:wrap;gap:8px;margin:34px 0 28px}.os button{min-height:48px;padding:8px 22px;border:2px solid var(--plum);border-radius:6px;background:transparent;color:var(--plum);font:700 17px Figtree;cursor:pointer}.os [aria-pressed=true]{background:var(--plum);color:#fff}
+.steps{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px}.steps li{counter-increment:s}
+.steps li::before{content:counter(s);display:block;font:400 84px/.8 Jersey;color:var(--berry);margin-bottom:12px}.steps p{margin-top:8px}
+.cmd{display:flex;align-items:center;gap:10px;margin-top:14px;background:var(--plum);color:#fff;border-radius:6px;padding:4px 4px 4px 16px}.cmd code{flex:1;overflow-wrap:anywhere;padding-block:8px}.cmd button{min-height:44px;padding:0 14px;border:0;border-radius:4px;background:var(--berry);color:#fff;font:700 15px Figtree;cursor:pointer}
+.then{margin-top:44px;padding-top:26px;border-top:2px solid var(--plum);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px}
+@media(max-width:820px){.steps,.then{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="inst" id="install"><div class="in"><h2>Three steps, nothing to install on your computer</h2>
+<p>The board appears as a USB drive, and the whole system is one file.</p>
+<div class="os" id="os"><button data-o="mac" aria-pressed="true">macOS</button><button data-o="win" aria-pressed="false">Windows</button><button data-o="lin" aria-pressed="false">Linux</button></div>
+<ol class="steps"><li><h3>Download and unpack</h3><p>Take <a href="https://github.com/andrei-staicu/picolinux/releases/download/v1.13.0/picolinux-desktop.zip">the one with the desktop</a> or <a href="https://github.com/andrei-staicu/picolinux/releases/download/v1.13.0/picolinux.zip">the plain one</a>. Inside is a file that ends in <code>.uf2</code>.</p></li>
+<li><h3>Copy it to the board</h3><p>Hold the BOOTSEL button, plug the board in, let go. <span id="copy">A drive called RP2350 appears on the desktop or in Finder.</span> Copy the file there; the board restarts by itself.</p></li>
+<li><h3>Say hello</h3><p id="open">Open Terminal, run this and press Enter.</p><div class="cmd" id="box"><code id="cmd">screen /dev/cu.usbmodem*</code><button id="cp">Copy</button></div></li></ol>
+<div class="then"><p><b>Connect it to your Wi-Fi.</b> After that no cable is needed: <code>ssh root@pico.local</code>. The <a href="https://github.com/andrei-staicu/picolinux#readme">manual</a> shows how, and what to do if the name is not found.</p><p><b>Tried from macOS so far.</b> For Windows and Linux these are the usual steps for such a board. Tell us if one of them needs a better explanation.</p></div></div></section>
+
+<style>
+.up .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:36px 64px;align-items:center}.up p{margin-top:20px}.up video{width:100%;border-radius:10px;background:#000}
+@media(max-width:820px){.up .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="up"><div class="in"><div><h2>A new version in 42 seconds, over Wi-Fi</h2><p>One command sends it. The board checks the file and its signature, restarts, and keeps your files and settings.</p><p>Recorded on a real board; only the waiting is shortened.</p></div><video id="film" src="site/update.mp4" poster="site/update.png" width="944" height="596" muted loop playsinline controls preload="metadata" aria-label="A terminal: one command updates PicoLinux from 1.12.10 to 1.13.0 in 42 seconds"></video></div></section>
+
+<style>
+.lyne{background:var(--leaf);color:#fff}.lyne .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:40px 64px;align-items:center}
+.lyne .who{display:flex;align-items:center;gap:18px}.lyne .who img{width:clamp(84px,11vw,132px)}.lyne p{margin-top:20px}.lyne .btn{margin-top:30px;color:var(--leaf)}
+.lyne pre{margin:0;padding:clamp(20px,3vw,34px);background:#06261a;border-radius:10px;overflow-x:auto;font-size:clamp(14px,1.5vw,17px);line-height:1.75}.lyne pre b{color:#ff8fb3;font-weight:600}.lyne pre i{color:#8fb8a5;font-style:normal}.lyne pre u{color:var(--mint);text-decoration:none}
+@media(max-width:820px){.lyne .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="lyne" id="picolyne"><div class="in"><div><div class="who"><img src="site/picolyne.svg" alt=""><h2>PicoLyne, its own language</h2></div>
+<p>It reads like Python, and the board itself turns it into machine code in a few hundredths of a second. Timers, buttons and web requests are part of the language.</p><p>It comes with PicoLinux: type <code>picolyne</code> and start.</p>
+<a class="btn" href="https://github.com/andrei-staicu/picolyne">Learn PicoLyne</a></div>
+<pre><code><i># the light blinks; the button makes it faster</i>
+speed = <u>500</u>
+
+<b>every</b> speed <b>ms</b>:
+    led toggle
+
+<b>when</b> button:
+    speed = speed // <u>2</u> <b>if</b> speed &gt; <u>50</u> <b>else</b> <u>500</u>
+    print <u>"now every {speed} ms"</u>
+
+<i># a web page with the temperature</i>
+<b>when request</b> <u>"/"</u>:
+    reply <u>"&lt;h1&gt;{temp():.1f} C&lt;/h1&gt;"</u></code></pre></div></section>
+
+<style>
+.end{background:var(--berry);color:#fff;text-align:center}.end .get{justify-content:center;margin-top:34px}
+footer{background:var(--plum);color:var(--blush);padding-block:44px;font-size:15px}footer .in{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px 72px}footer p+p{margin-top:12px}footer p{max-width:72ch}
+footer ul{list-style:none;margin:0;padding:0}footer li a{display:inline-block;padding-block:7px}@media(max-width:760px){footer .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="end"><div class="in"><h2>Have a Pico 2 W in a drawer?</h2><div class="get"><a class="btn" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.13.0/picolinux-desktop.zip">Download with desktop</a><a class="btn two" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.13.0/picolinux.zip">Download PicoLinux</a></div></div></section>
+<footer><div class="in"><div><p>PicoLinux and PicoLyne are created by <a href="https://github.com/andrei-staicu">Andrei-Alexandru Staicu</a>. Much of the code was written with an AI assistant, Claude. Free software, GPL-2.0.</p>
+<p>Built on the Linux kernel by Linus Torvalds and its many authors. Photo of the board: Raspberry Pi Ltd, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, margins cut off. PicoLinux is not made or endorsed by Raspberry Pi Ltd; Raspberry Pi is a trademark of theirs.</p></div>
+<ul><li><a href="https://github.com/andrei-staicu/picolinux">PicoLinux on GitHub</a></li><li><a href="https://github.com/andrei-staicu/picolyne">PicoLyne on GitHub</a></li><li><a href="https://github.com/andrei-staicu/picolinux/releases">All downloads and updates</a></li><li><a href="https://github.com/andrei-staicu/picolinux/issues">Report a problem</a></li></ul></div></footer>
+
+<script>{
+const $=i=>document.getElementById(i);
+$('cells').innerHTML=Array.from({length:130},(_,i)=>`<i class="${i?i<56?'':'f':'a'}"></i>`).join('');
+const OS={mac:['A drive called RP2350 appears on the desktop or in Finder.','Open Terminal, run this and press Enter.','screen /dev/cu.usbmodem*'],
+win:['A drive called RP2350 appears in Explorer.','Open PuTTY, choose Serial and the COM port that Device Manager shows under Ports, then press Enter.',''],
+lin:['A drive called RP2350 appears in your file manager.','Open a terminal, run this and press Enter.','screen /dev/ttyACM0']};
+const pick=o=>{const[a,b,c]=OS[o];$('copy').textContent=a;$('open').textContent=b;$('cmd').textContent=c;$('box').style.display=c?'':'none';for(const e of $('os').children)e.setAttribute('aria-pressed',e.dataset.o===o)};
+$('os').onclick=e=>e.target.dataset.o&&pick(e.target.dataset.o);
+const ua=navigator.userAgent;pick(/Windows/.test(ua)?'win':/Linux|X11/.test(ua)&&!/Android/.test(ua)?'lin':'mac');
+$('cp').onclick=()=>navigator.clipboard.writeText($('cmd').textContent).then(()=>{$('cp').textContent='Copied';setTimeout(()=>$('cp').textContent='Copy',1500)},()=>{});
+const go=d=>{const r=$('row');r.scrollBy({left:d*(r.children[0].offsetWidth+20),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})};
+$('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)new IntersectionObserver(([e])=>e.isIntersecting?$('film').play().catch(()=>{}):$('film').pause(),{threshold:.5}).observe($('film'));
+}</script></body></html>
