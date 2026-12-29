@@ -17,6 +17,7 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
 | [`poll`](../packages/poll) | a question for a class or a meeting: telephones answer, the bars grow on the big screen, the results stay as a table | 14 KB | nothing in between |
 | [`stock`](../packages/stock) | what is in the workshop, where it lies, how many there are, what has to be bought; one table for any spreadsheet | 14 KB | nothing in between |
 | [`rover`](../packages/rover) | a base with two wheels, driven from a telephone, over the network or by ROS 2, see [robots](robots.md) | 16 KB | 80 KB |
+| [`apollo`](../packages/apollo) | this board beside the computer that landed on the Moon | 1 KB | |
 | [`life`](../packages/life), [`cowsay`](../packages/cowsay) | the usual ones | 1 KB | |
 
 ![The station in a browser](station.png)

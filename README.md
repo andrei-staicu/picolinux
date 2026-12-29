@@ -20,6 +20,10 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *A new version over Wi-Fi: one command, 42 seconds on a real board. The board checks the file and its signature, restarts, and keeps your files and settings. Recorded in a terminal; only the waiting is shortened.*
 
+![This board beside the Apollo Guidance Computer](docs/apollo.png)
+
+*Part of the idea comes from Apollo: in 1969 two computers with [2048 words of memory and 36 864 words of programs](https://www.righto.com/2019/01/inside-apollo-guidance-computers-core.html) each, about 4 KB and 72 KB, flew with Apollo 11 to the Moon. This board has 130 times that memory, so a whole Linux should fit. The picture is the package [`apollo`](packages/apollo), run on a real board; the free memory in it is measured at that moment.*
+
 > **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
 Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
@@ -62,10 +66,20 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 
 <p align="center"><img src="docs/logo/story.svg" width="520" alt="A bead jumps out of a raspberry and lands on a penguin's flipper"><br><i>One small piece of the raspberry is enough for a whole Linux. The bead is also the one that surfs in the logo of <a href="picolyne/README.md">PicoLyne</a>, its language.</i></p>
 
-## Install (macOS shown)
+## Install (macOS, Linux, Windows)
+There is nothing to install on your computer: the board shows up as a USB drive, and the system is one file.
+
 1. Hold BOOTSEL, plug the board in, let go. A drive called `RP2350` appears.
-2. Copy `picolinux.uf2` to it, or `picolinux-desktop.uf2` for the one with the desktop. The board restarts by itself.
-3. In Terminal: `screen /dev/cu.usbmodem*`, then press Enter. To leave: Ctrl-A, K, Y.
+2. Copy `picolinux.uf2` to it, or `picolinux-desktop.uf2` for the one with the desktop. The board restarts by itself, and the drive disappears.
+3. Open the console on the same cable, then press Enter:
+
+| | copy the file | open the console | leave it |
+|---|---|---|---|
+| macOS | in Finder, or `cp picolinux.uf2 /Volumes/RP2350/` | `screen /dev/cu.usbmodem*` | Ctrl-A, K, Y |
+| Linux | in the file manager, or `cp picolinux.uf2 /media/$USER/RP2350/` (Fedora, Arch: `/run/media/$USER/RP2350/`) | `screen /dev/ttyACM0` | Ctrl-A, K, Y |
+| Windows 10, 11 | in Explorer | [PuTTY](https://www.chiark.greenend.org.uk/~sgtatham/putty/): Serial, the `COM` port that the Device Manager shows under "Ports" | close the window |
+
+On Linux, "Permission denied" means that your user may not use serial ports yet: `sudo usermod -aG dialout $USER` (Arch: `uucp`), then log in again. Once the board is on your Wi-Fi, no cable is needed: `ssh root@pico.local` is the same on all three, in PowerShell too. If the name is not found, use the address that `wifi` shows; on Linux names that end in `.local` need Avahi. PicoLinux itself has been used from macOS so far; for the other two these are the usual steps for such a board.
 
 The first time, run `selftest`: it checks the flash image, RAM, clock, storage and radio. `help` lists the commands and `man NAME` explains one. `reboot bootsel` brings the USB drive back. After `poweroff`, the BOOTSEL button turns the board on again.
 
