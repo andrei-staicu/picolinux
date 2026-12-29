@@ -16,6 +16,10 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
 
+![A new version over Wi-Fi](docs/update.gif)
+
+*A new version over Wi-Fi: one command, 42 seconds on a real board. The board checks the file and its signature, restarts, and keeps your files and settings. Recorded in a terminal; only the waiting is shortened.*
+
 > **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
 Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
