@@ -28,18 +28,18 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 > **Public beta.** It runs on a real Pico 2 W since 28 December 2026, but on only one board so far: expect rough edges, and please report them (versions up to 1.12 do not start on real hardware). Used so far on that board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
-Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
+Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.13.0):
 
 | | |
 |---|---|
 | free memory after the start | 296 of 420 KB |
-| a new SSH connection, with a key | 0.16 to 0.54 s, half of them below 0.25 s |
-| from the board, to the board | up to 157 KB/s, up to 124 KB/s; about 55 in the first seconds after a start |
+| a new SSH connection, with a key | 150 of them on two evenings: 0.16 to 2.9 s, half below 0.35 s, 7 above 1 s |
+| from the board, to the board | 34 to 157 KB/s, 42 to 124 KB/s, from one evening to another |
 | the same in the board's own network | 137 to 157 KB/s, 58 to 75 KB/s |
-| a page from the board | 81 ms |
+| a page from the board | 27 to 285 ms, half below 35 ms |
 | 200 KB to `drop` in the browser's way, and back | 3.9 s, 1.1 s |
 | 200 requests to `kv` in one go | 0.04 s |
-| starting a command | 6.2 ms |
+| starting a command | 6.4 ms |
 | writing and reading flash | 243 KB/s, 4.8 MB/s |
 | Wikipedia's main page as text, over https | 8.6 s |
 | temperature | about 31 °C |
