@@ -9,10 +9,10 @@
 #define TAGLEN 1000
 #define URLLEN 480				/* what curl takes */
 /* The text: characters, '\n', and these. Some are followed by a byte or two that are never below 0x40. */
-enum { ITEM = 1, OFF, BOLD, THIN, IN, PRE, FLOW, HEAD, PLAIN, FIELD = 16, RULE };	/* ITEM and FIELD: number in two bytes; IN: indentation */
+enum { ITEM = 1, OFF, BOLD, THIN, IN, PRE, FLOW, HEAD, PLAIN, COL = 11, HEAD3, CODE = 14, PROSE, FIELD, RULE };	/* ITEM and FIELD: number in two bytes; IN: indentation; COL: the next cell, which column it is and where that begins */
 struct item { struct item *next; u8 kind, form, on; const char *a, *b; u32 at; };	/* a link: a is its address. Otherwise a field: name and value */
 struct form { struct form *next; const char *action; u8 post; };
-struct state { u8 bold, in, pre, head; u16 item; };
+struct state { u8 bold, in, pre, head; u16 item; u8 code; };
 struct line { u32 at; struct state s; };
 struct place { u32 hash, at; };	/* where an id stands, for addresses with # */
 static struct page {
@@ -20,9 +20,9 @@ static struct page {
 	struct item *items, *last; struct form *forms, *lastf; u16 nitem, nform;
 	struct place *ids; u32 nids;
 	struct line *rows[16]; u32 nrow, wide;	/* 512 lines in each */
-	u8 full, html, latin;
+	u8 full, html, latin, named;
 	/* the reader */
-	u8 st, space, pre, depth, bold, quote, amp, skip[9], started, any; u16 link, ntag; u32 ol[8]; u8 title_on, ncell, u8left; const char *sel;
+	u8 st, space, pre, depth, bold, quote, amp, skip[9], started, any; u16 link, ntag; u32 ol[8]; u8 title_on, ncell, u8left, cell0, tdepth, tbad; u32 tab;	/* tab: where the table begins; tbad: its cells have lines of their own */ const char *sel;
 	char tag[TAGLEN + 4], ent[12], title[100], url[URLLEN + 4], base[URLLEN + 4], type[40], note[100];
 } *P;
 char scratch[1920];
@@ -86,10 +86,10 @@ clean:	for (p = q = o; *p; p++) if ((u8)*p > ' ' && *p != 127 && !((u8)*p == 0xc
 	*q = 0; for (p = o; (p = strchr(p, ' ')); p += 3) { u32 l = strlen(p + 1); if (p + l + 3 >= end) { *p = 0; break; } memmove(p + 3, p + 1, l + 1); memcpy(p, "%20", 3); } return;
 }
 /* ---- HTML to text ---- */
-static void out(int c) { add(c); if (c != '\n') P->nl = 0; else P->nl++; P->any = 1; }
+static void out(int c) { add(c); if (c != '\n') P->nl = 0; else { P->nl++; if (P->ncell) P->tbad = 1; } P->any = 1; P->cell0 = 0; }
 static void block(u32 n) { P->space = 0; if (!P->any) return; while (P->nl < n && !P->full) out('\n'); }	/* the next text begins a new line; 2: after an empty one */
 static void code2(int c, int n) { add(c); add(0x40 | (n >> 6 & 63)); add(0x40 | (n & 63)); }
-static void mark(int c) { if (P->space && (c == ITEM || c == BOLD)) { if (!P->nl && P->any) out(' '); P->space = 0; } add(c); }
+static void mark(int c) { if (P->space && (c == ITEM || c == BOLD || c == CODE)) { if (!P->nl && P->any && !P->cell0) out(' '); P->space = 0; } add(c); }
 static void ch(u32 c)	/* one character of the text, in Unicode */
 {
 	if (c == 9 && P->pre) { ch(' '); ch(' '); ch(' '); c = ' '; }
@@ -99,7 +99,7 @@ static void ch(u32 c)	/* one character of the text, in Unicode */
 	if (P->pre && c == '\n') { P->space = 0; if (P->any) out('\n'); return; }
 	if (c == ' ' || c == '\n' || c == '\r' || c == 9) { if (P->pre && c == ' ') out(' '); else P->space = 1; return; }
 	if (c < 32 || (c >= 127 && c < 160) || c == 0xad || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0xfeff || (c >= 0xd800 && c < 0xe000) || c > 0x10ffff) return;	/* commands to the terminal, and characters that turn the text round */
-	if (P->space) { P->space = 0; if (P->any && !P->nl) out(' '); }
+	if (P->space) { P->space = 0; if (P->any && !P->nl && !P->cell0) out(' '); }
 	if (c == 0xa0) c = ' ';
 	if (c < 128) out(c); else if (c < 0x800) out(192 | c >> 6), out(128 | (c & 63)); else if (c < 0x10000) out(224 | c >> 12), out(128 | (c >> 6 & 63)), out(128 | (c & 63)); else out(240 | c >> 18), out(128 | (c >> 12 & 63)), out(128 | (c >> 6 & 63)), out(128 | (c & 63));
 }
@@ -113,6 +113,9 @@ static u32 entity(const char *e)	/* what stands between & and ; -- 0: unknown */
 	if (*e == '#') { e++; if ((*e | 32) == 'x') { for (e++; *e; e++) { int d = *e >= '0' && *e <= '9' ? *e - '0' : (*e | 32) >= 'a' && (*e | 32) <= 'f' ? (*e | 32) - 87 : -1; if (d < 0) return 0; c = c << 4 | d; } } else for (; *e; e++) { if (*e < '0' || *e > '9') return 0; c = c * 10 + *e - '0'; }
 		if (c >= 128 && c < 160) { static const u16 w[32] = { 0x20ac, 0, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0, 0x17d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0, 0x17e, 0x178 }; c = w[c - 128]; } return c ? c : 0xfffd; }
 	for (p = names; *p; p += strlen(p) + 1, p += strlen(p) + 1) if (!strcmp(p, e)) { c = (u8)p[strlen(p) + 1]; return c < 14 ? far_[c] : c; }
+	{ static const char gr[] = "alpha\0beta\0gamma\0delta\0epsilon\0zeta\0eta\0theta\0iota\0kappa\0lambda\0mu\0nu\0xi\0omicron\0pi\0rho\0sigmaf\0sigma\0tau\0upsilon\0phi\0chi\0psi\0omega\0", more_[] = "uarr\0darr\0harr\0le\0ge\0ne\0asymp\0infin\0sum\0radic\0part\0check\0hearts\0sbquo\0bdquo\0lsaquo\0rsaquo\0dagger\0permil\0prime\0frac14\0frac34\0sup1\0sup3\0micro\0cent\0yen\0divide\0not\0scaron\0Scaron\0thinsp\0ensp\0emsp\0oelig\0OElig\0Oslash\0Aring\0AElig\0Ntilde\0Ccedil\0eth\0thorn\0yacute\0ordm\0ordf\0";
+	  static const u16 v[] = { 0x2191, 0x2193, 0x2194, 0x2264, 0x2265, 0x2260, 0x2248, 0x221e, 0x2211, 0x221a, 0x2202, 0x2713, 0x2665, 0x201a, 0x201e, 0x2039, 0x203a, 0x2020, 0x2030, 0x2032, 0xbc, 0xbe, 0xb9, 0xb3, 0xb5, 0xa2, 0xa5, 0xf7, 0xac, 0x161, 0x160, 32, 32, 32, 0x153, 0x152, 0xd8, 0xc5, 0xc6, 0xd1, 0xc7, 0xf0, 0xfe, 0xfd, 0xba, 0xaa }; u32 k = 0;
+	  for (p = gr; *p; p += strlen(p) + 1, k++) if ((e[0] | 32) == p[0] && !strcmp(p + 1, e + 1)) return 0x3b1 + k - (e[0] < 'a' ? 32 : 0); for (p = more_, k = 0; *p; p += strlen(p) + 1, k++) if (!strcmp(p, e)) return v[k]; }
 	{ static const char acc[] = "grave\0acute\0circ\0tilde\0uml\0"; static const char base[] = "aeiouAEIOU"; static const u8 first[] = { 0xe0, 0xe8, 0xec, 0xf2, 0xf9, 0xc0, 0xc8, 0xcc, 0xd2, 0xd9 }; const char *b = strchr(base, e[0]); int k = 0;	/* letters with an accent */
 	  if (b && e[0]) for (p = acc; *p; p += strlen(p) + 1, k++) if (!strcmp(p, e + 1)) { int l = (b - base) % 5; if (k == 3) return l == 0 || l == 3 ? first[b - base] + 3 : 0; if (k == 4) return first[b - base] + (l == 0 || l == 3 ? 4 : 3); return first[b - base] + k; } }
 	return 0;
@@ -141,8 +144,21 @@ static struct item *fresh(int kind, const char *a, const char *b)
 }
 static void unlink_(void) { if (P->link) mark(OFF), P->link = 0; }
 static void field(int kind, const char *n, const char *v, int on)
-{ struct item *t; if (kind != 'h' && P->space) { P->space = 0; if (P->any && !P->nl) out(' '); } if (!(t = fresh(kind, n, v))) return; t->on = on; if (kind == 'h') return; code2(FIELD, P->nitem - 1); P->nl = 0; P->any = 1; P->space = 1; }
+{ struct item *t; if (kind != 'h' && P->space) { P->space = 0; if (P->any && !P->nl && !P->cell0) out(' '); } if (!(t = fresh(kind, n, v))) return; t->on = on; if (kind == 'h') return; code2(FIELD, P->nitem - 1); P->nl = P->cell0 = 0; P->any = 1; P->space = 1; }
 static u32 hash(const char *s) { u32 h = 5381; while (*s) h = h * 33 + (u8)*s++; return h; }
+static void cell(void)	/* the next column of a row */
+{ char v[12]; u32 n = P->ncell++; if (n) { P->space = 0; if (P->bold) P->bold = 0; add(COL); add(0x40 + (n > 60 ? 60 : n)); add(0x40); P->nl = 0; P->cell0 = 1; } if (attr("colspan", v, 12) && (n = num(v, NULL)) > 1 && n < 60) P->ncell += n - 1; if (P->ncell > 100) P->ncell = 100; }
+static int field_wide(struct item *t); static struct item *item(int n); static u32 letter(u32 *i); static int wide(u32 c); static void redo(u32 from);
+static int marker(u32 j) { int n = ((at(j) & 63) << 6 | (at(j + 1) & 63)) + 1; return n < 10 ? 3 : n < 100 ? 4 : n < 1000 ? 5 : 6; }	/* [12] in front of a link, in the text of -d */
+static void columns(u32 i)	/* a table is complete: how wide its columns are, and where each of them begins */
+{
+	u8 w[62] = { 0 }; int k = 0, x = 0, n = 0, m, cap, sum; u32 c, j, from = i; if (P->tbad) return;
+	for (j = i; ; ) { if (j < P->n) c = letter(&j); else c = '\n'; if (c == COL || c == '\n') { int next = c == COL ? at(j) - 0x40 : 0; if (x > 120) x = 120; if ((c == '\n' || next == k + 1) && x > w[k]) w[k] = x; if (k > n) n = k; x = 0; k = next; if (c == COL) j += 2; else if (j >= P->n) break; continue; }
+		if (c == ITEM) x += tty_ ? 0 : marker(j), j += 2; else if (c == FIELD) x += field_wide(item((at(j) & 63) << 6 | (at(j + 1) & 63))), j += 2; else if (c == IN) j++; else if (c >= 32) x += wide(c); }
+	if (!n) return; for (cap = 120; cap > 5; cap--) { for (sum = 0, m = 0; m <= n; m++) sum += (w[m] < cap ? w[m] : cap) + 3; if (sum <= W + 2) break; } if (sum > W + 2 || sum > 190) return;	/* the widest give way first */
+	for (j = i; j < P->n; ) { u32 a = j; c = letter(&j); if (c == COL) { for (x = 0, m = 0; m < at(a + 1) - 0x40; m++) x += (w[m] < cap ? w[m] : cap) + 3; a += 2; P->txt[a >> 12][a & 4095] = 0x40 + x - 2; j += 2; } else if (c == ITEM || c == FIELD) j += 2; else if (c == IN) j++; }
+	redo(from);
+}
 static void indent(void) { add(IN); add(0x40 + (P->depth > 6 ? 6 : P->depth) * 2 + P->quote * 2); }
 static void tag(void)
 {
@@ -160,18 +176,21 @@ static void tag(void)
 	if (!strcmp(n, "hr")) { block(1); add(RULE); P->nl = 0; P->any = 1; block(1); return; }
 	if (!strcmp(n, "a")) {
 		unlink_(); if (end || !attr("href", v, URLLEN) || begins(v, "javascript:")) return;
-		resolve(w, P->base, v); if (P->space && P->any && !P->nl) out(' '); P->space = 0; if (!fresh('a', w, NULL)) return; code2(ITEM, P->nitem - 1); P->link = 1; return;
+		resolve(w, P->base, v); if (P->space && P->any && !P->nl && !P->cell0) out(' '); P->space = 0; if (!fresh('a', w, NULL)) return; code2(ITEM, P->nitem - 1); P->link = 1; return;
 	}
-	if (among("b strong th", n)) { if (n[0] == 't') { if (!end) { if (P->ncell++) P->space = 1, ch(0x2502), P->space = 1; } } mark(end ? THIN : BOLD); return; }
-	if (!strcmp(n, "td")) { if (!end && P->ncell++) { P->space = 1; ch(0x2502); P->space = 1; } return; }
-	if (!strcmp(n, "tr") || !strcmp(n, "table")) { block(1); P->ncell = 0; mark(THIN); return; }
-	if (n[0] == 'h' && n[1] >= '1' && n[1] <= '6' && !n[2]) { if (end) mark(PLAIN); block(2); if (!end) mark(HEAD); return; }
+	if (among("b strong th", n)) { if (n[0] == 't' && !end) cell(); mark(end ? THIN : BOLD); return; }
+	if (among("code kbd samp tt var", n)) { if (!P->pre) mark(end ? PROSE : CODE); return; } if (!strcmp(n, "q")) { ch(end ? 0x201d : 0x201c); return; }
+	if (!strcmp(n, "td")) { if (!end) cell(); return; }
+	if (!strcmp(n, "tr")) { P->ncell = 0; block(1); mark(THIN); indent(); return; }
+	if (!strcmp(n, "table")) { if (end) { P->ncell = 0; if (P->tdepth) P->tdepth--; if (!P->tdepth) columns(P->tab); block(2); } else { if (P->tdepth++) P->tbad = 1; else { P->ncell = 0; block(P->depth ? 1 : 2); P->tbad = 0; P->tab = P->n; } if (P->tdepth > 200) P->tdepth = 200; } mark(THIN); indent(); return; }
+	if (n[0] == 'h' && n[1] >= '1' && n[1] <= '6' && !n[2]) { if (end) mark(PLAIN); block(2); if (!end) mark(n[1] < '3' ? HEAD : HEAD3); return; }
 	if (!strcmp(n, "p") || !strcmp(n, "dl") || !strcmp(n, "figure") || !strcmp(n, "fieldset")) { block(P->depth ? 1 : 2); return; }
 	if (!strcmp(n, "ul") || !strcmp(n, "ol") || !strcmp(n, "menu")) {
 		if (end) { if (P->depth) P->depth--; block(P->depth ? 1 : 2); indent(); } else { block(P->depth ? 1 : 2); if (P->depth < 200) P->depth++; if (P->depth <= 8) { P->ol[P->depth - 1] = n[0] == 'o'; if (n[0] == 'o' && attr("start", v, 12)) P->ol[P->depth - 1] = num(v, NULL); } } return;
 	}
-	if (!strcmp(n, "li")) { block(1); if (end) return; k = P->depth && P->depth <= 8 ? P->ol[P->depth - 1] : 0; i = P->depth; P->depth = i ? i - 1 : 0; indent(); P->depth = i; if (k) { char b[12], *p = b + 11; u32 x = P->ol[P->depth - 1]++; if (!P->ol[P->depth - 1]) P->ol[P->depth - 1] = 1; *p = 0; *--p = '.'; do *--p = '0' + x % 10; while (x /= 10); str(p); } else ch(0x2022); out(' '); P->space = 0; indent(); P->nl = 0; return; }
-	if (!strcmp(n, "dd")) { block(1); if (!end) { P->quote++; indent(); P->quote--; } else indent(); return; }
+	if (!strcmp(n, "li")) { block(1); if (end) return; k = P->depth && P->depth <= 8 ? P->ol[P->depth - 1] : 0; i = P->depth; P->depth = i ? i - 1 : 0; indent(); P->depth = i; if (k) { char b[12], *p = b + 11; u32 x = P->ol[P->depth - 1]++; if (!P->ol[P->depth - 1]) P->ol[P->depth - 1] = 1; *p = 0; *--p = '.'; do *--p = '0' + x % 10; while (x /= 10); str(p); } else ch(P->depth < 2 ? 0x2022 : P->depth == 2 ? 0x25e6 : 0x25aa); out(' '); P->space = 0; indent(); P->nl = 0; return; }
+	if (!strcmp(n, "dt")) { block(1); mark(end ? THIN : BOLD); return; }
+	if (!strcmp(n, "dd")) { mark(THIN); block(1); if (!end) { P->quote++; indent(); P->quote--; } else indent(); return; }
 	if (!strcmp(n, "blockquote")) { block(2); if (end) { if (P->quote) P->quote--; } else if (P->quote < 5) P->quote++; indent(); return; }
 	if (!strcmp(n, "pre") || !strcmp(n, "textarea")) { if (n[0] == 't') { if (!end) { attr("name", w, 100) ? 0 : (w[0] = 0); field('t', w, "", 0); copy((char *)P->skip, n, 9); P->st = 3; P->amp = 0; } return; } block(2); mark(end ? FLOW : PRE); P->pre = end ? 0 : 2; return; }
 	if (!strcmp(n, "img")) { if (attr("alt", v, 200) && v[0]) { ch('['); str(v); ch(']'); } return; }
@@ -187,7 +206,7 @@ static void tag(void)
 	if (!strcmp(n, "button")) { if (!end && (!attr("type", v, 12) || same(v, "submit"))) { if (!attr("name", w, 100)) w[0] = 0; if (!attr("value", v, 100)) v[0] = 0; field('s', w, v[0] ? v : "Send", 0); } return; }
 	if (!strcmp(n, "select")) { if (end) { P->sel = NULL; return; } P->sel = keep(attr("name", w, 100) ? w : ""); return; }
 	if (!strcmp(n, "option")) { if (end) { P->space = 1; return; } if (P->sel) { i = !!attr("selected", w, 8); if (!attr("value", v, 200)) v[0] = 0; P->space = 1; field('r', P->sel, v, i); } return; }	/* each choice is a round button */
-	if (among("div section article header footer main nav aside address dt details summary figcaption center legend caption", n)) { block(1); return; }
+	if (among("div section article header footer main nav aside address details summary figcaption center legend caption", n)) { block(1); return; }
 }
 static void flush_ent(void) { char *e = P->ent; P->ent[P->amp - 1] = 0; P->amp = 0; ch('&'); while (*e) ch((u8)*e++); }
 static void feed(u8 c)	/* the next byte of the page */
@@ -219,7 +238,10 @@ static u32 cut(const char *s, u32 n) { u32 i = 0; while (s[i] && n) { i++; while
 static u32 chars(const char *s) { u32 n = 0; for (; *s; s++) n += (*s & 0xc0) != 0x80; return n; }
 #define TEXTW 26
 static int field_wide(struct item *t) { int w = !t ? 0 : t->kind == 't' || t->kind == 'p' ? TEXTW + 2 : t->kind == 's' ? (int)chars(t->b) + 4 : 3; return w > W - 4 ? W - 4 : w; }
-static void colour(struct state *s, int number) { ps("\033[0"); if (s->bold || s->head) ps(";1"); if (s->head) ps(";38;5;204"); if (number >= 0) ps(number == cur ? ";7" : ";4;38;5;75"); pc('m'); }
+#define TEXT_MAX 96			/* longer lines are hard to read */
+static int style(struct state *s, int c) { if (c == OFF) s->item = 0; else if (c == BOLD || c == THIN) s->bold = c == BOLD; else if (c == PRE || c == FLOW) s->pre = c == PRE; else if (c == HEAD || c == HEAD3 || c == PLAIN) s->head = c == HEAD ? 1 : c == HEAD3 ? 2 : 0; else if (c == CODE || c == PROSE) s->code = c == CODE; else return 0; return 1; }
+static int column(int x, int stop) { return stop <= 0 || stop > W - 6 ? x + 3 : (x < stop ? stop : x + 1) + 2; }	/* where the text of the cell begins */
+static void colour(struct state *s, int number) { ps("\033[0"); if (s->bold || s->head) ps(";1"); if (s->head || s->code) ps(s->head == 1 ? ";38;5;204" : s->head ? ";38;5;214" : ";38;5;114"); if (number >= 0) ps(number == cur ? ";7" : ";4;38;5;75"); pc('m'); }
 static void show_field(struct item *t, int n, struct state *s)
 {
 	int w = field_wide(t), k, i; if (!t) return; ps(n == cur ? "\033[0;7m" : "\033[0;48;5;238;38;5;255m");
@@ -229,22 +251,23 @@ static void show_field(struct item *t, int n, struct state *s)
 }
 static u32 prep(u32 i, struct state *s)	/* what is at the beginning of a line and takes no room; it also sets the indentation of this line */
 {
-	for (; i < P->n; i++) { int c = at(i); if (c == IN) s->in = at(++i) - 0x40; else if (c == OFF) s->item = 0; else if (c == BOLD || c == THIN) s->bold = c == BOLD; else if (c == PRE || c == FLOW) s->pre = c == PRE; else if (c == HEAD || c == PLAIN) s->head = c == HEAD; else if (c != ' ' || s->pre) break; }
+	for (; i < P->n; i++) { int c = at(i); if (c == IN) s->in = at(++i) - 0x40; else if (c < 32 && style(s, c)) ; else if (c != ' ' || s->pre) break; }
 	return i;
 }
 /* One line of the screen from i on: returns where the next one begins, and changes s to what holds there.
  * draw: prints it. hit: a column; its link comes back in *who. */
 static u32 line(u32 i, struct state *s, int draw, int hit, int *who)
 {
-	struct state t, b; int glue = 0; u32 j, end = 0, brk = 0, c; int x, k, w; i = j = prep(i, s); t = b = *s; x = s->in; if (x > W / 2) x = W / 2;
+	struct state t, b; int glue = 0; u32 j, end = 0, brk = 0, c; int x, k, w, R; i = j = prep(i, s); t = b = *s; x = s->in; if (x > W / 2) x = W / 2; R = W > TEXT_MAX && !s->pre ? TEXT_MAX : W;
 	for (; ; ) {
 		u32 a = j; if (j >= P->n) { end = P->n; break; } c = letter(&j);
 		if (c == '\n') { end = j; break; }
 		if (c == ITEM) { t.item = ((at(j) & 63) << 6 | (at(j + 1) & 63)) + 1; j += 2; continue; }
-		if (c == FIELD) { w = field_wide(item((at(j) & 63) << 6 | (at(j + 1) & 63))); j += 2; if (x + w > W && x > s->in) { end = a; break; } x += w; glue = w == 3; if (!glue) brk = j, b = t; continue; }	/* a small button stays with its name */
-		if (c == IN) { t.in = at(j++) - 0x40; continue; } if (c == RULE) { x = W; continue; }
-		if (c < 32) { if (c == OFF) t.item = 0; else if (c == BOLD || c == THIN) t.bold = c == BOLD; else if (c == PRE || c == FLOW) t.pre = c == PRE; else if (c == HEAD || c == PLAIN) t.head = c == HEAD; continue; }
-		w = wide(c); if (x + w > W) { if (c == ' ' && !t.pre) { end = j; break; } if (brk && !t.pre) end = brk, t = b; else end = a; break; }
+		if (c == FIELD) { w = field_wide(item((at(j) & 63) << 6 | (at(j + 1) & 63))); j += 2; if (x + w > R && x > s->in) { end = a; break; } x += w; glue = w == 3; if (!glue) brk = j, b = t; continue; }	/* a small button stays with its name */
+		if (c == IN) { t.in = at(j++) - 0x40; continue; } if (c == RULE) { x = R; continue; }
+		if (c == COL) { R = W; x = column(x, at(j + 1) - 0x40); j += 2; if (x + 3 > W) { end = j; break; } t.in = x > W / 2 ? 0 : x; brk = j; b = t; continue; }
+		if (c < 32) { style(&t, c); continue; }
+		w = wide(c); if (x + w > R) { if (c == ' ' && !t.pre) { end = j; break; } if (brk && !t.pre) end = brk, t = b; else end = a; break; }
 		x += w; if ((c == ' ' && !glue) || c == '-') brk = j, b = t; glue = 0;
 	}
 	if (draw || who) {
@@ -253,8 +276,8 @@ static u32 line(u32 i, struct state *s, int draw, int hit, int *who)
 			u32 a = j; c = letter(&j); if (c == '\n') break;
 			if (c == ITEM) { d.item = ((at(j) & 63) << 6 | (at(j + 1) & 63)) + 1; j += 2; if (draw) colour(&d, d.item - 1); continue; }
 			if (c == FIELD) { int n = (at(j) & 63) << 6 | (at(j + 1) & 63); struct item *f = item(n); j += 2; w = field_wide(f); if (who && hit >= x && hit < x + w) *who = n; if (draw) show_field(f, n, &d); x += w; continue; }
-			if (c == IN) { d.in = at(j++) - 0x40; continue; } if (c == RULE) { if (draw) for (; x < W; x++) ps("\xe2\x94\x80"); continue; }
-			if (c < 32) { if (c == OFF) d.item = 0; else if (c == BOLD || c == THIN) d.bold = c == BOLD; else if (c == PRE || c == FLOW) d.pre = c == PRE; else if (c == HEAD || c == PLAIN) d.head = c == HEAD; if (draw) colour(&d, d.item ? d.item - 1 : -1); continue; }
+			if (c == IN) { d.in = at(j++) - 0x40; continue; } if (c == COL) { k = column(x, at(j + 1) - 0x40); j += 2; if (k + 3 > W) break; if (draw) { ps("\033[0;38;5;240m"); for (; x < k - 2; x++) pc(' '); ps("\xe2\x94\x82 "); colour(&d, d.item ? d.item - 1 : -1); } x = k; continue; } if (c == RULE) { if (draw) for (; x < R; x++) ps("\xe2\x94\x80"); continue; }
+			if (c < 32) { style(&d, c); if (draw) colour(&d, d.item ? d.item - 1 : -1); continue; }
 			w = wide(c); if (who && d.item && hit >= x && hit < x + w) *who = d.item - 1; x += w; if (draw) for (; a < j; a++) pc(at(a));
 		}
 		if (draw) ps("\033[0m");
@@ -272,6 +295,7 @@ static void rows(int all)	/* where the lines begin, for this width; all: the las
 		*ROW(P->nrow) = l; P->nrow++; if (e <= i) e = i + 1; i = e;
 	}
 }
+static void redo(u32 from) { while (P->nrow && ROW(P->nrow - 1)->at > from) P->nrow--; }	/* the text from there on has changed */
 static int row_of(u32 at) { int a = 0, b = P->nrow - 1; while (a < b) { int m = (a + b + 1) / 2; if (ROW(m)->at <= at) a = m; else b = m - 1; } return a; }
 /* ---- fetching ---- */
 static void hang(void) { int st; if (fd_ >= 0) sys(NR_close, fd_), fd_ = -1; if (pid_ > 0) sys(NR_kill, pid_, 15), sys(NR_wait4, pid_, &st, 0, 0); pid_ = 0; }
@@ -291,7 +315,7 @@ static int key(int ms_);
 static void begin(const char *url) { drop(); if (!(P = get(sizeof *P))) { P = NULL; return; } copy(P->url, url, URLLEN); copy(P->base, url, URLLEN); P->html = 1; cur = -1; top = 0; }
 static const char start[] = "<title>WebLyne</title><h1>WebLyne</h1><p>A small browser for the terminal: text, links and forms, without JavaScript.<p><b>g</b> asks for an address or for words to look up in Wikipedia, <b>Tab</b> goes from link to link, <b>Enter</b> follows, <b>b</b> goes back, <b>m</b> keeps a page in this list, <b>h</b> tells the rest."
 	"<form action=https://wiby.me/><p>Search small, simple pages with Wiby: <input name=q> <input type=submit value=Search></form><h2>Pages</h2><ul><li><a href=https://en.wikipedia.org/wiki/Main_Page>Wikipedia</a><li><a href=https://text.npr.org/>NPR, news as text</a><li><a href=https://www.kernel.org/>The Linux kernel</a><li><a href=https://www.raspberrypi.com/documentation/microcontrollers/>Raspberry Pi microcontrollers</a>";
-static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link or field; n p do the same\nEnter, right     follows a link, changes a field, presses a button\nb, left          back\ng                an address, or words to look up in Wikipedia\n/ and .          finds a text, finds it again\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
+static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link or field; n p do the same\nEnter, right     follows a link, changes a field, presses a button\nb, left          back\ng                an address, or words to look up in Wikipedia\n/ and .          finds a text, finds it again\n] and [          the next heading, the one before\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page, or takes it out again\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
 #define MARKS "/root/.bookmarks"
 static void inside(const char *s) { while (*s && !P->full) feed(*s++); }
 static void marks(void) { int fd = sys(NR_open, MARKS, 0, 0); char c; if (fd < 0) return; while (sys(NR_read, fd, &c, 1) == 1) feed(c); sys(NR_close, fd); }
@@ -344,7 +368,8 @@ done:	if (fd_ == 0) fd_ = -1; hang(); if (P->amp && !P->st) flush_ent(); P->titl
 static int draw(void)
 {
 	int y; u32 i; struct state s; char m[120]; struct item *t; if (!tty_) return 0; i = P->title_n ? cut(P->title, W - 14) : 0;
-	pf("\033[?25l\033[H\033[0;48;5;125;38;5;255;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; (void)k; safe(P->url, W - 12); } ps("\033[K\033[0m");
+	if (env("DESKTOP") && !P->named) { P->named = 1; ps("\033]2;WebLyne: "); { char *p; for (p = P->title, i = cut(p, 24); i--; ) pc(*p++); } ps("\007"); }	/* the window's name */
+	pf("\033[?25l\033[H\033[0;48;5;125;38;5;231;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; (void)k; safe(P->url, W - 12); } ps("\033[K\033[0m");
 	for (y = 0; y < H - 2; y++) { pf("\033[%u;1H", y + 2); if (top + y < (int)P->nrow) { s = ROW(top + y)->s; line(ROW(top + y)->at, &s, 1, 0, NULL); } ps("\033[K"); }
 	if (P->note[0]) copy(m, P->note, 110); else if (cur >= 0 && (t = item(cur))) { if (t->kind == 'a') { for (i = 0; t->a[i] && i < 110; i++) m[i] = (u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]; m[i] = 0; } else copy(m, t->kind == 's' ? "Enter sends the form" : t->kind == 't' || t->kind == 'p' ? "Enter writes into it" : "Enter changes it", 110); } else copy(m, P->url, 110);
 	m[cut(m, W > 24 ? W - 10 : 14)] = 0; bottom(m); pf("\033[%u;%uH\033[0;48;5;236;38;5;252m%3u%% \033[0m", H, W - 5, P->nrow <= (u32)H - 2 ? 100 : (u32)(top + H - 2) * 100 / P->nrow > 100 ? 100 : (top + H - 2) * 100 / P->nrow); flush(); P->note[0] = 0; return 0;
@@ -372,7 +397,7 @@ static int push_enc(char *o, u32 *n, u32 max, const char *s) { static const char
 static int place(const char *u)	/* to the part of this page that u names: 0 when it names another page */
 {
 	const char *f = strchr(u, '#'), *g = P->url; u32 n = f ? f - u : 0, i, h; if (!f || strncmp(u, g, n) || (g[n] && g[n] != '#')) return 0;
-	h = hash(f + 1); for (i = 0; i < P->nids && P->ids[i].hash != h; i++) ; if (i < P->nids) { u32 a = P->ids[i].at; while (a < P->n && at(a) <= ' ') a += at(a) == IN ? 2 : at(a) == ITEM || at(a) == FIELD ? 3 : 1; top = row_of(a < P->n ? a : P->n - 1); } else if (!f[1] || !strcmp(f, "#top")) top = 0; else copy(P->note, "there is no such place in this page", 90); return 1;
+	h = hash(f + 1); for (i = 0; i < P->nids && P->ids[i].hash != h; i++) ; if (i < P->nids) { u32 a = P->ids[i].at; while (a < P->n && at(a) <= ' ') a += at(a) == IN ? 2 : at(a) == ITEM || at(a) == FIELD || at(a) == COL ? 3 : 1; top = row_of(a < P->n ? a : P->n - 1); } else if (!f[1] || !strcmp(f, "#top")) top = 0; else copy(P->note, "there is no such place in this page", 90); return 1;
 }
 static char *trail;	/* the addresses of the pages before, 16 of them */
 static void forget(int first) { if (first) memmove(trail, trail + 512, 15 * 512), memmove(past, past + 1, 15 * sizeof *past); npast--; if (!npast) sys(NR_munmap, trail, 8192), trail = NULL; }
@@ -408,7 +433,7 @@ static void step(int d)	/* to the next link: the first one on the screen, when n
 	else do n += d; while (n >= 0 && (t = item(n)) && t->kind == 'h');
 	if (n < 0 || !(t = item(n))) return; cur = n; r = row_of(t->at); if (r < top || r >= top + H - 2) top = r - (H - 2) / 2;
 }
-static int seek(const char *s, u32 from) { u32 i, j, k; for (i = from; i < P->n; i++) { for (j = i, k = 0; s[k] && j < P->n; ) { int c = at(j); if (c == ITEM || c == FIELD) { j += 3; continue; } if (c == IN) { j += 2; continue; } if (c < 32 && c != '\n') { j++; continue; } if (low(c) != low(s[k])) break; j++; k++; } if (!s[k]) return row_of(i); } return -1; }
+static int seek(const char *s, u32 from) { u32 i, j, k; for (i = from; i < P->n; i++) { for (j = i, k = 0; s[k] && j < P->n; ) { int c = at(j); if (c == ITEM || c == FIELD || c == COL) { j += 3; continue; } if (c == IN) { j += 2; continue; } if (c < 32 && c != '\n') { j++; continue; } if (low(c) != low(s[k])) break; j++; k++; } if (!s[k]) return row_of(i); } return -1; }
 static void address(char *b)	/* what was typed: an address, a file, or words to look for */
 {
 	char u[URLLEN + 4]; u32 n; struct stat64 st; if (!b[0]) return; if (begins(b, "http://") || begins(b, "https://") || begins(b, "about:") || !strcmp(b, "-")) { visit(b, NULL, 1); return; }
@@ -425,13 +450,15 @@ static void save_link(void)
 }
 static void remember(void)
 {
-	int fd = sys(NR_open, MARKS, 02101, 0600); const char *p; if (fd < 0) { copy(P->note, "the list could not be written", 90); return; } ofd = fd; ps("<li><a href=\""); for (p = P->url; *p; p++) if (*p != '"' && *p != '<' && *p != '>') pc(*p); ps("\">"); for (p = P->title[0] ? P->title : P->url; *p; p++) if (*p != '<' && *p != '&') pc(*p); ps("</a>\n"); flush(); ofd = 1; sys(NR_close, fd); copy(P->note, "kept: it is on the start page (~)", 90);
+	char *l = get(4096); long n = l ? load(MARKS, l, 4095) : 0; int fd; const char *p; char h[URLLEN + 8]; u32 k = 6; memcpy(h, "href=\"", 7); for (p = P->url; *p; p++) if (*p != '"' && *p != '<' && *p != '>') h[k++] = *p; h[k++] = '"'; h[k] = 0;
+	if (n > 0) { char *q, *z; l[n] = 0; if ((q = strstr(l, h))) { while (q > l && q[-1] != '\n') q--; for (z = q; *z && *z++ != '\n'; ) ; memmove(q, z, strlen(z) + 1); fd = store(MARKS, l, strlen(l)); sys(NR_munmap, l, 4096); copy(P->note, fd < 0 ? "the list could not be written" : "taken out of the list of the start page", 90); return; } } if (l) sys(NR_munmap, l, 4096);
+	fd = sys(NR_open, MARKS, 02101, 0600); if (fd < 0) { copy(P->note, "the list could not be written", 90); return; } ofd = fd; ps("<li><a href=\""); for (p = P->url; *p; p++) if (*p != '"' && *p != '<' && *p != '>') pc(*p); ps("\">"); for (p = P->title[0] ? P->title : P->url; *p; p++) if (*p != '<' && *p != '&') pc(*p); ps("</a>\n"); flush(); ofd = 1; sys(NR_close, fd); copy(P->note, "kept: it is on the start page (~)", 90);
 }
 static void leave(int sig) { if (tty_) { ps("\033[0m\033[?1000l\033[?1006l\033[?25h\033[?1049l"); flush(); sys(NR_ioctl, 0, 0x5402, &was); } if (pid_ > 0) sys(NR_kill, pid_, 15); sys(NR_exit, sig ? 128 + sig : 0); }
 static int dump(const char *u)
 {
 	u32 i; int n = 0; struct state s; struct item *t; W = (int)width(1); if (!W) W = 78; if (load_page(u, NULL)) return 1; if (P->title[0]) pf("%s\n\n", P->title);
-	for (i = 0; i < P->nrow; i++) { u32 a = ROW(i)->at, e = i + 1 < P->nrow ? ROW(i + 1)->at : P->n, c, k; s = ROW(i)->s; a = prep(a, &s); if (a < e && at(a) != '\n') for (k = 0; k < s.in && k < (u32)W / 2; k++) pc(' '); while (a < e) { u32 b = a; c = letter(&a); if (c == '\n') break; if (c == ITEM) { a += 2; pf("[%d]", ((at(b + 1) & 63) << 6 | (at(b + 2) & 63)) + 1); } else if (c == FIELD) { struct item *f = item((at(a) & 63) << 6 | (at(a + 1) & 63)); a += 2; if (f) pf(f->kind == 's' ? "<%s>" : f->kind == 'c' || f->kind == 'r' ? f->on ? "(x)" : "( )" : "[%s____]", f->b); } else if (c == IN) a++; else if (c == RULE) ps("----------------"); else if (c >= 32) for (; b < a; b++) pc(at(b)); } pc('\n'); }
+	for (i = 0; i < P->nrow; i++) { u32 a = ROW(i)->at, e = i + 1 < P->nrow ? ROW(i + 1)->at : P->n, c, k, x = 0; s = ROW(i)->s; a = prep(a, &s); if (a < e && at(a) != '\n') for (k = 0; k < s.in && k < (u32)W / 2; k++) pc(' '), x++; while (a < e) { u32 b = a; c = letter(&a); if (c == '\n') break; if (c == ITEM) { x += marker(a); a += 2; pf("[%d]", ((at(b + 1) & 63) << 6 | (at(b + 2) & 63)) + 1); } else if (c == FIELD) { struct item *f = item((at(a) & 63) << 6 | (at(a + 1) & 63)); a += 2; if (f) pf(f->kind == 's' ? "<%s>" : f->kind == 'c' || f->kind == 'r' ? f->on ? "(x)" : "( )" : "[%s____]", f->b); } else if (c == IN) a++; else if (c == COL) { u32 q = column(x, at(a + 1) - 0x40); a += 2; for (; x < q - 2; x++) pc(' '); ps("\xe2\x94\x82 "); x = q; } else if (c == RULE) ps("----------------"); else if (c >= 32) for (x += wide(c); b < a; b++) pc(at(b)); } pc('\n'); }
 	for (t = P->items, n = 1; t; t = t->next, n++) if (t->kind == 'a') { pf(n == 1 ? "\n%4d  " : "%4d  ", n); safe(t->a, 1000); pc('\n'); }
 	flush(); i = 0; if (P->note[0]) { ofd = 2; ps("weblyne: "); safe(P->note, 100); pc('\n'); flush(); i = 1; } return i;
 }
@@ -457,6 +484,7 @@ int weblyne_main(int c, char **v)
 		case 'g': case 12: b[0] = 0; if (ask("Address or words:", b, 300, 0)) address(b); break;
 		case '/': find[0] = 0; if (!ask("Find:", find, 60, 0)) break;	/* fall through */
 		case '.': if (find[0]) { r = seek(find, top + (k == '.') < (int)P->nrow ? ROW(top + (k == '.'))->at : 0); if (r < 0) r = seek(find, 0); if (r < 0) copy(P->note, "not found", 90); else top = r; } break;
+		case ']': case '[': for (i = top + (k == ']' ? 1 : -1); i >= 0 && i < (int)P->nrow; i += k == ']' ? 1 : -1) { struct state s = ROW(i)->s; int before = s.head; prep(ROW(i)->at, &s); if (s.head && !before) { top = i; break; } } if (i < 0 || i >= (int)P->nrow) copy(P->note, "no more headings", 90); break;
 		case 'r': i = top; copy(b, P->url, URLLEN); visit(b, NULL, 0); top = i; break; case 'd': save_link(); break; case 'm': remember(); break; case '~': visit("about:start", NULL, 1); break; case 'h': case '?': visit("about:help", NULL, 1); break;
 		}
 	}

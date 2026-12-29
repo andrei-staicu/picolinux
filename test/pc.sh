@@ -67,10 +67,12 @@ arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fn
 	lib.c ctl.c tools.c sh.c files.c text.c system.c less.c img.c net.c tls.c edit.c pack.c sftp.c pkg.c daemon.c session.c usual.c mcp.c ../boot/crypto/monocypher.c ../boot/crypto/monocypher-ed25519.c -lgcc
 arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DONPC -DVERSION=\"\" \
 	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -I. -o "$R/bin/weblyne" "$O/start.S" "$O/exec.c" lib.c ctl.c web/weblyne.c -lgcc
+arm-none-eabi-gcc -march=armv7-a -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin -nostdlib -static -fomit-frame-pointer -DONPC -DVERSION=\"\" \
+	-fno-tree-loop-distribute-patterns -fno-optimize-sibling-calls -ffunction-sections -Wl,--gc-sections,-Ttext=0x10000 -w -I. -o "$R/bin/desktop" "$O/start.S" "$O/exec.c" lib.c ctl.c desk/*.c -lgcc	# test/desktop.py
 for a in $(grep -o 'A("[^"]*", [a-z0-9]*_main' tools.c | grep -v other_main | sed 's/A("\([^"]*\)".*/\1/'); do [ "$a" = sh ] || ln "$R/bin/sh" "$R/bin/$a"; done
-cp -r etc share/* "$R/usr/share/"; cp etc/* "$R/etc/"; gzip -9nc man.txt > "$R/usr/share/man.gz"; ln -s bin "$R/sbin"; ln -s ../bin "$R/usr/bin"; ln -s /data/local "$R/usr/local"
+cp -r etc share/* "$R/usr/share/"; cp ../picolyne/examples/* "$R/usr/share/examples/"; cp etc/* "$R/etc/"; gzip -9nc man.txt > "$R/usr/share/man.gz"; ln -s bin "$R/sbin"; ln -s ../bin "$R/usr/bin"; ln -s /data/local "$R/usr/local"
 Q=$(which qemu-arm); cp "$Q" "$R/"; for l in $(ldd "$Q" | grep -o '/[^ ]*'); do case $l in */ld-*) mkdir -p "$R$(dirname $l)"; cp -L $l "$R$l";; *) cp -L $l "$R/lib/";; esac; done
-mount -t proc proc "$R/proc" || true; for n in null,1,3 zero,1,5 tty,5,0 urandom,1,9; do IFS=, read a b c <<< $n; mknod -m 666 "$R/dev/$a" c $b $c; done
+mount -t proc proc "$R/proc" || true; mkdir "$R/dev/pts"; mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts "$R/dev/pts" && ln -s pts/ptmx "$R/dev/ptmx"; for n in null,1,3 zero,1,5 tty,5,0 urandom,1,9; do IFS=, read a b c <<< $n; mknod -m 666 "$R/dev/$a" c $b $c; done
 cat > "$O/run.sh" <<S
 #!/bin/bash
 exec env -i PATH=/usr/local/bin:/bin HOME=/root USER=root TERM=xterm-256color LD_LIBRARY_PATH=/lib $(which chroot) $R /qemu-arm -0 sh /bin/sh "\$@"

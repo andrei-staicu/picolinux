@@ -213,6 +213,7 @@ They are in `/usr/share/lyne`, as text that you can read and copy; `import NAME`
 | `mpu6050` | `mpu6050.start()`, `x, y, z = mpu6050.acceleration()`, `rotation()`, `roll, pitch = mpu6050.tilt()` |
 | `stepper` | 28BYJ-48 with its driver board: `stepper.start(10, 11, 12, 13)`, `stepper.turn(90)` |
 
+Programs to begin with are in `/usr/share/examples`: `climate.lyne`, `humidity.lyne`, `distance.lyne` and `tilt.lyne`. They print plain numbers, so `picolyne climate.lyne | plot` draws them, and so does Plot in CodeLyne.
 For robots there is the package [`robot-parts`](../packages/robot-parts) with `motor` `encoder` `pid` `diffdrive` `pca9685`, see [docs/robots.md](../docs/robots.md): `pkg install robot-parts`.
 
 A display with an SSD1306 needs none: `run("oled at 0 'Kitchen'")` writes line 0, `run("oled -b '{t:.1f} C'")` in large letters.
