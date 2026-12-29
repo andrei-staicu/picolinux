@@ -44,7 +44,7 @@ web) "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; pyt
 lang) [ -x $T/pc/r/bin/picolyne ] || "$0" pc; mountpoint -q $T/pc/r/proc || mount -t proc proc $T/pc/r/proc; ulimit -f 200000
 	picolyne/test/all.sh $T/pc/r $T/pc/run.sh; python3 picolyne/test/fuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 picolyne/test/loops.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1; python3 test/ccfuzz.py $T/pc/r $T/pc/run.sh ${2:-$RANDOM} ${3:-300} | tail -1 ;;
 release) L=../src/linux; git -C $L checkout -q .; git -C $L clean -fdq mm drivers fs kernel arch; rm -f $L/drivers/misc/rp2350.c $L/drivers/misc/shm.h $L/mm/pico_heap.c
-	./apply.sh "$(cd $L && pwd)" > $T/release.log 2>&1 && ./build.sh >> $T/release.log 2>&1 || { tail -20 $T/release.log; exit 1; }; ls -l build/picolinux.uf2; md5sum build/picolinux.uf2 ;;
+	./apply.sh "$(cd $L && pwd)" > $T/release.log 2>&1 && ./build.sh >> $T/release.log 2>&1 || { tail -20 $T/release.log; exit 1; }; ls -l build/picolinux*.uf2; md5sum build/picolinux*.uf2 ;;
 check) flock 9; bad=0
 	printf 'selftest\nfree\n' > $T/st; TMPDIR=$T RADIO=1 timeout 140 test/run.sh "$U" $T/st 120 2>&1 | tr -d '\r' > $T/st.log; grep -a "works\|FAIL\|Mem:" $T/st.log; grep -aq "everything works" $T/st.log && ! grep -aq FAIL $T/st.log || { bad=1; echo "selftest: FAIL, see $T/st.log"; }
 	test/power-cut.sh "$U" 12 > $T/cuts.log 2>&1; r=$?; echo "power cuts: exit $r"; [ $r = 0 ] || bad=1

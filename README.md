@@ -6,6 +6,14 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
+![The desktop](docs/desktop.png)
+
+| Several windows | CodeLyne, for programming on the board | Light |
+|---|---|---|
+| ![several windows](docs/windows.png) | ![CodeLyne](docs/codelyne.png) | ![light](docs/desktop-light.png) |
+
+*A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
+
 > **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. Still to be tried on real hardware: things wired to the pins, power cuts, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
 Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
@@ -50,7 +58,7 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 
 ## Install (macOS shown)
 1. Hold BOOTSEL, plug the board in, let go. A drive called `RP2350` appears.
-2. Copy `picolinux.uf2` to it. The board restarts by itself.
+2. Copy `picolinux.uf2` to it, or `picolinux-desktop.uf2` for the one with the desktop. The board restarts by itself.
 3. In Terminal: `screen /dev/cu.usbmodem*`, then press Enter. To leave: Ctrl-A, K, Y.
 
 The first time, run `selftest`: it checks the flash image, RAM, clock, storage and radio. `help` lists the commands and `man NAME` explains one. `reboot bootsel` brings the USB drive back. After `poweroff`, the BOOTSEL button turns the board on again.
@@ -220,7 +228,7 @@ The board becomes a node, over Wi-Fi. Several topics go through one `ros`, and `
 [What to build with it](docs/ideas.md) has more: files from telephone to computer, notes, a page for the house, questions for a class, what is in the workshop, an MQTT broker, a store that speaks the protocol of Redis, a chat room.
 
 ## A desktop in the terminal
-Experimental, on the branch `desktop`. Type `desktop` on the USB console or over SSH (`ssh -t` when it is given as a command): windows, a dock and a mouse, made of characters in 256 colours, or in all colours when `COLORTERM` says so. No other cable and no program on the computer is needed.
+In the image `picolinux-desktop.uf2`; the plain one needs 80 KB less. Type `desktop` on the USB console or over SSH (`ssh -t` when it is given as a command): windows, a dock and a mouse, made of characters in 256 colours, or in all colours when `COLORTERM` says so. No other cable and no program on the computer is needed.
 
 | | |
 |---|---|
@@ -230,19 +238,11 @@ Experimental, on the branch `desktop`. Type `desktop` on the USB console or over
 | `F6` `F7` `F9` `F10` | move and resize with the arrows, side by side, light or dark, quit |
 | `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what; `Ctrl-]` `v` pastes |
 
-![the desktop](docs/desktop.png)
-
 It is dark; `F9`, Settings or `desktop -l` make it light, and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
-
-| light | several windows |
-|---|---|
-| ![light](docs/desktop-light.png) | ![several windows](docs/windows.png) |
 
 There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne and plots. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
 
 **CodeLyne** is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open. `F5` saves, compiles and runs; the output is below, takes input and stays there until `Esc`. When the compiler complains, the line is marked.
-
-![CodeLyne](docs/codelyne.png)
 
 | | |
 |---|---|
@@ -353,7 +353,7 @@ Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-co
     git clone --depth 1 -b v6.12.123 https://github.com/gregkh/linux ../src/linux
     git clone --depth 1 -b 2.3.1 https://github.com/raspberrypi/pico-sdk ../src/pico-sdk
     (cd ../src/pico-sdk && git submodule update --init lib/tinyusb lib/cyw43-driver lib/lwip)
-    ./apply.sh ../src/linux && ./build.sh        # result: build/picolinux.uf2
+    ./apply.sh ../src/linux && ./build.sh        # result: build/picolinux.uf2 and build/picolinux-desktop.uf2
 
 A new Ubuntu machine is made ready with `test/dev/setup.sh`; `test/dev/dev` does the daily work: starts a simulated board and talks to it, runs the languages on the PC, makes a release, runs all tests.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds everything. Needs: LINUX (6.12 tree with apply.sh run) and PICO_SDK_PATH.
+# Rebuilds everything: build/picolinux.uf2, and build/picolinux-desktop.uf2 with the desktop in it. Needs: LINUX (6.12 tree with apply.sh run) and PICO_SDK_PATH.
 set -e
 cd "$(dirname "$0")"; P=$PWD; : "${LINUX:=$P/../src/linux}" "${PICO_SDK_PATH:=$P/../src/pico-sdk}"; export PICO_SDK_PATH
 export VERSION=1.12.9
@@ -19,4 +19,4 @@ cmake -S boot -B build/boot -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DPICO_NO_PIC
 ninja -C build/boot > build/ninja.log || { cat build/ninja.log; exit 1; }
 grep -A3 'warning:' build/ninja.log || true
 arm-none-eabi-objcopy -O binary build/boot/picoboot.elf build/boot.bin
-python3 tools/mkimage.py build/boot.bin build/pico2w.dtb build/xipImage build/root.romfs build/libc.bin build/picolinux
+./repack.sh
