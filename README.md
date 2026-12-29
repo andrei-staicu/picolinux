@@ -33,8 +33,8 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.13.0):
 | | |
 |---|---|
 | free memory after the start | 296 of 420 KB |
-| a new SSH connection, with a key | 150 of them on two evenings: 0.16 to 2.9 s, half below 0.35 s, 7 above 1 s |
-| from the board, to the board | 34 to 157 KB/s, 42 to 124 KB/s, from one evening to another |
+| a new SSH connection, with a key | 150 of them, in two series: 0.16 to 2.9 s, half below 0.35 s, 7 above 1 s |
+| from the board, to the board | 34 to 157 KB/s, 42 to 124 KB/s, depending on the state of the Wi-Fi |
 | the same in the board's own network | 137 to 157 KB/s, 58 to 75 KB/s |
 | a page from the board | 27 to 285 ms, half below 35 ms |
 | 200 KB to `drop` in the browser's way, and back | 3.9 s, 1.1 s |
