@@ -2,7 +2,7 @@
 #include "pinfun.h"
 static int pin_now(int p, char *b)	/* what it is used for; 1 when it is high */
 {
-	u32 f = R32(IO_BANK0 + p * 8 + 4) & 31; int out = R32(SIO + 0x30) >> p & 1, hi = R32(SIO + (out ? 0x10 : 4)) >> p & 1; b[0] = 0;
+	u32 f = R32(IO_BANK0 + p * 8 + 4) & 31; int out = R32(SIO + 0x30) >> p & 1, hi = (out ? R32(SIO + 0x10) : levels()) >> p & 1; b[0] = 0;
 	if (f == 5) memcpy(b, out ? hi ? "out 1" : "out 0" : hi ? "in 1" : "in 0", 6); else if (p >= 26 && f == 31 && !(R32(PADS_BANK0 + 4 + p * 4) & 0x40)) memcpy(b, "analog", 7); else if (f != 31) func(b, p, f); return hi;
 }
 static void gap(int n) { while (n-- > 0) pc(' '); }

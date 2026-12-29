@@ -58,6 +58,7 @@ This is good against mistakes, and against programs and AI models that go too fa
 ## On a real board
 - Confirmed: programs cannot reach the memory of the kernel, directly or through a system call (`selftest` tries it each time, so a line that begins with
   `crash` in `dmesg` after it is the proof and not a fault); logins with password and key; the radio with one router; a network of the board's own, with WPA2 and one guest.
+- Five power cuts in the middle of writing to `/data`, by pulling the cable: every file was whole, the settings were the same.
 - One mistake that was found there: up to 1.12.7 the board restarted when it went from its own network back to another one.
 
 ## What was never tried

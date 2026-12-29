@@ -107,7 +107,7 @@ system:	if (!strcmp(p, "/") || !strcmp(p, "/board")) { head("200 OK", "text/html
 		sys(NR_clock_gettime, 1, &t); head("200 OK", "application/json"); load("/proc/meminfo", buf, BUF);
 		pf("{\"temp\":%d,\"free\":%u,\"total\":%u,\"up\":%u,\"ms\":%u,\"procs\":%u", m / 10, field("MemFree"), field("MemTotal"), (u32)t.s, (u32)t.s * 1000 + (u32)t.ns / 1000000, x);
 		load("/proc/stat", buf, 256); for (q = buf, i = 0; i < 4 && *q; i++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
-		pf(",\"idle\":%u,\"in\":%u,\"out\":%u,\"may\":%u", num(q, NULL), ((R32(SIO + 4) & ~R32(SIO + 0x30)) | (R32(SIO + 0x10) & R32(SIO + 0x30))) & 0x1fffffff, R32(SIO + 0x30) & 0x1fffffff, allowed());
+		pf(",\"idle\":%u,\"in\":%u,\"out\":%u,\"may\":%u", num(q, NULL), ((levels() & ~R32(SIO + 0x30)) | (R32(SIO + 0x10) & R32(SIO + 0x30))) & 0x1fffffff, R32(SIO + 0x30) & 0x1fffffff, allowed());
 		{ struct { u32 type, bs; u64 blocks, bfree, x[4]; u32 y[16]; } f; if (sys(NR_statfs64, "/data", 88, &f) >= 0) pf(",\"disk\":%u,\"disks\":%u", (u32)(f.blocks - f.bfree) * (f.bs / 1024), (u32)f.blocks * (f.bs / 1024)); }
 		{ char (*u)[65] = (void *)buf; sys(NR_uname, u); pf(",\"name\":\"%s\",\"version\":\"" VERSION "\"}\n", u[1]); } return 0;
 	}

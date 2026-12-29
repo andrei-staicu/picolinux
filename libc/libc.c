@@ -7,7 +7,7 @@ typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; 
 struct file { int fd; u8 used, wr, eof, err, line, heap; short unget; u32 r, n, size; char *buf; };
 struct block { u32 size; struct block *next; };		/* size with bit 0 set: in use; bit 1: pages of its own */
 struct temp; struct list;
-struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, fell, rose; int busy; struct list *queue; struct temp *late; char *file; u32 pages[8]; struct call *calls; struct port *ports; struct list *clients; int ncalls, leaves; };
+struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, high, fell, rose; int busy; struct list *queue; struct temp *late; char *file; u32 pages[8]; struct call *calls; struct port *ports; struct list *clients; int ncalls, leaves; };
 _Static_assert(offsetof(struct state, failed) == 484, "FAILED in gen.c");
 _Static_assert(sizeof(struct state) <= 640, "programs leave 640 bytes for it");
 register struct state *S __asm__("r9");
@@ -281,7 +281,11 @@ int net_accept(int port, char *who, int room, int ms)
 #define R(a) (*(volatile u32 *)(a))
 void gpio_mode(int p, int m)	/* 0 in, 1 out, 2 in with pull-up, 3 in with pull-down */
 { if (p < 0 || p > 28 || (p > 22 && p < 26)) return; R(m == 1 ? 0xd0000038 : 0xd0000040) = 1u << p; R(0x40038004 + p * 4) = 0x52 | (m == 2 ? 8 : m == 3 ? 4 : 0); R(0x40028004 + p * 8) = 5; }
-void gpio_write(int p, int v) { if (p >= 0 && p < 29) R(v ? 0xd0000018 : 0xd0000020) = 1u << p; } int gpio_read(int p) { return R(0xd0000004) >> p & 1; } void gpio_toggle(int p) { if (p >= 0 && p < 29) R(0xd0000028) = 1u << p; }
+void gpio_write(int p, int v) { if (p >= 0 && p < 29) R(v ? 0xd0000018 : 0xd0000020) = 1u << p; } 
+/* The first RP2350 (A2, erratum E9): an input with a pull-down that was high once stays at 2 V, because its input buffer leaks more than the resistor
+   takes away. Without the buffer it falls, so that is switched off for a moment before such a pin is read. */
+int gpio_read(int p) { if (p >= 0 && p < 29 && (p < 23 || p > 25)) { u32 a = 0x40038004 + p * 4, s; if ((R(a) & 0x4c) == 0x44 && !(R(0xd0000030) >> p & 1)) { R(a + 0x3000) = 0x40; s = R(0x400b0028); while (R(0x400b0028) - s < 10) ; R(a + 0x2000) = 0x40; s = R(0x400b0028); while (R(0x400b0028) - s < 2) ; } } return R(0xd0000004) >> p & 1; }
+ void gpio_toggle(int p) { if (p >= 0 && p < 29) R(0xd0000028) = 1u << p; }
 int adc_read(int ch)	/* 0..4095; 0 to 2 are GP26 to GP28, 4 is the chip's temperature */
 { u32 n = 1000000; R(0x40023000) = 1; while (!(R(0x40020008) & 1) && --n) ; if (ch >= 0 && ch < 3) R(0x40038004 + (26 + ch) * 4) = 0x80; R(0x400a0000) = 3 | ch << 12; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; R(0x400a2000) = 4; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; return R(0x400a0004) & 4095; }
 void led(int on) { pico(on ? "led 1" : "led 0", NULL, 0); }

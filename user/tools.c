@@ -63,12 +63,19 @@ int scp_main(int c, char **v)
 #define RESETS 0x40020000u
 #define SETB 0x2000u
 #define CLRB 0x3000u
+/* All pins as they are. An input with a pull-down sticks at 2 V on the first RP2350 (A2, erratum E9) until its input buffer is off for a moment. */
+u32 levels(void)
+{
+	u32 p, m = 0, s; for (p = 0; p < 29; p++) if ((p < 23 || p > 25) && (R32(PADS_BANK0 + 4 + p * 4) & 0x4c) == 0x44 && !(R32(SIO + 0x30) >> p & 1)) m |= 1u << p, R32(PADS_BANK0 + CLRB + 4 + p * 4) = 0x40;
+	if (m) { s = R32(0x400b0028); while (R32(0x400b0028) - s < 10) ; for (p = 0; p < 29; p++) if (m >> p & 1) R32(PADS_BANK0 + SETB + 4 + p * 4) = 0x40; s = R32(0x400b0028); while (R32(0x400b0028) - s < 2) ; }
+	return R32(SIO + 4);
+}
 int gpio_main(int c, char **v)
 {
 	static const char f[] = "hstx\0 spi\0  uart\0 i2c\0  pwm\0  sio\0  pio0\0 pio1\0 pio2\0 clk\0  usb\0  uart2";
 	u32 p, i;
 	if (c < 2) {
-		u32 in = R32(SIO + 4), oe = R32(SIO + 0x30);
+		u32 in = levels(), oe = R32(SIO + 0x30);
 		for (i = 0; i < 29; i++) {
 			u32 fn = R32(IO_BANK0 + i * 8 + 4) & 31;
 			if (i > 22 && i < 26) continue;	/* wired to the radio */
@@ -91,7 +98,7 @@ int gpio_main(int c, char **v)
 		R32(IO_BANK0 + p * 8 + 4) = 5;
 		nap(1);
 	}
-	pf("%u\n", R32(SIO + 4) >> p & 1);
+	pf("%u\n", levels() >> p & 1);
 	return 0;
 }
 u32 adc(u32 ch)

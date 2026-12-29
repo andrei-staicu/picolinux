@@ -308,6 +308,8 @@ Example: /usr/share/examples/page.sh
 = gpio
 gpio  all pins     gpio 15  reads one     gpio 15 1  drives it     gpio 15 in | up | down  an input, with a resistor
 The pins carry 3.3 V and a few milliamperes. GP23, 24, 25 and 29 belong to the radio.
+The first RP2350 (A2, erratum E9) holds an input at 2 V that was high once, stronger than `down` can pull; gpio, pinout and PicoLyne work around it.
+Under your own programs, or without a pull, use a resistor of 8.2 kilo-ohms or less to GND; `up` with a button to GND is not affected.
 = pinout
 pinout  the board from above: numbers, names, what the pins can do, and how they are now     pinout 15  one pin
 = plot

@@ -6,6 +6,8 @@ Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 M
 
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
+<p align="center"><img src="docs/pico-2-w.png" width="240" alt="A Raspberry Pi Pico 2 W, the board that PicoLinux runs on"><br><em>All the hardware it needs: a Raspberry Pi Pico 2 W, 51 by 21 mm, and its USB cable.</em></p>
+
 ![The desktop](docs/desktop.png)
 
 | Several windows | CodeLyne, for programming on the board | Light |
@@ -14,7 +16,7 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
 
-> **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. Still to be tried on real hardware: things wired to the pins, power cuts, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
+> **Status: runs on a real Pico 2 W** since 28 December 2026 (versions up to 1.12 do not start on real hardware). Used so far, on one board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. Those have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
 Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.12.8):
 
@@ -384,4 +386,4 @@ PicoLinux and [PicoLyne](picolyne/README.md) are created by [Andrei-Alexandru St
 ## License
 PicoLinux and PicoLyne are free software under the [GNU General Public License, version 2](LICENSE). The programs that you write in PicoLyne are yours: what the compiler puts into them of its own sets no condition on how you share them. One more permission: the boot stage (`boot/`, with `kernel/shm.h`) may be combined with pico-sdk and the CYW43 driver, and the result shared, under the licenses that those have.
 
-The parts by others keep their licenses. Linux and the changes to it: GPL-2.0. pico-sdk and lwIP: BSD-3-Clause. Monocypher: BSD-2-Clause or CC0. The CYW43 driver and the firmware of the radio: the license in `lib/cyw43-driver/LICENSE.RP` of pico-sdk, for chips by Raspberry Pi only. The digit network was trained on MNIST (Yann LeCun, Corinna Cortes).
+The parts by others keep their licenses. Linux and the changes to it: GPL-2.0. pico-sdk and lwIP: BSD-3-Clause. Monocypher: BSD-2-Clause or CC0. The CYW43 driver and the firmware of the radio: the license in `lib/cyw43-driver/LICENSE.RP` of pico-sdk, for chips by Raspberry Pi only. The digit network was trained on MNIST (Yann LeCun, Corinna Cortes). The photo `docs/pico-2-w.png` is by Raspberry Pi Ltd, from their [documentation](https://github.com/raspberrypi/documentation), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with the margins cut off. PicoLinux is not made or endorsed by Raspberry Pi Ltd; Raspberry Pi is a trademark of theirs.
