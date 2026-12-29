@@ -397,7 +397,9 @@ PicoLinux and [PicoLyne](picolyne/README.md) are created by [Andrei-Alexandru St
 
 ## Related work
 - [pi-pico2-linux](https://github.com/Mr-Bossman/pi-pico2-linux) by Jesse Taube: the first native Linux on the RP2350 (RISC-V cores, 2024), needs external PSRAM
-- [rp2350-native-linux](https://github.com/jvanderberg/rp2350-native-linux): Linux 6.12 on the Cortex-M33 with Wi-Fi and SSH, needs 8 MB of PSRAM and 16 MB of flash
+- [rp2350-native-linux](https://github.com/jvanderberg/rp2350-native-linux): Linux 6.12 on the Cortex-M33 with Wi-Fi, SSH, `fork`, swap and processes that are protected from each other; needs 8 MB of PSRAM and 16 MB of flash
+- [stm32h7-linux](https://github.com/rota1001/stm32h7-linux): Linux 7.0 in the 1 MB of RAM inside an STM32H750, with BusyBox; no network
+- Protection between processes by a memory protection unit is older than this project: Linux had it on [Blackfin](https://lkml.iu.edu/hypermail/linux/kernel/0907.1/02826.html), and Emcraft had it in their [uClinux for Cortex-M3 and M4](http://electronicdesign.com/embedded/practical-advice-running-uclinux-cortex-m3m4)
 - [pico-rv32ima](https://github.com/tvlad1234/pico-rv32ima): Linux inside a RISC-V emulator on a Pico, needs external RAM
 - [pico-linux](https://github.com/ElectroBoy404NotFound/pico-linux): based on it, for the first Pico, with an SD card and external RAM. Not related to this project, in spite of the similar name
 
