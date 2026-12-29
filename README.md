@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/logo/logo.svg" width="300" alt="PicoLinux"></p>
 
+<p align="center"><b><a href="https://andrei-staicu.github.io/picolinux/">Website and downloads</a></b> &nbsp;|&nbsp; <a href="https://andrei-staicu.github.io/picolinux/#install">Install in three steps</a> &nbsp;|&nbsp; <a href="https://github.com/andrei-staicu/picolyne">PicoLyne, its language</a></p>
+
 # PicoLinux
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
