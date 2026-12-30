@@ -1,5 +1,7 @@
 version 1.0
 text Everything for a robot: parts, a base with two wheels, ROS 2
+kind robot
+about Installs robot-parts, rover and ros together, with a page that explains where to begin. Not tried on a real robot yet.
 needs robot-parts rover ros
 system 1.11
 file README share/robot/README

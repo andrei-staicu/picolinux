@@ -187,7 +187,7 @@ int init_main(int c, char **v)
 	static char *shell[] = { "-sh", NULL }, *local[] = { "sh", "/etc/rc.local", NULL };
 	(void)c; (void)v;
 	if (sys(NR_getpid) != 1) return fail("init", 1);
-	sys(NR_mount, "proc", "/proc", "proc", 0, 0);
+	sys(NR_mount, "proc", "/proc", "proc", 0, 0); sys(NR_mount, "mtd:share", "/usr/share", "romfs", 1, 0);
 	sys(NR_mount, "tmp", "/tmp", "ramfs", 0, 0); sys(NR_chmod, "/tmp", 01777);
 	sys(NR_sigprocmask, 2, set, 0, 8);
 	sys(NR_syslog, 8, 0, 3);	/* keep kernel chatter in dmesg */

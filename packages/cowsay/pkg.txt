@@ -1,3 +1,6 @@
 version 1.0
 text A cow with something to say
+kind game
+start cowsay "Hello from $(hostname)"
+about The old joke of every Unix machine. Give it a text, or send one in: fortune-telling is up to you.
 bin cowsay.sh

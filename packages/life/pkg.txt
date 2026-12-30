@@ -1,3 +1,6 @@
 version 1.0
 text Conway's game of life in the terminal
+kind game
+start life
+about Cells live, die and are born by two rules, and patterns appear that nobody planned. Ctrl-C ends it.
 bin life.c

@@ -1,0 +1,8 @@
+version 1.0
+text This board as a node of ROS 2: temperature, memory and its light, without any sensor
+kind robot
+start ros-board
+about Publishes the temperature of the chip and the free memory every second, and listens for the light. Good for a first look at micro-ROS: on the computer you need the micro-ROS agent and nothing at the pins. It asks for the address of the agent once.
+needs ros
+system 1.11
+bin ros-board.sh

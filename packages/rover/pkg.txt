@@ -1,5 +1,8 @@
 version 1.0
 text A base with two driven wheels: a page with a joystick at http://pico.local:7300, lines for nc and ROS
+kind robot
+start echo "http://$(hostname).local:7300   (Ctrl-C ends it)"; rover
+about Drives two motors with encoders from a joystick in the browser, from nc or from ROS 2. Tried with simulated motors only.
 needs robot-parts
 system 1.11
 bin rover.lyne

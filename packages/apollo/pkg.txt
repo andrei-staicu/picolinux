@@ -1,3 +1,6 @@
 version 1.0
 text This board beside the computer that landed on the Moon
+kind tool
+start apollo
+about Apollo 11 went to the Moon with 4 KB of working memory. This draws the Moon and puts the two computers side by side, with the numbers of your own board.
 bin apollo.sh

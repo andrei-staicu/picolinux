@@ -1,4 +1,7 @@
 version 1.0
 text Sensors and switches of the board in Home Assistant, by themselves, through MQTT
+kind home
+start if [ -e /etc/homeassistant ]; then cat /etc/homeassistant; else homeassistant example; fi
+about Tell it the address of your MQTT broker, and the board shows up in Home Assistant with its temperature, pins and light. The first start writes an example to change.
 system 1.11
 bin homeassistant.sh

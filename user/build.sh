@@ -23,5 +23,7 @@ for f in $S/etc/* $S/os-release; do ln $f $R/etc/; done	# used only when /data c
 mkdir -p $R/var/spool; ln -s tmp $R/run; for d in log run tmp; do ln -s /tmp $R/var/$d; done; ln -s /root/www $R/var/www; ln -s /etc $R/var/spool/cron	# where other systems have them
 ln -s bin $R/sbin; ln -s ../bin $R/usr/bin; ln -s ../bin $R/usr/sbin; ln -s /data/local $R/usr/local
 for n in console,c,5,1 tty,c,5,0 hvc0,c,229,0 null,c,1,3 zero,c,1,5 urandom,c,1,9 random,c,1,8 kmsg,c,1,11 pico,c,10,240 hvc1,c,229,1 hvc2,c,229,2 hvc3,c,229,3 hvc4,c,229,4 hvc5,c,229,5 hvc6,c,229,6 hvc7,c,229,7 hvc8,c,229,8 ptyp0,c,2,0 ptyp1,c,2,1 ptyp2,c,2,2 ptyp3,c,2,3 ttyp0,c,3,0 ttyp1,c,3,1 ttyp2,c,3,2 ttyp3,c,3,3; do : > "$R/dev/@$n"; done
-genromfs -a 32 -d $R -f $O/root.romfs -V picolinux
-ls -l $O/root.romfs
+# /usr/share lies in a file system of its own, in the flash between the boot stage and the kernel; init mounts it
+rm -rf $O/share; mv $S $O/share; mkdir $S; for f in $O/share/etc/* $O/share/os-release; do rm -f $R/etc/$(basename $f); cp $f $R/etc/; done
+genromfs -a 32 -d $O/share -f $O/share.romfs -V share; genromfs -a 32 -d $R -f $O/root.romfs -V picolinux
+ls -l $O/root.romfs $O/share.romfs

@@ -1,5 +1,8 @@
 version 1.0
 text Writes a measurement down every few minutes and shows it as a graph in the browser
+kind home
+start station on 5; station show
+about A diary for any number: the temperature of the chip, or whatever a command of yours prints. The page draws the last days.
 system 1.11
 bin station.sh
 file index.html share/station/index.html

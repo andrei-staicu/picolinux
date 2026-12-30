@@ -1,5 +1,8 @@
 version 1.0
 text Questions for a class or a meeting: telephones answer in the browser, the result grows on the big screen
+kind web
+start poll on; echo; echo "poll on PASSWORD lets only you ask"
+about Write a question and up to six answers, let people open the page, and watch the bars grow. Results are kept as a table.
 system 1.11
 bin poll.c
 file index.html share/poll/index.html

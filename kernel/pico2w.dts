@@ -32,6 +32,12 @@
 			interrupts = <4>;
 		};
 		mailbox { compatible = "picolinux,mailbox"; interrupts = <26>; };
+		flash@10060000 {	/* /usr/share, between the boot stage and the record of an update; physmap wants a power of two */
+			compatible = "mtd-rom";
+			reg = <0x10060000 0x20000>;
+			bank-width = <4>;
+			linux,mtd-name = "share";
+		};
 		flash@ROOTADDR {
 			compatible = "mtd-rom";
 			reg = <ROOTFS_REG>;

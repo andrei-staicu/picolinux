@@ -1,0 +1,7 @@
+version 1.0
+text The snake that grows with every berry, in the terminal
+kind game
+start snake
+about Arrows or w a s d steer, p waits, q leaves. Every berry makes the snake longer and faster. The best result is kept.
+system 1.11
+bin snake.c

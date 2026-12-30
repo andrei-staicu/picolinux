@@ -1,5 +1,8 @@
 version 1.0
 text A first page for the house: links, values that commands print, and the machines that lookout watches
+kind home
+start house on; echo; echo "house edit changes what is on it"
+about One page with your links and with values that commands print. It is a text file: a line for each thing.
 system 1.11
 bin house.c
 file index.html share/house/index.html

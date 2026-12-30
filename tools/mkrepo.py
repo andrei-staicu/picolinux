@@ -19,6 +19,9 @@ RECIPES has one folder per package, named like it, with a file `pkg.txt`:
                               .lyne and .sh become commands that start from their source; the rest is copied
   bin tool.sh as tool-name    the same under another name
   file page.html share/life/page.html      any file, to /usr/local/share/life/page.html
+  kind game                   the page of the store it is on: game, ai, robot, web, home, tool
+  start life                  what the store runs when somebody opens it; leave it out for something that is no program
+  about More about it         a few sentences for the store, in ASCII
 
 Whoever has SECRETFILE can put programs on every board that trusts the key. Keep it off the web server and out
 of git. Needs the Python package cryptography."""
@@ -47,7 +50,7 @@ def signed(d, key, name):   # see user/update.c: a tail with a signature for the
     body += b'PICOSIG1' + key.sign(d[:40] + hashlib.sha256(body).digest()); return d[:40] + hashlib.sha256(body).digest() + body
 
 def recipe(folder):
-    r = {'name': os.path.basename(folder), 'version': '', 'text': '', 'needs': '', 'system': '1.7'}; files = []; newest = os.stat(folder + '/pkg.txt').st_mtime
+    r = {'name': os.path.basename(folder), 'version': '', 'text': '', 'needs': '', 'system': '1.7', 'kind': 'tool', 'start': '', 'about': ''}; files = []; newest = os.stat(folder + '/pkg.txt').st_mtime
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,30}', r['name']): stop(f'{r["name"]}: names have letters, digits and -+._')
     for l in open(folder + '/pkg.txt', encoding='utf-8'):
         k, _, v = l.strip().partition(' '); v = v.strip()
@@ -58,6 +61,7 @@ def recipe(folder):
         else: stop(f'{folder}/pkg.txt: {l.strip()}')
     if not re.fullmatch(r'[0-9][A-Za-z0-9.+-]*', r['version']) or not r['text'] or '|' in r['text'] + r['needs']: stop(f'{folder}/pkg.txt needs a version and a text, without "|"')
     if not files: stop(f'{folder}: no files')
+    if r['kind'] not in ('game', 'ai', 'robot', 'web', 'home', 'tool') or '|' in r['start'] + r['about'] or not (r['text'] + r['about'] + r['start']).isascii(): stop(f'{folder}/pkg.txt: kind, start or about')
     out = io.BytesIO(); t = tarfile.open(fileobj=out, mode='w', format=tarfile.GNU_FORMAT)
     def add(name, data, mode, when):
         if '..' in name.split('/') or len(name) > 150: stop(f'{folder}: {name}')
@@ -80,7 +84,8 @@ def build(recipes, out, keyfile, *systems):
         d = signed(open(s, 'rb').read(), key, s); v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
         open(f'{out}/{n}-{v}.up', 'wb').write(d); print(f'  {n}-{v}.up: {len(d)} bytes')
         lines.append(({'name': n, 'version': v, 'system': '1.12.1', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
-    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text']]) + '\n' for r, n, h in lines]).encode()
+    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text'], r.get('kind', ''), r.get('start', ''), r.get('about', '')]) + '\n' for r, n, h in lines]).encode()
+    for l in b.split(b'\n'): len(l) < 511 or stop('too long for a board, shorten its `about`: ' + l.decode())
     open(out + '/index.new', 'wb').write(b + b'signature ' + key.sign(b).hex().encode() + b'\n'); os.replace(out + '/index.new', out + '/index')
     print(f'{len(lines)} packages in {out}\nfor /etc/pkg.conf:\n  repo https://ADDRESS/OF/THIS/FOLDER\n  key {public(key)}')
 

@@ -1,5 +1,8 @@
 version 1.0
 text A quiz for up to five people at a time: nc pico.local 7100
+kind game
+start echo "Players join with: nc $(hostname).local 7100   (Ctrl-C ends it)"; quiz
+about Questions come from a text file, one on each line, so a class can write its own.
 system 1.11
 bin quiz.lyne
 file questions.txt share/quiz/questions.txt

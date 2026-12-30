@@ -1,4 +1,7 @@
 version 1.0
 text An MQTT broker for sensors, scripts and Home Assistant
+kind home
+start echo "Broker on $(hostname).local, port 1883   (Ctrl-C ends it)"; mqttd -v
+about Quality 0 and 1, retained messages, last wills, + and #. Five clients at a time. Enough for the sensors of a house.
 system 1.11
 bin mqttd.c

@@ -1,0 +1,9 @@
+version 1.0
+text A language model on the board: begin a story and it goes on
+kind ai
+start story
+about 260 000 numbers that have learned simple English stories for children. It runs on the board itself, without a network, some 13 pieces of words a second. It tells stories and nothing else: it cannot answer questions, and it soon loses the thread. Model: stories260K by Andrej Karpathy, MIT license.
+system 1.13
+bin story.c
+file stories260k.lm share/story/stories260k.lm
+file LICENSE share/story/LICENSE

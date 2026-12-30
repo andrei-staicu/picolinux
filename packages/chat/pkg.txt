@@ -1,4 +1,7 @@
 version 1.0
 text A chat room for the network: nc pico.local 7000
+kind web
+start echo "People join with: nc $(hostname).local 7000   (Ctrl-C ends it)"; chat
+about Everybody on the network joins with nc or telnet, up to five at a time. Names, a list of who is there, and what was said last for those who come later.
 system 1.11
 bin chat.c

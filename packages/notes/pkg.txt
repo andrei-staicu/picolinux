@@ -1,5 +1,8 @@
 version 1.0
 text Pages of notes in the browser, with links between them, lists to tick off and a search; plain text files
+kind web
+start notes on; echo; echo "notes off takes the page away, the files stay"
+about Your own small wiki on the network. Every page is a plain text file in /data/notes, and the version before the last change is kept.
 system 1.11
 bin notes.c
 file index.html share/notes/index.html

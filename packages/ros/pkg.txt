@@ -1,5 +1,8 @@
 version 1.0
 text Topics of ROS 2 as lines of text, through the micro-ROS agent
+kind robot
+start ros types
+about Pipes in and out of ROS 2: ros pub /topic Float32 sends every line, ros sub /cmd_vel Twist prints every message. Needs the micro-ROS agent on a computer.
 system 1.11
 bin ros.c
 file ros.h share/ros/ros.h

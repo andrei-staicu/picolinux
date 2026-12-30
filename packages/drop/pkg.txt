@@ -1,5 +1,8 @@
 version 1.0
 text Files and a piece of text between the board, telephones and computers, in the browser, with a password
+kind web
+start drop on; echo; echo "drop off ends it; drop on PASSWORD asks for one"
+about Open the page on a telephone and on a computer: what one puts in, the other takes out. Files up to the room that /data has.
 system 1.11
 bin drop.c
 file index.html share/drop/index.html

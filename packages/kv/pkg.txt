@@ -1,4 +1,7 @@
 version 1.0
 text A key-value store on the network that speaks the protocol of Redis
+kind web
+start echo "redis-cli -h $(hostname).local set lamp on   (Ctrl-C ends it)"; kv
+about Works with the tools and libraries of Redis: strings, counters and times of expiry. With a file it survives a restart.
 system 1.11
 bin kv.c

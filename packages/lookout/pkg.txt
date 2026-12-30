@@ -1,4 +1,7 @@
 version 1.1
 text Watches servers and web pages, tells MQTT or a web hook when one is gone
+kind home
+start cat /data/lookout.txt 2>/dev/null; head -14 /usr/local/bin/lookout
+about Looks after servers and pages from a corner of the room, for a fraction of a watt, and says when one goes or comes back.
 system 1.11
 bin lookout.lyne

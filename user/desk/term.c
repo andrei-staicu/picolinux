@@ -111,7 +111,7 @@ static int topen(struct win *w, const char *arg)
 int term_fd(struct win *w) { return w->data && !V(w)->dead ? V(w)->fd : -1; }
 void term_feed(struct win *w)
 {
-	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if (w->app == APP_WEB || (w->app == APP_TERM && (!t->cmd[0] || i || ends(t->cmd, "; exec sh")))) { shut(w); return; } { const char *s = w->app == APP_CODE ? "\r\n\033[2m[finished: Esc goes back to the text]\033[0m" : "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
+	struct vt *t = V(w); char b[512]; long r = sys(NR_read, t->fd, b, sizeof b), i; if (r <= 0) { int st; if (r == -4 || r == -11) return; sys(NR_close, t->fd); t->fd = -1; sys(NR_wait4, t->pid, &st, 0, 0); t->dead = 1; i = t->form && !st; unform(t); if ((w->app == APP_WEB || w->app == APP_STORE) || (w->app == APP_TERM && (!t->cmd[0] || i || ends(t->cmd, "; exec sh")))) { shut(w); return; } { const char *s = w->app == APP_CODE ? "\r\n\033[2m[finished: Esc goes back to the text]\033[0m" : "\r\n\033[2m[finished: Enter closes]\033[0m"; while (*s) eat(w, *s++); } t->hide = 1; redraw(w); if (w->app == APP_CODE) code_done(w); return; }
 	for (i = 0; i < r; i++) eat(w, b[i]); t->ma = t->mz = 0; redraw(w);
 }
 static void tresize(struct win *w)
@@ -156,5 +156,7 @@ int term_find(struct win *w, const char *file, char *msg, int max)
 }
 static int wopen(struct win *w, const char *arg) { char c[80] = "weblyne"; if (arg && strlen(arg) < 68 && !strchr(arg, '\'')) { u32 n = strlen(arg); memcpy(c + 7, " '", 2); memcpy(c + 9, arg, n); memcpy(c + 9 + n, "'", 2); } return topen(w, c); }	/* the browser is a program of its own, in a window like any other */
 const struct app app_web = { "WebLyne", 86, 24, wopen, tdraw, tkey, tmouse, NULL, tclose };
+static int sopen(struct win *w, const char *arg) { (void)arg; return topen(w, "store"); }	/* and so is the store */
+const struct app app_store = { "Store", 92, 26, sopen, tdraw, tkey, tmouse, NULL, tclose };
 const struct app app_term = { "Terminal", 72, 21, topen, tdraw, tkey, tmouse, NULL, tclose };
 struct win *term_run(const char *cmd, const char *title) { struct win *w = launch(APP_TERM, cmd); if (w && title) retitle(w, title); return w; }

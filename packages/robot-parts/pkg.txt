@@ -1,5 +1,7 @@
 version 1.0
 text PicoLyne modules for robots: motor, encoder, pid, diffdrive, pca9685
+kind robot
+about For your own programs: import motor, encoder, pid, diffdrive or pca9685. The arithmetic is tested; none of it has moved a real motor yet.
 system 1.11
 file motor.lyne share/lyne/motor.lyne
 file encoder.lyne share/lyne/encoder.lyne

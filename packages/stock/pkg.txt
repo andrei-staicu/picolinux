@@ -1,5 +1,8 @@
 version 1.0
 text What is in the workshop or in the cupboard: where it lies, how many there are, and what has to be bought
+kind home
+start stock on; echo; echo "stock WORD finds things in the terminal"
+about A list of things and where they lie. What runs low goes on the shopping list. All of it is one table that every spreadsheet opens.
 system 1.11
 bin stock.c
 file index.html share/stock/index.html

@@ -27,10 +27,10 @@ char *fmt(char *b, const char *f, ...);		/* %s %d %c, with width and '-'; return
 /* memory in pages from the system */
 void *get(u32 n); void giveback(void *p, u32 n);
 /* windows */
-enum { APP_TERM, APP_FILES, APP_EDIT, APP_MON, APP_PINS, APP_PICS, APP_CODE, APP_SET, APP_WEB, APP_PLOT, NAPPS };
+enum { APP_TERM, APP_FILES, APP_EDIT, APP_MON, APP_PINS, APP_PICS, APP_CODE, APP_SET, APP_WEB, APP_PLOT, APP_STORE, NAPPS };
 struct win { short x, y, w, h; struct box was; u8 used, app, min, max, busy; char title[36]; void *data; };	/* w and h with the title and without the shadow */
 struct app { const char *name; short w, h; int (*open)(struct win *, const char *arg); void (*draw)(struct win *, int x, int y, int w, int h); void (*key)(struct win *, int k); void (*mouse)(struct win *, int what, int x, int y); void (*tick)(struct win *); void (*close)(struct win *); };
-extern const struct app *const app[NAPPS]; extern const struct app app_term, app_files, app_edit, app_mon, app_pins, app_pics, app_code, app_set, app_web, app_plot;
+extern const struct app *const app[NAPPS]; extern const struct app app_term, app_files, app_edit, app_mon, app_pins, app_pics, app_code, app_set, app_web, app_plot, app_store;
 enum { DOWN = 1, MOVE, UP, WHEELUP, WHEELDOWN, TWICE };
 struct win *launch(int app, const char *arg); void redraw(struct win *w); void shut(struct win *w); void retitle(struct win *w, const char *t); struct win *focused(void); void say(const char *msg);
 int dock_h(void); void set_theme(int t); void all(void); void quit(void);

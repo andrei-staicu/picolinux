@@ -37,12 +37,15 @@ static int newer(const char *a, const char *b)	/* is version a later than b? 1.1
 	return 0;
 }
 /* /etc/pkg.conf: "repo ADDRESS" and "key 64HEXDIGITS" */
-static int setting(const char *k, char *to, u32 max)
+static int says(const char *file, const char *k, char *to, u32 max)
 {
-	char *p = L1, *q; u32 n = strlen(k); if (load("/etc/pkg.conf", L1, 512) <= 0) return 0;
+	char *p = L1, *q; u32 n = strlen(k); if (load(file, L1, 512) <= 0) return 0;
 	for (; *p; p = q) { q = line(p); if (!strncmp(p, k, n) && p[n] == ' ') { for (p += n; *p == ' '; p++) ; for (n = strlen(p); n && p[n - 1] <= ' '; n--) ; if (!n || n >= max) return 0; memcpy(to, p, n); to[n] = 0; return 1; } }
 	return 0;
 }
+static int setting(const char *k, char *to, u32 max) { return says("/etc/pkg.conf", k, to, max); }
+static int source(const char *k, char *to, u32 max)	/* where packages come from: what /etc says, both address and key, or else the repository of PicoLinux */
+{ return says(setting("repo", to, max) ? "/etc/pkg.conf" : "/usr/share/pkg.conf", k, to, max); }
 static int unhex(u8 *o, const char *s, int n)
 { for (; n--; o++) { int i; for (*o = i = 0; i < 2; i++, s++) { int c = *s | 32; if (c >= '0' && c <= '9') *o = *o << 4 | (c - '0'); else if (c >= 'a' && c <= 'f') *o = *o << 4 | (c - 'a' + 10); else return -1; } } return 0; }
 static char *whole(const char *f) { u32 n; char *b; int fd = sys(NR_open, f, 0, 0); if (fd < 0) return NULL; b = readall(fd, &n, NULL); sys(NR_close, fd); return b; }
@@ -104,16 +107,17 @@ static int hashed_from(int fd, const char *want)	/* is this the SHA-256 of what 
 	for (i = 0; i < 32; i++) { u8 x; if (unhex(&x, want + 2 * i, 1) || x != (u8)(h[i / 4] >> (24 - i % 4 * 8))) return 0; } return 1;
 }
 static int hashed(const char *f, const char *want) { return hashed_from(sys(NR_open, f, 0, 0), want); }
-/* Lines of the list: NAME|VERSION|SIZE|SHA256|OLDEST SYSTEM|NEEDS|TEXT */
-static char *entry(char *p, char **f)	/* the seven fields of the next line, copied to L1; NULL at the end */
+/* Lines of the list: NAME|VERSION|SIZE|SHA256|OLDEST SYSTEM|NEEDS|TEXT, and since 1.14 |KIND|HOW TO START IT|MORE ABOUT IT */
+static char *entries(char *p, char **f, int k)	/* the first k fields of the next line, copied to L1; NULL at the end */
 {
 	int i; u32 n; for (;;) {
 		char *q = p; if (!*p) return NULL; while (*q && *q != '\n') q++;
 		n = q - p < 511 ? q - p : 511; memcpy(L1, p, n); L1[n] = 0; p = *q ? q + 1 : q; if (L1[0] == '#' || !strchr(L1, '|')) continue;
-		for (i = 0, q = L1; i < 7; i++) { f[i] = q; while (*q && *q != '|') q++; if (*q) *q++ = 0; }
+		for (i = 0, q = L1; i < k; i++) { f[i] = q; while (*q && *q != '|') q++; if (*q) *q++ = 0; }
 		if (good(f[0])) return p;
 	}
 }
+static char *entry(char *p, char **f) { return entries(p, f, 7); }
 static void lists(void) { if (!idx && !(idx = whole(DIR "index"))) quit("no list of packages yet: pkg update"); }
 static int unpack(const char *file, const char *name, int force);
 static int install(const char *name, int force, int quiet)
@@ -130,7 +134,7 @@ static int install(const char *name, int force, int quiet)
 	depth--; entry(best, f);
 	{ struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; if (sys(NR_statfs64, "/data", 88, &s) >= 0 && (u32)s.bavail * (s.bs / 1024) < num(f[2], NULL) / 1024 * 3 + 40) return say2(name, "not enough space on /data"); }
 	pf("%s %s: getting %u bytes\n", f[0], f[1], num(f[2], NULL)); flush();
-	if (!setting("repo", URL, 200)) return bad("no repository in /etc/pkg.conf");	/* uses L1 */
+	if (!source("repo", URL, 200)) return bad("no repository in /etc/pkg.conf");	/* uses L1 */
 	entry(best, f); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; if (n + strlen(f[0]) + strlen(f[1]) > 310) return 1;
 	{ u32 l = strlen(f[0]); memcpy(URL + n, f[0], l); n += l; URL[n++] = '-'; l = strlen(f[1]); memcpy(URL + n, f[1], l); memcpy(URL + n + l, ".tgz", 5); }
 	{ static const char to[] = DIR "new.tgz"; char sum[65]; memcpy(sum, f[3], 64); sum[64] = 0; n = num(f[2], NULL);
@@ -170,7 +174,7 @@ static int remove_(const char *name)
 static int update(void)
 {
 	char *b, *p, *old; u8 k[32], sig[64]; u32 n, now = 0, was = 0; int hits = 0;
-	if (!setting("key", URL, 200) || unhex(k, URL, 32) || !setting("repo", URL, 200)) return bad("no repository: put its address and key in /etc/pkg.conf");
+	if (!source("key", URL, 200) || unhex(k, URL, 32) || !source("repo", URL, 200)) return bad("no repository: put its address and key in /etc/pkg.conf");
 	n = strlen(URL); if (URL[n - 1] == '/') n--; memcpy(URL + n, "/index", 7);
 	if (call("wget", "-q", "-O", DIR "index.new", URL, NULL)) { sys(NR_unlink, DIR "index.new"); return say2(URL, "could not be fetched"); }
 	b = whole(DIR "index.new"); sys(NR_unlink, DIR "index.new"); if (!b) return bad("no list");
@@ -193,7 +197,7 @@ static int system_(int yes)	/* the system itself, when the list has a newer one:
 	memcpy(ver, f[1], strlen(f[1]) + 1); memcpy(sum, f[3], 65); size = num(f[2], NULL);
 	pf("PicoLinux %s is out, this is %s. It is %u KB, needs that much room in /data for a while, and the board restarts.\n", ver, VERSION, size / 1024); flush();
 	if (!yes) { struct termios t; if (!term(0, &t)) { ps("pkg upgrade -y installs it without a question\n"); return 0; } ask("Install it now? [y/N] ", a, 4, 0); if ((a[0] | 32) != 'y') return 0; }
-	if (!setting("repo", URL, 200)) return bad("no repository in /etc/pkg.conf"); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; l = strlen(me_); memcpy(URL + n, me_, l); n += l; URL[n++] = '-'; l = strlen(ver); memcpy(URL + n, ver, l); memcpy(URL + n + l, ".up", 4);
+	if (!source("repo", URL, 200)) return bad("no repository in /etc/pkg.conf"); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; l = strlen(me_); memcpy(URL + n, me_, l); n += l; URL[n++] = '-'; l = strlen(ver); memcpy(URL + n, ver, l); memcpy(URL + n + l, ".up", 4);
 	if (call("wget", "-O", to, URL, NULL)) { sys(NR_unlink, to); return bad("the new version could not be fetched; is there enough room in /data?"); }
 	if (sys(NR_stat64, to, &st) < 0 || (u32)st.size != size || !hashed(to, sum)) { sys(NR_unlink, to); return bad("the new version is not what the list says; nothing was changed"); }
 	return call("update", "-f", to, NULL);	/* the list, which is signed, has its sum */
@@ -218,4 +222,5 @@ int pkg_main(int c, char **v)
 	if (!strcmp(k, "files") && c > 2) { if (!good(v[2]) || !(p = whole(cat3(DB, DIR "db/", v[2], "")))) return say2(v[2], "not installed"); for (i = 0; *p; i++, p = f[0]) { f[0] = line(p); if (i > 2) pf("/usr/local/%s\n", p); } return 0; }
 	return usage();
 }
+#include "store.c"
 #include "update.c"

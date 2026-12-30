@@ -1,5 +1,8 @@
 version 1.0
 text The board in the browser: live values, a curve and buttons
+kind home
+start echo "http://$(hostname).local/panel   (Ctrl-C ends it)"; panel
+about Temperature and memory as they are now, with a curve, and buttons for the light and for pins. A good program to start your own page from.
 system 1.11
 bin panel.lyne
 file panel.html share/panel/panel.html
