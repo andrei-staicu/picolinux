@@ -118,7 +118,7 @@ struct applet { int name, fn; };	/* distances from these fields to "name\0ARGS|w
 extern const struct applet applets[];
 const struct applet *command(const char *name);
 const char *helptext(const struct applet *a, const char **what);
-int sh_main(int, char **); int init_main(int, char **);
+void news_once(void); int sh_main(int, char **); int init_main(int, char **);
 struct stat64 { u64 dev; u8 p0[4]; u32 ino_; u32 mode, nlink, uid, gid; u64 rdev; u8 p3[4];
 	s64 size; u32 blksize; u64 blocks; u32 at, atn, mt, mtn, ct, ctn; u64 ino; };
 struct dirent64 { u64 ino; s64 off; u16 reclen; u8 type; char name[]; };

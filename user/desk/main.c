@@ -6,15 +6,16 @@ static struct win win[NWIN]; static struct win *order[NWIN]; static int nwin;	/*
 int curx, cury, pasting; struct facts f; static struct termios was; static int raw_, ending, menu, prefix, moving, pick; static u32 toast_end; static char toast[80], line[64];
 static struct win *held; static int hold, hx, hy, tapx, tapy; static u32 tapt;	/* what the mouse holds: 1 moves, 2 3 4 resizes, 5 belongs to the program */
 void paint(void), begin(void), restore(void), forget(void), wall(void); int screen(void); void os(const char *);
-const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mon, &app_pins, &app_pics, &app_code, &app_set, &app_web, &app_plot, &app_store };
+const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mon, &app_pins, &app_pics, &app_code, &app_set, &app_web, &app_plot, &app_store, &app_news };
 int ends(const char *s, const char *w) { u32 a = strlen(s), b = strlen(w); return a >= b && !strcmp(s + a - b, w); }
 static u32 ms(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 1000 + (u32)t.ns / 1000000; }
 /* ---- windows ---- */
-static int big(void) { return H >= 40 && W >= (NAPPS - 1) * 9 + 6 ? 2 : H >= 28 && W >= (NAPPS - 1) * 7 + 6; }	/* room for the large dock, 1: for one between */
+#define DOCKED (NAPPS - 1)	/* the news are only in the menu */
+static int big(void) { return H >= 40 && W >= (DOCKED - 1) * 9 + 6 ? 2 : H >= 28 && W >= (DOCKED - 1) * 7 + 6; }	/* room for the large dock, 1: for one between */
 int dock_h(void) { return big() == 2 ? 6 : big() ? 5 : 2; }
 static int slot(void) { return big() == 2 ? 9 : big() ? 7 : 6; }
-static int places(void) { return W >= NAPPS * slot() + 6 ? NAPPS : NAPPS - 1; }	/* the plots are only in the menu when there is no room for them */
-static int placed(int i) { return i == APP_PLOT && places() < NAPPS ? APP_STORE : i; }
+static int places(void) { return W >= DOCKED * slot() + 6 ? DOCKED : DOCKED - 1; }	/* the plots are only in the menu when there is no room for them */
+static int placed(int i) { return i == APP_PLOT && places() < DOCKED ? APP_STORE : i; }
 static int dock_w(void) { return places() * slot() + (big() ? 3 : 1); }
 static struct win *front(void) { int i; for (i = nwin - 1; i >= 0; i--) if (!order[i]->min) return order[i]; return NULL; }
 struct win *focused(void) { struct win *w = menu || prefix ? NULL : front(); return w && w->app == APP_CODE ? code_focus(w) : w; }
@@ -121,7 +122,7 @@ static void arrange(void)	/* all windows side by side */
 static void act(int k)
 {
 	struct win *w = front(); switch (k) { case ' ': case K_F1: menu_on(!menu); break; case 'n': case K_F1 + 1: case 9: next_(); break; case 'm': case K_F1 + 2: if (w) minimise(w); break; case 'c': case K_F1 + 3: if (w) ask_shut(w); break; case 'x': case K_F1 + 4: if (w) maximise(w); break;
-	case 'r': case K_F1 + 5: if (w && !w->max) moving = 1, hint_line(); break; case 'a': case K_F1 + 6: arrange(); break; case 't': case K_F1 + 8: other_theme(); break; case 'v': if (w) app[w->app]->key(w, w->app == APP_TERM || w->app == APP_WEB || w->app == APP_STORE ? K_INS | K_SHIFT : 22); break; case 'q': case K_F1 + 9: quit(); break; default: if (k >= '0' && k <= '9') launch((k + 1) % 10, NULL); }
+	case 'r': case K_F1 + 5: if (w && !w->max) moving = 1, hint_line(); break; case 'a': case K_F1 + 6: arrange(); break; case 't': case K_F1 + 8: other_theme(); break; case 'v': if (w) app[w->app]->key(w, w->app == APP_TERM || w->app == APP_WEB || w->app == APP_STORE || w->app == APP_NEWS ? K_INS | K_SHIFT : 22); break; case 'q': case K_F1 + 9: quit(); break; default: if (k >= '0' && k <= '9') launch((k + 1) % 10, NULL); }
 }
 static void key(int k)
 {
@@ -179,7 +180,7 @@ int desktop_main(int c, char **v)
 	while (!ending) {
 		struct { int fd; short want, got; } p[NWIN + 1]; struct win *of[NWIN + 1]; int wait; now = ms(); if (toast[0] && (int)(now - toast_end) >= 0) toast[0] = 0, dirty(0, H - dock_h() - 4, W, 3);
 		if (now - tick >= 1000) { tick = now; facts(); for (i = 0; i < nwin; i++) if (app[order[i]->app]->tick && !order[i]->min) app[order[i]->app]->tick(order[i]); if ((i = screen())) { if (i < 0) break; forget(); held = NULL; hold = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]; if (w->max) w->w = W, w->h = H - 1; fit(w); } os("\033[0m\033[2J"); } }
-		n = 1; p[0].fd = 0; p[0].want = 1; p[0].got = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]->app == APP_CODE ? code_out(order[i]) : order[i]->app == APP_TERM || order[i]->app == APP_WEB || order[i]->app == APP_STORE ? order[i] : NULL; if (!w && order[i]->app == APP_PLOT && plot_fd(order[i]) >= 0) { p[n].fd = plot_fd(order[i]); p[n].want = 1; p[n].got = 0; of[n++] = order[i]; } if (w && term_fd(w) >= 0) { p[n].fd = term_fd(w); p[n].want = 1; p[n].got = 0; of[n++] = w; } }
+		n = 1; p[0].fd = 0; p[0].want = 1; p[0].got = 0; for (i = 0; i < nwin; i++) { struct win *w = order[i]->app == APP_CODE ? code_out(order[i]) : order[i]->app == APP_TERM || order[i]->app == APP_WEB || order[i]->app == APP_STORE || order[i]->app == APP_NEWS ? order[i] : NULL; if (!w && order[i]->app == APP_PLOT && plot_fd(order[i]) >= 0) { p[n].fd = plot_fd(order[i]); p[n].want = 1; p[n].got = 0; of[n++] = order[i]; } if (w && term_fd(w) >= 0) { p[n].fd = term_fd(w); p[n].want = 1; p[n].got = 0; of[n++] = w; } }
 		wait = sys(NR_poll, p, n, 0); if (wait <= 0 || ms() - last > 60) { curx = -1; paint(); last = ms(); } if (wait <= 0) { wait = nin ? 50 : 1000 - (int)(ms() - tick); if (wait < 1) wait = 1; wait = sys(NR_poll, p, n, wait); } now = ms();
 		if (wait <= 0) { if (nin) while (parse(1)) ; continue; }
 		for (i = 1; i < n; i++) if (p[i].got) { if (of[i]->app == APP_PLOT) plot_feed(of[i]); else term_feed(of[i]); }

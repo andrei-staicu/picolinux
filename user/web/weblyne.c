@@ -193,7 +193,12 @@ static void tag(void)
 	if (!strcmp(n, "dd")) { mark(THIN); block(1); if (!end) { P->quote++; indent(); P->quote--; } else indent(); return; }
 	if (!strcmp(n, "blockquote")) { block(2); if (end) { if (P->quote) P->quote--; } else if (P->quote < 5) P->quote++; indent(); return; }
 	if (!strcmp(n, "pre") || !strcmp(n, "textarea")) { if (n[0] == 't') { if (!end) { attr("name", w, 100) ? 0 : (w[0] = 0); field('t', w, "", 0); copy((char *)P->skip, n, 9); P->st = 3; P->amp = 0; } return; } block(2); mark(end ? FLOW : PRE); P->pre = end ? 0 : 2; return; }
-	if (!strcmp(n, "img")) { if (attr("alt", v, 200) && v[0]) { ch('['); str(v); ch(']'); } return; }
+	if (!strcmp(n, "img")) {	/* a picture can be looked at like a link is followed; the little ones are decoration */
+		int in = P->link, old = P->nitem - 1; u32 px = attr("width", v, 12) ? num(v, NULL) : 999, l; if (in) for (l = P->nitem; l && item(l - 1)->kind != 'a'; l--) old = l - 2;
+		if (px < 40 || !attr("src", v, URLLEN) || begins(v, "data:")) w[0] = 0; else resolve(w, P->base, v); if ((q = strchr(w, '?')) && strstr(w, "://")) l = q - w; else l = strlen(w); if (l > 4 && begins(w + l - 4, ".svg")) w[0] = 0;
+		if (!attr("alt", v, 200)) v[0] = 0; if (!w[0] || !fresh('i', w, NULL)) { if (v[0]) { ch('['); str(v); ch(']'); } return; }
+		if (P->space && P->any && !P->nl && !P->cell0) out(' '); P->space = 0; code2(ITEM, P->nitem - 1); ch(0x25a3); ch(' '); str(v[0] ? v : "picture"); if (in) code2(ITEM, old); else mark(OFF); return;
+	}
 	if (!strcmp(n, "form")) {
 		block(1); if (end) return; struct form *f = P->nform < 250 ? room(sizeof *f) : NULL; if (!f) return; resolve(w, P->base, attr("action", v, URLLEN) ? v : ""); if (!v[0] || !attr("action", v, URLLEN)) copy(w, P->url, URLLEN);
 		f->action = keep(w); f->post = attr("method", v, 10) && low(v[0]) == 'p'; if (P->lastf) P->lastf->next = f; else P->forms = f; P->lastf = f; P->nform++; return;
@@ -315,7 +320,7 @@ static int key(int ms_);
 static void begin(const char *url) { drop(); if (!(P = get(sizeof *P))) { P = NULL; return; } copy(P->url, url, URLLEN); copy(P->base, url, URLLEN); P->html = 1; cur = -1; top = 0; }
 static const char start[] = "<title>WebLyne</title><h1>WebLyne</h1><p>A small browser for the terminal: text, links and forms, without JavaScript.<p><b>g</b> asks for an address or for words to look up in Wikipedia, <b>Tab</b> goes from link to link, <b>Enter</b> follows, <b>b</b> goes back, <b>m</b> keeps a page in this list, <b>h</b> tells the rest."
 	"<form action=https://wiby.me/><p>Search small, simple pages with Wiby: <input name=q> <input type=submit value=Search></form><h2>Pages</h2><ul><li><a href=https://en.wikipedia.org/wiki/Main_Page>Wikipedia</a><li><a href=https://text.npr.org/>NPR, news as text</a><li><a href=https://www.kernel.org/>The Linux kernel</a><li><a href=https://www.raspberrypi.com/documentation/microcontrollers/>Raspberry Pi microcontrollers</a>";
-static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link or field; n p do the same\nEnter, right     follows a link, changes a field, presses a button\nb, left          back\ng                an address, or words to look up in Wikipedia\n/ and .          finds a text, finds it again\n] and [          the next heading, the one before\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page, or takes it out again\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
+static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link, picture or field; n p do the same\nEnter, right     follows a link, shows a picture, changes a field, presses a button\nb, left          back\ng                an address, or words to look up in Wikipedia\n/ and .          finds a text, finds it again\n] and [          the next heading, the one before\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page, or takes it out again\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
 #define MARKS "/root/.bookmarks"
 static void inside(const char *s) { while (*s && !P->full) feed(*s++); }
 static void marks(void) { int fd = sys(NR_open, MARKS, 0, 0); char c; if (fd < 0) return; while (sys(NR_read, fd, &c, 1) == 1) feed(c); sys(NR_close, fd); }
@@ -418,9 +423,27 @@ static void send_form(struct item *by)
 	sys(NR_munmap, o, 4096);
 }
 static int place_(const char *u) { u32 t = top; int r; push(); r = place(u); if (!r) { if (npast) forget(0); top = t; } else cur = -1; return r; }
+static int run2(const char *url)	/* curl URL | view, or view FILE: 0 when there was a picture */
+{
+	int p[2], a = 0, b, st = 1, k; char *c[] = { "curl", "-sSL", (char *)url, NULL }, *v[] = { "view", "-", NULL }, pc_[120], pv[120]; int far = scheme(url);
+	whereis("curl", pc_); whereis("view", pv); if (!far) v[1] = (char *)url; else if (sys(NR_pipe2, p, 02000000) < 0) return 1;
+	if (far && !(a = vfork())) { sys(NR_dup2, p[1], 1); sys(NR_execve, pc_, c, environ); sys(NR_exit, 127); }
+	if (!(b = vfork())) { if (far) sys(NR_dup2, p[0], 0); sys(NR_execve, pv, v, environ); sys(NR_exit, 127); }
+	if (far) sys(NR_close, p[0]), sys(NR_close, p[1]);
+	while (b > 0 && !sys(NR_wait4, b, &st, 1, 0)) { k = key(100); if (k == 3 || k == 27 || k == 'q' || k == 'b') { sys(NR_kill, b, 15); if (a > 0) sys(NR_kill, a, 15); } }
+	if (a > 0) sys(NR_kill, a, 15), sys(NR_wait4, a, &k, 0, 0); return st;
+}
+static void picture(const char *url)	/* on the whole screen, until a key */
+{
+	static char u[URLLEN + 4], here[URLLEN + 4]; u32 i[16] = { 0 }; int t = top, c = cur, gone = 0, k; copy(u, url, URLLEN);
+	if (sys(NR_sysinfo, i) >= 0 && i[5] < 150000 && begins(P->url, "http")) copy(here, P->url, URLLEN), drop(), gone = 1;	/* the text comes again afterwards */
+	ps("\033[0m\033[2J\033[H"); bottom("Loading the picture, Esc stops"); ps("\033[H"); flush(); run2(u); bottom("Any key: back to the page"); while ((k = key(400)) == -2) ; ps("\033[2J"); flush();
+	if (gone) { visit(here, NULL, 0); top = t; cur = c; }
+}
 static void follow(int n)
 {
 	struct item *t = item(n), *q; char b[204]; if (!t) return;
+	if (t->kind == 'i') { picture(t->a); return; }
 	if (t->kind == 'a') { if (scheme(t->a) && !begins(t->a, "http")) { copy(P->note, "only http and https lead anywhere from here", 90); return; } if (strchr(t->a, '#') && place_(t->a)) return; visit(t->a, NULL, 1); return; }
 	if (t->kind == 's') { send_form(t); return; } if (t->kind == 'c') { t->on = !t->on; return; }
 	if (t->kind == 'r') { for (q = P->items; q; q = q->next) if (q->kind == 'r' && q->form == t->form && !strcmp(q->a, t->a)) q->on = 0; t->on = 1; return; }
@@ -444,7 +467,7 @@ static void address(char *b)	/* what was typed: an address, a file, or words to 
 }
 static void save_link(void)
 {
-	struct item *t = item(cur); char *a[4], path[120]; int pid, st = 0; if (!t || t->kind != 'a' || !begins(t->a, "http")) { copy(P->note, "choose a link first, with Tab", 90); return; }
+	struct item *t = item(cur); char *a[4], path[120]; int pid, st = 0; if (!t || (t->kind != 'a' && t->kind != 'i') || !begins(t->a, "http")) { copy(P->note, "choose a link first, with Tab", 90); return; }
 	bottom("Saving, Ctrl-C stops"); a[0] = "wget"; a[1] = "-q"; a[2] = (char *)t->a; a[3] = NULL; whereis("wget", path); if (!(pid = vfork())) { sys(NR_execve, path, a, environ); sys(NR_exit, 127); }
 	while (pid > 0 && !sys(NR_wait4, pid, &st, 1, 0)) if (key(100) == 3) sys(NR_kill, pid, 15); copy(P->note, st ? "it could not be saved" : "saved in this directory", 90);
 }
@@ -459,9 +482,10 @@ static int dump(const char *u)
 {
 	u32 i; int n = 0; struct state s; struct item *t; W = (int)width(1); if (!W) W = 78; if (load_page(u, NULL)) return 1; if (P->title[0]) pf("%s\n\n", P->title);
 	for (i = 0; i < P->nrow; i++) { u32 a = ROW(i)->at, e = i + 1 < P->nrow ? ROW(i + 1)->at : P->n, c, k, x = 0; s = ROW(i)->s; a = prep(a, &s); if (a < e && at(a) != '\n') for (k = 0; k < s.in && k < (u32)W / 2; k++) pc(' '), x++; while (a < e) { u32 b = a; c = letter(&a); if (c == '\n') break; if (c == ITEM) { x += marker(a); a += 2; pf("[%d]", ((at(b + 1) & 63) << 6 | (at(b + 2) & 63)) + 1); } else if (c == FIELD) { struct item *f = item((at(a) & 63) << 6 | (at(a + 1) & 63)); a += 2; if (f) pf(f->kind == 's' ? "<%s>" : f->kind == 'c' || f->kind == 'r' ? f->on ? "(x)" : "( )" : "[%s____]", f->b); } else if (c == IN) a++; else if (c == COL) { u32 q = column(x, at(a + 1) - 0x40); a += 2; for (; x < q - 2; x++) pc(' '); ps("\xe2\x94\x82 "); x = q; } else if (c == RULE) ps("----------------"); else if (c >= 32) for (x += wide(c); b < a; b++) pc(at(b)); } pc('\n'); }
-	for (t = P->items, n = 1; t; t = t->next, n++) if (t->kind == 'a') { pf(n == 1 ? "\n%4d  " : "%4d  ", n); safe(t->a, 1000); pc('\n'); }
+	for (t = P->items, n = 1; t; t = t->next, n++) if (t->kind == 'a' || t->kind == 'i') { pf(n == 1 ? "\n%4d  " : "%4d  ", n); safe(t->a, 1000); pc('\n'); }
 	flush(); i = 0; if (P->note[0]) { ofd = 2; ps("weblyne: "); safe(P->note, 100); pc('\n'); flush(); i = 1; } return i;
 }
+#include "view.c"
 int weblyne_main(int c, char **v)
 {
 	struct termios raw; int k, r, i, going = 1; static char find[60], b[URLLEN + 4]; const char *first = "about:start"; me = "weblyne";
@@ -490,4 +514,4 @@ int weblyne_main(int c, char **v)
 	}
 	leave(0); return 0;
 }
-__asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets: .word 9f-., weblyne_main-., 0, 0\n9: .asciz \"weblyne\", \"[-d] [URL | FILE]|a browser: text, links and forms; -d prints the page as text\"\n.popsection\n");
+__asm__(".pushsection .rodata.applets,\"a\"\n.balign 4\n.global applets\napplets: .word 9f-., weblyne_main-., 8f-., view_main-., 0, 0\n8: .asciz \"view\", \"[-w COLUMNS] [-t LINES] [FILE | -]|shows a picture in the terminal: PNG, JPEG, PGM, PPM\"\n9: .asciz \"weblyne\", \"[-d] [URL | FILE]|a browser: text, links and forms; -d prints the page as text\"\n.popsection\n");

@@ -157,7 +157,7 @@ The words of a command complete with Tab (`wifi j`Tab), `man NAME` explains the 
 
 ![WebLyne](docs/weblyne.png)
 
-WebLyne shows text, links, tables, and forms; keys and mouse work, `h` lists them. A page is read piece by piece and only its text is kept, so its size matters little; when memory gets short, it shows the beginning. There is no JavaScript, there are no pictures and no cookies, and https needs TLS 1.3. Pages cannot send commands to your terminal.
+WebLyne shows text, links, tables, and forms; keys and mouse work, `h` lists them. Pictures stand in the text as links: Enter shows one in the whole window (PNG and JPEG, made of characters). A page is read piece by piece and only its text is kept, so its size matters little; when memory gets short, it shows the beginning. There is no JavaScript, there are no pictures and no cookies, and https needs TLS 1.3. Pages cannot send commands to your terminal.
 
 ### Things that run by themselves
     crontab -e                            # */10 * * * * temp >> /root/temperatures
@@ -234,6 +234,14 @@ The `.up` files are in the [releases](https://github.com/andrei-staicu/picolinux
 
 Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/sign.py`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
 
+### What is new, and how the board is
+    news                                  # what this version brought; after an update the first login says it once
+    logbook on                            # memory, load, temperature, signal and errors, once a minute, in /data/log
+    logbook; logbook report               # lowest, average, highest, what happened; the text for a bug report
+    logbook run picolyne big.lyne         # how long a command took, and how much memory it needed
+
+The logbook is off until you turn it on, and nothing leaves the board by itself. The report has no names, addresses or serial number.
+
 ### Servers and applications
     serve 7000 ./program                  # everyone who connects to port 7000 talks to the program
     nc -l 7000                            # waits for one caller
@@ -266,7 +274,7 @@ In the image `picolinux-desktop.uf2`; the plain one needs 80 KB less. Type `desk
 
 It is dark; `F9`, Settings or `desktop -l` make it light, and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
 
-There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne, plots and the store. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne, plots, the store and the news. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
 
 **CodeLyne** is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open. `F5` saves, compiles and runs; the output is below, takes input and stays there until `Esc`. When the compiler complains, the line is marked.
 
@@ -366,7 +374,7 @@ When something breaks:
 ## Source
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
-- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, the browser (`web/weblyne.c`), TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`) and their store (`store.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
+- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, the browser (`web/weblyne.c`) and its pictures (`web/view.c`), TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`) and their store (`store.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
 - `picolyne/`: the language: its compiler, the code generator behind it, runtime, guide, examples and tests
 - `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
@@ -396,6 +404,7 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/ros.sh ADDRESS; test/apps.sh ADDRESS            # the packages on a running board; the micro-ROS agent, cyclonedds, redis-tools
     RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass, sshd, mosquitto; through a simulated CYW43439
     test/pkg.sh /tmp/pc/r /tmp/pc/run.sh; test/keys.py /tmp/pc/run.sh
+    test/view.py /tmp/pc/r /tmp/pc/run.sh                # pictures, compared with python3-pil, and damaged ones
     test/store.py /tmp/pc/r /tmp/pc/run.sh               # the store, with keys and mouse; in a new /tmp/pc, with python3-pyte
 
 The digit network has 11,274 weights of 8 bits. It gets 99.3% of the 10,000 MNIST test images right, and 99.1% when they are redrawn at another size and go through the cropping and centering that real pictures need (95.6% for a very thin pen).

@@ -17,7 +17,7 @@ static u32 fold(const char *t, u32 n, u32 i, u32 cols, int show)
 	for (; i < n && t[i] != '\n'; i++) {
 		u32 w = t[i] == '\t' ? 8 - (x & 7) : ((u8)t[i] & 0xc0) != 0x80;
 		if (t[i] == '\r') continue;
-		if (t[i] == 27 && t[i + 1] == '[') { u32 k = i; while (i < n && (t[i] | 32) < 'a' ) i++; if (show) for (; k <= i && k < n; k++) pc(t[k]); continue; }	/* colors take no room */
+		if (t[i] == 27 && t[i + 1] == '[') { u32 k = i; i += 2; while (i < n && (t[i] | 32) < 'a') i++; if (show) for (; k <= i && k < n; k++) pc(t[k]); continue; }	/* colors take no room */
 		if (x + w > cols) { if (chop) while (i < n && t[i] != '\n') i++; break; }
 		if (m && !end && i + m <= n && !strncmp(t + i, mark, m)) ps("\033[7m"), end = i + m; else if (end && i >= end) { ps("\033[27m"); end = 0; if (i + m <= n && !strncmp(t + i, mark, m)) ps("\033[7m"), end = i + m; }
 		if (show) { if (t[i] == '\t') { u32 k = w; while (k--) pc(' '); } else pc((u8)t[i] < 32 || t[i] == 127 ? '?' : t[i]); }

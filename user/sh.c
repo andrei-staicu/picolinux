@@ -1300,7 +1300,7 @@ int sh_main(int c, char **v)
 	tty = term(0, &cooked);
 	if (tty) { u32 set[2] = { 6 | 7 << 19, 0 }; interactive = v[0][0] == '-' ? 2 : 1; if (sys(NR_ioctl, 2, 0x540f, &mypg) < 0 || mypg != sys(NR_getpgid, 0)) mypg = 0; sys(NR_sigprocmask, 0, set, 0, 8); }
 	if (interactive == 2) resize_main(0, v);
-	if (v[0][0] == '-') run_(". /etc/profile");
+	if (v[0][0] == '-') { run_(". /etc/profile"); if (!env("DESKTOP") && !env("SESSION")) news_once(); }
 	interact();
 	return bye();
 }

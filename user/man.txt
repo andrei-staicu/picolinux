@@ -222,6 +222,14 @@ files NAME          what belongs to it     --force          replaces files of ot
 `store` shows the same on the whole screen. Files go to /usr/local. When the power fails in the middle, the next pkg
 finishes the work. The packages come from the project's list; a line "repo ADDRESS" and a line "key .." in /etc/pkg.conf
 take another one, with the key that must have signed it. tools/mkrepo.py on a computer makes one.
+= news
+What is new in this version; `news all` tells it for those before, too, and `news 1.13.3` for one. After an update the first
+login shows the beginning of it, once.
+= view
+Shows a picture in the terminal, two points in every character: PNG, JPEG, PGM, PPM. With - it comes from a pipe:
+curl -sL ADDRESS | view -          -w COLUMNS -t LINES   how large it may be
+In all colours when COLORTERM=truecolor is set, in 256 otherwise. In WebLyne, Enter on a picture does the same.
+Of a progressive JPEG only the coarse beginning is shown.
 = logbook
 Writes down how the board is, to find out later why something was slow, full or gone. It all stays in /data/log.
 on [SECONDS]        free memory, load, temperature and signal once a minute, and the errors of the kernel; also after a

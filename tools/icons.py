@@ -17,7 +17,7 @@ def line(d, pts, w, c):
     p = P(*pts); w = int(w*N); d.line(p, fill=c, width=w, joint='curve'); [d.ellipse((x-w//2, y-w//2, x+w//2, y+w//2), fill=c) for x, y in p]
 def box(d, x0, y0, x1, y1, c, r=0): d.rounded_rectangle([int(v*N) for v in (x0, y0, x1, y1)], int(r*N), fill=c)
 def disc(d, x, y, r, c): d.ellipse([int(v*N) for v in (x-r, y-r, x+r, y+r)], fill=c)
-PLATE = {'term': ('67606c', '262026'), 'files': ('ffb03a', 'e07800'), 'edit': ('ffffff', 'e6cdd8'), 'mon': ('86c0ff', '3f7df0'), 'pins': ('5fe39c', '1f9c58'), 'pics': ('c88cff', '7a46d8'), 'code': ('ff6aa8', 'b3124f'), 'set': ('b3a2ac', '6a5763'), 'web': ('5fd7d7', '1f7f9f'), 'plot': ('d4ee7a', '86ad22'), 'store': ('ffa07c', 'dc3f3a')}
+PLATE = {'term': ('67606c', '262026'), 'files': ('ffb03a', 'e07800'), 'edit': ('ffffff', 'e6cdd8'), 'mon': ('86c0ff', '3f7df0'), 'pins': ('5fe39c', '1f9c58'), 'pics': ('c88cff', '7a46d8'), 'code': ('ff6aa8', 'b3124f'), 'set': ('b3a2ac', '6a5763'), 'web': ('5fd7d7', '1f7f9f'), 'plot': ('d4ee7a', '86ad22'), 'store': ('ffa07c', 'dc3f3a'), 'news': ('ffd36a', 'e08a1e')}
 NAMES = list(PLATE)
 def art(n, style, small=False):
     a, b = map(hx, PLATE[n]); plate = style != 'objects'; im = grad(a, b) if plate else Image.new('RGBA', (N, N)); d = ImageDraw.Draw(im); s = small
@@ -93,10 +93,12 @@ BIG = {	# half a cell for each letter, 16 by 8; at most two colours in a cell, t
 'edit': """||............kk..|..rrrrrrr...kk..|...........kk...|..gggggg..kk....|.........kk.....|..ggg...tt......|""", 'mon': """||...........ww...|...........ww...|.......ww..ww...|.......ww..ww...|...ll..ww..ww...|...ll..ww..ww...|""",
 'pins': """||....dddddddd....|..yyddmmddddyy..|....dddddddd....|....dddddddd....|..yyddddddddyy..|....dddddddd....|""", 'pics': """||..........yyy...|.....ww...yyy...|....wwww........|...wwwwww.vv....|..wwwwwwwwvvvv..|..wwwwwwwwvvvv..|""",
 'code': """||..wwwwwww.......||....mmmmmmmm....||....yyyyy.......||""", 'set': """||...ww.wwww.ww...|....wwwwwwww....|..wwww....wwww..|..wwww....wwww..|....wwwwwwww....|...ww.wwww.ww...|""", 'web': """||.....wwwwww.....|...ww..ww..ww...|...wwwwwwwwww...|...wwwwwwwwww...|...ww..ww..ww...|.....wwwwww.....|""",
+'news': """||..wwwwwwwwwwww..|..wwttttttttww..|..wwwwwwwwwwww..|..wwttttwwwwww..|..wwwwwwwwwwww..|..wwwwwwwwwwww..|""",
 'store': """||......wwww......|.....ww..ww.....|...wwwwwwwwww...|...wwwwwwwwww...|...wwwwwwwwww...|...wwwwwwwwww...|""",
 'plot': """||...........dd...|...dd.....dd....|..dddd...dd.....|..dd.dd.dd......|......ddd.......|..wwwwwwwwwwww..|"""}
-SMALL = {'store': '|..wwww..|..w..w..|.wwwwww.|.wwwwww.', 'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|........|y.dddd.y|y.dddd.y|........', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......dd|.dd..dd.|dd.ddd..|........'}
+SMALL = {'news': '|.wwwwww.|.wttttw.|.wwwwww.|.wtttww.', 'store': '|..wwww..|..w..w..|.wwwwww.|.wwwwww.', 'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|........|y.dddd.y|y.dddd.y|........', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......dd|.dd..dd.|dd.ddd..|........'}
 MID = {	# 12 by 6, for a window of 30 rows
+'news': '|............|..wwwwwwww..|..wwttttww..|..wwwwwwww..|..wwttwwww..|............',
 'store': '|............|....wwww....|....w..w....|..wwwwwwww..|..wwwwwwww..|..wwwwwwww..',
 'term': '|............|..pp........|....pp......|..pp..www...|............|............',
 'files': '|............|..cccc......|..cccccccc..|..wwwwwwww..|..wwwwwwww..|............',

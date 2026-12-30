@@ -429,3 +429,4 @@ int neofetch_main(int c, char **v)
 	return 0;
 }
 #include "logbook.c"
+#include "news.c"

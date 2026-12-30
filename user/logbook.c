@@ -21,7 +21,9 @@ static u32 largest(void)		/* the largest piece of memory in one place, KB */
 	}
 	return r;
 }
-static u32 freekb(void) { return load("/proc/meminfo", FB, 256) > 0 ? mem("MemAvailable") : 0; }	/* with what the cache would give back */
+static u32 cached;			/* what /tmp and the like keep for good */
+static u32 freekb(void)			/* with what the cache of files gives back when somebody needs it */
+{ u32 c, f; if (load("/proc/meminfo", FB, 256) <= 0) return 0; f = mem("MemFree"); c = mem("\nCached"); return c > cached ? f + c - cached : f; }
 static void clocks(u32 *when_, u32 *up)
 {
 	struct ts t;
@@ -94,7 +96,8 @@ static int record_(u32 every)	/* the service itself */
 static int watched(char **v)
 {
 	struct ts a, b; u32 t0[4], t[4], was, low, ms, f; int pid, st = 0, r, fd, i; char path[120]; volatile long err = 0; const char *n;
-	n = whereis(v[0], path); was = low = freekb(); flush();
+	n = whereis(v[0], path); if (load("/proc/meminfo", FB, 256) > 0) cached = mem("\nCached");
+	was = low = freekb(); flush();
 	sys(NR_times, t0); sys(NR_clock_gettime, 1, &a);
 	if (!(pid = vfork())) { err = sys(NR_execve, n, v, environ); sys(NR_exit, 127); }
 	if (pid < 0) return fail("vfork", pid);
