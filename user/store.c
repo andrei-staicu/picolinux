@@ -79,6 +79,7 @@ static int follows_(struct shop *s, const char *cmd, const char *name, int load_
 		spot(1, s->H - 1); ps(PINK); cols(s->msg, s->W - 3, 1); ps(PLAIN); flush(); }
 	return k < 0 || st;
 }
+static void glue(char *o, const char *a, const char *b, const char *c, const char *d) { const char *p[] = { a, b, c, d }; int i; for (i = 0; i < 4; i++) { u32 n = strlen(p[i]); memcpy(o, p[i], n); o += n; } *o = 0; }
 static int does(struct shop *s, const char *verb, const char *name)	/* `pkg VERB NAME`, its last line below */
 {
 	char c[120], b[400], *p, *q; long r; int st; cat3(c, "pkg ", verb, " "); { u32 n = strlen(c); memcpy(c + n, name, strlen(name) + 1); n += strlen(name); memcpy(c + n, " > " DIR "log 2>&1", sizeof " > " DIR "log 2>&1"); }
@@ -96,10 +97,11 @@ static int waits(struct shop *s)	/* a key; 1000 + n: a click on something; 0: no
 static int sure(struct shop *s, const char *name) { int k; word_(s, "Remove ", name, "? y or n"); picture(s); while (!(k = waits(s)) || k >= 1000) if (s->dirty) picture(s); s->msg[0] = 0; s->dirty = 1; return (k | 32) == 'y'; }
 int store_main(int c, char **v)
 {
-	struct shop *s; struct stat64 st; struct ts t; int k, i; char name[40], *f[10]; (void)v; if (c > 1) return usage();
+	struct shop *s; struct stat64 st; struct ts t; int k, i; char name[40], *f[10]; if (c > 2 || (c == 2 && !good(v[1]))) return usage();
 	if (!term(0, NULL) || !term(1, NULL)) return bad("this needs a terminal; with ssh, use ssh -t. `pkg` does the same with words"); if (BADPTR(s = (void *)sys(NR_mmap2, 0, sizeof *s, 3, 0x22, -1, 0))) return fail("store", 12); term(0, &s->calm);
 	sys(NR_mkdir, "/data/pkg", 0755); sys(NR_mkdir, DIR "db", 0755); s->wild = s->calm; s->wild.l &= ~(1 | 2 | 8); s->wild.i &= ~0x500; s->wild.cc[6] = 1; s->wild.cc[5] = 0; people(s, 1);
 	sys(NR_clock_gettime, 0, &t); i = sys(NR_stat64, DIR "index", &st); stock(s, 1); if (i < 0 || (u32)t.s - st.mt > 86400) { if (does(s, "update", "")) { if (i < 0) word_(s, s->msg, "   u tries again", ""); } stock(s, 1); }
+	if (c == 2) for (i = 0; i < s->shown; i++) { entries(s->at[s->show[i]], f, 10); if (!strcmp(f[0], v[1])) s->sel = i, s->left = 1; }
 	for (s->dirty = 1; ; ) {
 		if (s->dirty) picture(s); k = waits(s); if (!k) continue; if (s->msg[0]) s->msg[0] = 0, s->dirty = 1; if (k > 1000 && k < 1000 + 32) { s->tab = k - 1001; s->sel = 0; choose(s); continue; } if (k >= 1064 && k < 1064 + 32) { i = s->top + k - 1064; if (i < s->shown) { if (i == s->sel) s->left = 1; s->sel = i; if (!s->wide) s->left = 1; s->dirty = 1; } continue; } if (k >= 1000) k -= 1000;
 		else if (s->finding) { u32 n = strlen(s->find); if (k == '\r' || k == '\n') s->finding = 0; else if (k == 27) s->finding = 0, s->find[0] = 0; else if (k == 127 || k == 8) { if (n) s->find[n - 1] = 0; } else if (k > 32 && k < 127 && n < 22) s->find[n] = k, s->find[n + 1] = 0; choose(s); continue; }
@@ -108,7 +110,7 @@ int store_main(int c, char **v)
 		if (k == 'j' && s->sel + 1 < s->shown) s->sel++, s->dirty = 1; if (k == 'k' && s->sel) s->sel--, s->dirty = 1; if (k == ' ') { s->sel += s->rows; if (s->sel >= s->shown) s->sel = s->shown ? s->shown - 1 : 0; s->dirty = 1; } if (k == 'b') { s->sel -= s->rows; if (s->sel < 0) s->sel = 0; s->dirty = 1; }
 		if (k == '\t' || k == 'Z') { s->tab = (s->tab + (k == 'Z' ? TABS - 1 : 1)) % TABS; s->sel = 0; choose(s); } if (k == '/') { s->finding = 1; s->dirty = 1; } if (k == 'u') { does(s, "update", ""); again(s, name, 1); }
 		if (k == 'i' && name[0] && i != 1) { does(s, "install", name); again(s, name, 0); } if (k == 'd' && name[0] && i && sure(s, name)) { does(s, "remove", name); again(s, name, 0); }
-		if (k == 'o' && name[0] && i) { char cmd[100]; entries(s->at[s->show[s->sel]], f, 10); if (!f[8][0] || strlen(f[8]) > 98) { word_(s, name, " is used by other programs: pkg files ", name); continue; } memcpy(cmd, f[8], strlen(f[8]) + 1); people(s, 0); call("sh", "-c", cmd, NULL); ps(GREY "\n[ any key: back to the store ]" PLAIN); flush(); sys(NR_ioctl, 0, 0x5402, &s->wild); { u8 x; sys(NR_read, 0, &x, 1); } people(s, 1); s->dirty = 1; }
+		if (k == 'o' && name[0] && i) { char cmd[100]; entries(s->at[s->show[s->sel]], f, 10); if (!f[8][0] || strlen(f[8]) > 98) { word_(s, name, " is used by other programs: pkg files ", name); continue; } memcpy(cmd, f[8], strlen(f[8]) + 1); people(s, 0); flush(); { char l[260]; const char *const w[] = { "sh", "-c", l, NULL }; glue(l, "trap : 2; ", cmd, "; trap 2; echo; printf '\033[90m[ Enter: back to the store ]\033[0m'; read x; exec store ", name); sys(NR_execve, "/bin/sh", w, environ); people(s, 1); s->dirty = 1; } }	/* the program gets the memory of the store, which begins again after it */
 	}
 	people(s, 0); return 0;
 }

@@ -16,7 +16,7 @@ on() { timeout ${LIMIT:-60} sshpass -p moonlight ssh $O root@$IP "$@"; }
 stop() { pkill -f '[r]un_t.cjs'; pkill -x tapd; sleep 1; }
 boot() {
 	stop; test/net-up.sh; printf 'wifi join "Test Network" secret123\npasswd\\x0d\\xfemoonlight\\x0d\\xfemoonlight\\x0d\nweb on\nwifi\n' > $T/join
-	RADIO=tap STAY=1 setsid nohup test/run.sh "$1" $T/join ${2:-1500} > $T/board.log 2>&1 &
+	RADIO=tap STAY=1 setsid nohup test/run.sh "$1" $T/join ${2:-${STAYS:-3400}} > $T/board.log 2>&1 &
 	for i in $(seq 90); do sleep 1; grep -aq "web: http" $T/board.log && { tr -d '\r' < $T/board.log | sed -n 's/^address: //p' | tail -1; return 0; }; done; echo "it did not start, see $T/board.log"; return 1
 }
 transfers() (	# COUNT: random bytes through ssh and http, two sessions at once

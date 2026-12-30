@@ -219,8 +219,14 @@ update              fetches the list of packages and checks its signature
 search [TEXT]       what there is          install NAME..   with what it needs; also a FILE.tgz
 remove NAME..       list                   upgrade [-y]     newer versions of what is installed, then of the system itself
 files NAME          what belongs to it     --force          replaces files of others
-/etc/pkg.conf has the address of the repository and the key that must have signed it. Files go to /usr/local. When the
-power fails in the middle, the next pkg finishes the work. tools/mkrepo.py on a computer makes a repository.
+`store` shows the same on the whole screen. Files go to /usr/local. When the power fails in the middle, the next pkg
+finishes the work. The packages come from the project's list; a line "repo ADDRESS" and a line "key .." in /etc/pkg.conf
+take another one, with the key that must have signed it. tools/mkrepo.py on a computer makes one.
+= store
+The packages on the whole screen, for the keyboard and the mouse; `store NAME` begins with that one.
+arrows, Tab         choose, next page      Enter            installs it, or opens it when it is there
+d                   removes it             /                finds a word         u   asks for news         q   ends
+A program that is opened gets the memory of the store; Enter after its end brings the store back.
 = wifi
 scan                what is there (2.4 GHz)        join NAME [PASSWORD]   remembers it and comes back by itself
 on, off, forget     country RO                     without a word: the state

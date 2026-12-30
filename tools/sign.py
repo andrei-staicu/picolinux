@@ -3,6 +3,7 @@
 
   sign.py key [SECRETFILE]                 makes the key, once, and prints its public half for /etc/pkg.conf: `key ...`
   sign.py sign FILE.up OUT.up [SECRETFILE]
+  sign.py index FILE OUT [SECRETFILE]      the list of a repository that `mkrepo.py build RECIPES OUT -` has made without a key
 
 SECRETFILE is ~/.picolinux/secret-key when it is not given. Whoever has it can put programs on every board that trusts the key; who loses it
 has to give the boards another one by hand. The same file works with mkrepo.py, which signs packages. Ed25519 as in RFC 8032, written for clarity:
@@ -31,7 +32,7 @@ def signed(d, seed):   # as in mkrepo.py
     body = d[72:-72] if d[-72:-64] == b'PICOSIG1' else d[72:]
     body += b'PICOSIG1' + sign(seed, d[:40] + hashlib.sha256(body).digest()); return d[:40] + hashlib.sha256(body).digest() + body
 if __name__ == '__main__':
-    v = sys.argv[1:]; n = {'key': 1, 'sign': 3}.get(v[0] if v else '')
+    v = sys.argv[1:]; n = {'key': 1, 'sign': 3, 'index': 3}.get(v[0] if v else '')
     if not n or not n <= len(v) <= n + 1: sys.exit(__doc__)
     f = v[n] if len(v) > n else os.path.expanduser('~/.picolinux/secret-key')
     if v[0] == 'key' and not os.path.exists(f):
@@ -40,4 +41,8 @@ if __name__ == '__main__':
     if not os.path.exists(f): sys.exit('sign: there is no key yet: sign.py key')
     seed = bytes.fromhex(open(f).read().strip()); assert len(seed) == 32
     if v[0] == 'key': print('key', public(seed).hex())
+    elif v[0] == 'index':
+        b = open(v[1], 'rb').read(); b = b[:b.rfind(b'\nsignature ') + 1] or b
+        if not b.startswith(b'#picolinux packages\n') or not b.endswith(b'\n'): sys.exit('sign: this is no list of packages')
+        open(v[2], 'wb').write(b + b'signature ' + sign(seed, b).hex().encode() + b'\n')
     else: d = signed(open(v[1], 'rb').read(), seed); open(v[2], 'wb').write(d)

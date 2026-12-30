@@ -4,7 +4,8 @@
   mkrepo.py key SECRETFILE                     makes a key pair; prints the public half for /etc/pkg.conf
   mkrepo.py sign SECRETFILE FILE.up ..         signs systems that are given by hand: a board with this key in /etc/pkg.conf
                                                takes only signed ones (`build` signs them, too)
-  mkrepo.py build RECIPES OUT SECRETFILE [SYSTEM.up ..]
+  mkrepo.py build RECIPES OUT SECRETFILE [SYSTEM.up ..]        with - for SECRETFILE the list stays without a signature, for
+                                               tools/sign.py index on the computer that has the key
                                                packs every recipe and signs the list; build/picolinux.up is the system
                                                itself, which `pkg upgrade` then offers (with "desktop" in its name: to
                                                boards that have the desktop)
@@ -72,7 +73,7 @@ def recipe(folder):
     t.close(); return r, gzip.compress(out.getvalue(), 9, mtime=0)
 
 def build(recipes, out, keyfile, *systems):
-    key = secret(keyfile); os.makedirs(out, exist_ok=True); lines = []; known = set()
+    key = None if keyfile == '-' else secret(keyfile); os.makedirs(out, exist_ok=True); lines = []; known = set()
     for n in sorted(os.listdir(recipes)):
         if not os.path.exists(f'{recipes}/{n}/pkg.txt'): continue
         r, d = recipe(f'{recipes}/{n}'); f = f'{n}-{r["version"]}.tgz'; known.add(n)
@@ -80,12 +81,14 @@ def build(recipes, out, keyfile, *systems):
         open(f'{out}/{f}', 'wb').write(d); lines.append((r, len(d), hashlib.sha256(d).hexdigest())); print(f'  {f}: {len(d)} bytes')
     for r, _, _ in lines:
         for x in r['needs'].split(): x in known or stop(f'{r["name"]} needs {x}, which is not here')
+    if systems and not key: stop('systems need a key')
     for s in systems:
         d = signed(open(s, 'rb').read(), key, s); v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
         open(f'{out}/{n}-{v}.up', 'wb').write(d); print(f'  {n}-{v}.up: {len(d)} bytes')
         lines.append(({'name': n, 'version': v, 'system': '1.12.1', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
     b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text'], r.get('kind', ''), r.get('start', ''), r.get('about', '')]) + '\n' for r, n, h in lines]).encode()
     for l in b.split(b'\n'): len(l) < 511 or stop('too long for a board, shorten its `about`: ' + l.decode())
+    if not key: open(out + '/index.unsigned', 'wb').write(b); print(f'{len(lines)} packages in {out}; sign the list: tools/sign.py index {out}/index.unsigned {out}/index'); return
     open(out + '/index.new', 'wb').write(b + b'signature ' + key.sign(b).hex().encode() + b'\n'); os.replace(out + '/index.new', out + '/index')
     print(f'{len(lines)} packages in {out}\nfor /etc/pkg.conf:\n  repo https://ADDRESS/OF/THIS/FOLDER\n  key {public(key)}')
 
