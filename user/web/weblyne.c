@@ -31,6 +31,7 @@ static void *get(u32 n) { long r = sys(NR_mmap2, 0, n, 3, 0x22, -1, 0); return B
 static void *more(void)	/* a page of 4 KB, as long as others still find some, too */
 { u32 i[16] = { 0 }; return sys(NR_sysinfo, i) >= 0 && i[5] < 60000 ? NULL : get(4096); }
 static void *more2(void) { void *p = more(); if (p) sys(NR_munmap, p, 4096), p = get(8192); return p; }
+static u32 strcspn_(const char *s, const char *set) { u32 n = 0; while (s[n] && !strchr(set, s[n])) n++; return n; }
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c | 32 : c; }
 static int same(const char *a, const char *b) { while (*a && low(*a) == low(*b)) a++, b++; return !*a && !*b; }
 static int begins(const char *s, const char *w) { while (*w && low(*s) == *w) s++, w++; return !*w; }
@@ -319,7 +320,7 @@ static int draw(void);
 static int key(int ms_);
 static void begin(const char *url) { drop(); if (!(P = get(sizeof *P))) { P = NULL; return; } copy(P->url, url, URLLEN); copy(P->base, url, URLLEN); P->html = 1; cur = -1; top = 0; }
 static const char start[] = "<title>WebLyne</title><h1>WebLyne</h1><p>A small browser for the terminal: text, links and forms, without JavaScript.<p><b>g</b> asks for an address or for words to look up in Wikipedia, <b>Tab</b> goes from link to link, <b>Enter</b> follows, <b>b</b> goes back, <b>m</b> keeps a page in this list, <b>h</b> tells the rest."
-	"<form action=https://wiby.me/><p>Search small, simple pages with Wiby: <input name=q> <input type=submit value=Search></form><h2>Pages</h2><ul><li><a href=https://en.wikipedia.org/wiki/Main_Page>Wikipedia</a><li><a href=https://text.npr.org/>NPR, news as text</a><li><a href=https://www.kernel.org/>The Linux kernel</a><li><a href=https://www.raspberrypi.com/documentation/microcontrollers/>Raspberry Pi microcontrollers</a>";
+	"<form action=https://wiby.me/><p>Search small, simple pages with Wiby: <input name=q> <input type=submit value=Search></form><form action=https://commons.wikimedia.org/w/index.php><p>Look for pictures in Wikimedia Commons: <input name=search> <input type=hidden name=ns6 value=1><input type=hidden name=title value=Special:Search><input type=submit value=Pictures><br>Then Tab to one with \342\226\243, and Enter shows it.</form><h2>Pages</h2><ul><li><a href=https://en.wikipedia.org/wiki/Main_Page>Wikipedia</a><li><a href=https://text.npr.org/>NPR, news as text</a><li><a href=https://www.kernel.org/>The Linux kernel</a><li><a href=https://andrei-staicu.github.io/picolinux/>PicoLinux</a>";
 static const char help[] = "<title>Help</title><h1>Keys</h1><pre>arrows, j k      a line up or down      PgUp PgDn space  a page\nHome End         the beginning, the end\nTab, Shift-Tab   the next or last link, picture or field; n p do the same\nEnter, right     follows a link, shows a picture, changes a field, presses a button\nb, left          back\ng                an address, or words to look up in Wikipedia\n/ and .          finds a text, finds it again\n] and [          the next heading, the one before\nr                loads the page again\nd                saves what the link leads to, into this directory\nm                keeps this page in the list of the start page, or takes it out again\n~                the start page\nq                quits; Esc stops a page that is loading</pre><p>The mouse works, too: a click follows a link, the wheel moves the page.<p>There are no cookies, so pages that want a login do not work. Only TLS 1.3 is spoken.";
 #define MARKS "/root/.bookmarks"
 static void inside(const char *s) { while (*s && !P->full) feed(*s++); }
@@ -336,9 +337,10 @@ static long shorter(char *b, long n)
 	*out = 0; return out - b;
 }
 /* Loads a page and shows it as it grows. 0, or -1 when there is nothing to see */
+static int seek(const char *s, u32 from);
 static int load_page(const char *want, const char *post)
 {
-	static char url[URLLEN + 4]; char *b = scratch, *h, *e, *p; int hops = 0, state, code = 0, painted; long r, n, i; u32 total; struct { int fd; short ev, re; } w[2];
+	static char url[URLLEN + 4]; char *b = scratch, *h, *e, *p; int hops = 0, state = 0, code = 0, painted; long r, n, i; u32 total; struct { int fd; short ev, re; } w[2];
 	copy(url, want, URLLEN);
 again:	begin(url); if (!P) { bad("not enough memory"); return -1; }
 	if (!strcmp(url, "about:start")) { inside(start); marks(); goto done; } if (!strcmp(url, "about:help")) { inside(help); goto done; }
@@ -367,7 +369,9 @@ again:	begin(url); if (!P) { bad("not enough memory"); return -1; }
 		if (code >= 400) copy(P->note, "the server says: ", 90), copy(P->note + 17, b + 9, 60), (p = strchr(P->note, '\r')) ? *p = 0 : 0;
 		{ char rest[1101]; i = b + n - h; memcpy(rest, h, i); state = 1; for (n = 0; n < i; n++) feed(rest[n]); }
 	}
-done:	if (fd_ == 0) fd_ = -1; hang(); if (P->amp && !P->st) flush_ent(); P->title_on = 0; rows(1); return 0;
+done:	if (fd_ == 0) fd_ = -1; hang(); if (P->amp && !P->st) flush_ent(); P->title_on = 0; rows(1);
+	if (state && P->n < 1500 && begins(P->url, "http") && (seek("enable javascript", 0) >= 0 || seek("javascript is ", 0) >= 0)) copy(P->note, "this site only lets browsers with JavaScript in, and WebLyne has none", 90);
+	return 0;
 }
 /* ---- the screen ---- */
 static int draw(void)
@@ -376,7 +380,7 @@ static int draw(void)
 	if (env("DESKTOP") && !P->named) { P->named = 1; ps("\033]2;WebLyne: "); { char *p; for (p = P->title, i = cut(p, 24); i--; ) pc(*p++); } ps("\007"); }	/* the window's name */
 	pf("\033[?25l\033[H\033[0;48;5;125;38;5;231;1m WebLyne \033[0;48;5;236;38;5;255m "); if (P->title[0]) { char *p; for (p = P->title, i = cut(p, W - 12); i--; ) pc(*p++); } else { u32 k; (void)k; safe(P->url, W - 12); } ps("\033[K\033[0m");
 	for (y = 0; y < H - 2; y++) { pf("\033[%u;1H", y + 2); if (top + y < (int)P->nrow) { s = ROW(top + y)->s; line(ROW(top + y)->at, &s, 1, 0, NULL); } ps("\033[K"); }
-	if (P->note[0]) copy(m, P->note, 110); else if (cur >= 0 && (t = item(cur))) { if (t->kind == 'a') { for (i = 0; t->a[i] && i < 110; i++) m[i] = (u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]; m[i] = 0; } else copy(m, t->kind == 's' ? "Enter sends the form" : t->kind == 't' || t->kind == 'p' ? "Enter writes into it" : "Enter changes it", 110); } else copy(m, P->url, 110);
+	if (P->note[0]) copy(m, P->note, 110); else if (cur >= 0 && (t = item(cur))) { if (t->kind == 'a') { for (i = 0; t->a[i] && i < 110; i++) m[i] = (u8)t->a[i] < 32 || t->a[i] == 127 ? '?' : t->a[i]; m[i] = 0; } else copy(m, t->kind == 's' ? "Enter sends the form" : t->kind == 't' || t->kind == 'p' ? "Enter writes into it" : t->kind == 'i' ? "Enter shows the picture" : "Enter changes it", 110); } else copy(m, P->url, 110);
 	m[cut(m, W > 24 ? W - 10 : 14)] = 0; bottom(m); pf("\033[%u;%uH\033[0;48;5;236;38;5;252m%3u%% \033[0m", H, W - 5, P->nrow <= (u32)H - 2 ? 100 : (u32)(top + H - 2) * 100 / P->nrow > 100 ? 100 : (top + H - 2) * 100 / P->nrow); flush(); P->note[0] = 0; return 0;
 }
 enum { UP = 256, DOWN, RIGHT, LEFT, HOME, END, PGUP, PGDN, BACK, CLICK, SIZE, WUP, WDOWN }; static int mx, my;
@@ -440,10 +444,12 @@ static void picture(const char *url)	/* on the whole screen, until a key */
 	ps("\033[0m\033[2J\033[H"); bottom("Loading the picture, Esc stops"); ps("\033[H"); flush(); run2(u); bottom("Any key: back to the page"); while ((k = key(400)) == -2) ; ps("\033[2J"); flush();
 	if (gone) { visit(here, NULL, 0); top = t; cur = c; }
 }
+static int is_picture(const char *u)	/* by its name; the page about a picture in a wiki has such a name, too */
+{ u32 n = strcspn_(u, "?#"); return !strstr(u, "/wiki/") && !strstr(u, "File:") && ((n > 4 && (begins(u + n - 4, ".jpg") || begins(u + n - 4, ".png"))) || (n > 5 && begins(u + n - 5, ".jpeg"))); }
 static void follow(int n)
 {
 	struct item *t = item(n), *q; char b[204]; if (!t) return;
-	if (t->kind == 'i') { picture(t->a); return; }
+	if (t->kind == 'i' || (t->kind == 'a' && is_picture(t->a))) { picture(t->a); return; }
 	if (t->kind == 'a') { if (scheme(t->a) && !begins(t->a, "http")) { copy(P->note, "only http and https lead anywhere from here", 90); return; } if (strchr(t->a, '#') && place_(t->a)) return; visit(t->a, NULL, 1); return; }
 	if (t->kind == 's') { send_form(t); return; } if (t->kind == 'c') { t->on = !t->on; return; }
 	if (t->kind == 'r') { for (q = P->items; q; q = q->next) if (q->kind == 'r' && q->form == t->form && !strcmp(q->a, t->a)) q->on = 0; t->on = 1; return; }
