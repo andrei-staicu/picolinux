@@ -12,6 +12,14 @@ confirmed on a real board is listed at the end.
   as salted sums (PBKDF2-SHA256, 3000 rounds, which is little: take long passwords).
 - The boot does not check who made the system. Signatures are checked once, when a new version is installed.
 
+## No MMU: what that means
+The Cortex-M33 has no memory management unit, so this is Linux without one (`nommu`):
+- There is one address space. Programs and the kernel use physical addresses; no program has a map of its own, there is no swap, and there is no `fork`, only `vfork` and `exec`.
+- There is isolation, and hardware enforces it: the memory protection unit (MPU). A program that reaches for the memory of the kernel, of core 1 or of another program is stopped with a signal.
+- An MPU says who may touch an address, and nothing more. It has eight regions, which the kernel changes while programs run. Memory in pieces can run out although enough is free in total, and one program can use up what all need.
+- Not protected: in safe mode (after three restarts in a row that a fault caused) the MPU is off. Programs of root and of the group `gpio` reach the registers of the chip's devices, and through them can stop the board.
+- So take it as a guard against mistakes. It is **not a barrier against a hostile user** with an account on the board.
+
 ## From people on the network
 | What | How |
 |---|---|
