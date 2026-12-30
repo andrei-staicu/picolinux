@@ -120,6 +120,7 @@ static char *entries(char *p, char **f, int k)	/* the first k fields of the next
 static char *entry(char *p, char **f) { return entries(p, f, 7); }
 static void lists(void) { if (!idx && !(idx = whole(DIR "index"))) quit("no list of packages yet: pkg update"); }
 static int unpack(const char *file, const char *name, int force);
+#define ROOM 1400			/* KB for a new version of the system */
 static int install(const char *name, int force, int quiet)
 {
 	char v[64], *f[7], *p, *best = NULL, need[100]; const char *w, *q; u32 n; int found = 0; struct stat64 st;
@@ -158,7 +159,12 @@ static int unpack(const char *file, const char *name, int force)
 	sys(NR_sync); if (store(DIR "move.new", n, strlen(n))) { sweep(); return 1; }
 	sys(NR_rename, DIR "move.new", DIR "move"); sys(NR_sync);	/* from here on it will be finished */
 	if (moves(n)) return 1;
-	pf("%s %s installed\n", n, w); flush(); return 0;
+	pf("%s %s installed", n, w);
+	{	/* a new version of the system waits in /data until it is written: that room should stay */
+		struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; u32 left;
+		if (sys(NR_statfs64, "/data", 88, &s) >= 0 && (left = (u32)s.bavail * (s.bs / 1024)) < ROOM) pf("; %u KB are left, a new version of the system needs %u for a while", left, ROOM);
+	}
+	pc('\n'); flush(); return 0;
 }
 static int remove_(const char *name)
 {

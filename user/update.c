@@ -73,7 +73,7 @@ int update_main(int c, char **v)
 	h = (struct head *)b;
 	if (f[0] == '-' && !f[1]) {
 		if ((fd = sys(NR_open, UP, 01101, 0600)) < 0) return fail(UP, fd);
-		do { for (got = 0; got < 4096 && (x = sys(NR_read, 0, b + got, 4096 - got)) > 0; got += x) ; if (got && (x = sys(NR_write, fd, b, got)) != (long)got) { sys(NR_close, fd); sys(NR_unlink, UP); return fail(UP, x < 0 ? x : 28); } } while (got == 4096);
+		do { for (got = 0; got < 4096 && (x = sys(NR_read, 0, b + got, 4096 - got)) > 0; got += x) ; if (got && (x = sys(NR_write, fd, b, got)) != (long)got) { sys(NR_close, fd); sys(NR_unlink, UP); if (x >= 0 || x == -28) { flush(); ofd = 2; ps("update: there is not enough room on /data: a new version needs about 1400 KB for a while (df /data).\nNothing was changed. `pkg list` shows what could be removed, `du -a /data | sort -rn | head` what is large.\n"); flush(); ofd = 1; return 1; } return fail(UP, x); } } while (got == 4096);
 		sys(NR_close, fd); f = UP;
 	}
 	else if (strstr(f, "://")) { if (call("wget", "-O", UP, f, NULL)) { sys(NR_unlink, UP); return said(f, "could not be fetched"); } f = UP; }
