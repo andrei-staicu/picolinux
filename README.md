@@ -81,7 +81,7 @@ Download `picolinux.zip`, or `picolinux-desktop.zip` for the one with the deskto
 | Linux | in the file manager, or `cp picolinux.uf2 /media/$USER/RP2350/` (Fedora, Arch: `/run/media/$USER/RP2350/`) | `screen /dev/ttyACM0` | Ctrl-A, K, Y |
 | Windows 10, 11 | in Explorer | [PuTTY](https://www.chiark.greenend.org.uk/~sgtatham/putty/): Serial, the `COM` port that the Device Manager shows under "Ports" | close the window |
 
-On Linux, "Permission denied" means that your user may not use serial ports yet: `sudo usermod -aG dialout $USER` (Arch: `uucp`), then log in again. Once the board is on your Wi-Fi, no cable is needed: `ssh root@pico.local` is the same on all three, in PowerShell too. If the name is not found, use the address that `wifi` shows; on Linux names that end in `.local` need Avahi. PicoLinux itself has been used from macOS so far; for the other two these are the usual steps for such a board.
+On Linux, "Permission denied" means that your user may not use serial ports yet: `sudo usermod -aG dialout $USER` (Arch: `uucp`), then log in again. Once the board is on your Wi-Fi, no cable is needed: `ssh root@pico.local` is the same on all three, in PowerShell too. If the name is not found, use the address that `wifi` shows; on Linux names that end in `.local` need Avahi. PicoLinux itself has been installed from macOS and, as a user reports, from Windows 11 with PuTTY; for Linux these are the usual steps for such a board.
 
 The first time, run `selftest`: it checks the flash image, RAM, clock, storage and radio. `help` lists the commands and `man NAME` explains one. `reboot bootsel` brings the USB drive back. After `poweroff`, the BOOTSEL button turns the board on again.
 
