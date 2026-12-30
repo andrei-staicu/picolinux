@@ -4,7 +4,7 @@
  *
  *   story                       asks how the story begins, again and again
  *   story Once there was a cat  goes on with that
- *   -t 80   how daring, 0 to 150: at 0 it always takes the most likely word    -n 160   about how many pieces of words
+ *   -t 80   how daring, 0 to 150: at 0 it always takes the most likely word    -n 130   about how many pieces of words
  *   -s 7    the same number tells the same story again                         -m FILE  another model, made by pack.py
  *
  * The model is stories260K by Andrej Karpathy (llama2.c, MIT license): 260 000 numbers, here of 8 bits. They stay in the
@@ -315,39 +315,33 @@ static int layers(int places) /* 0: there is no memory for so many */
 	int i;
 
 	for (i = 0; i < h.layers; i++) {
-		kc[i] = malloc(places * kd);
-		vc[i] = malloc(places * kd);
-		ks[i] = malloc(places * 4);
-		vs[i] = malloc(places * 4);
-		if (!kc[i] || !vc[i] || !ks[i] || !vs[i])
-			break;
+		s8 *all = malloc(places * (2 * kd + 8)); /* one piece for each layer: many small ones would each take a page */
+
+		if (!all) {
+			while (i--)
+				free(ks[i]);
+			return 0;
+		}
+		ks[i] = (float *)all;
+		vs[i] = ks[i] + places;
+		kc[i] = all + 8 * places;
+		vc[i] = kc[i] + kd * places;
 	}
-	if (i == h.layers)
-		return 1;
-	for (; i >= 0; i--) {
-		free(kc[i]);
-		free(vc[i]);
-		free(ks[i]);
-		free(vs[i]);
-	}
-	return 0;
+	return 1;
 }
 
 static void room(int places) /* for what will have been said */
 {
-	int pages;
+	int pages, each = 2 * kd + 8;
 
 	ctx = places < h.ctx ? places : h.ctx;
-	kc = get(h.layers * sizeof *kc);
-	vc = get(h.layers * sizeof *vc);
-	ks = get(h.layers * sizeof *ks);
-	vs = get(h.layers * sizeof *vs);
-	/* memory comes in blocks of 4, 8, 16 KB: a little over one of them would cost the next */
-	for (pages = 4; pages; pages /= 2) {
-		int most = (pages * 4096 - 64) / kd, n = ctx < most ? ctx : most;
+	kc = get(h.layers * 4 * sizeof *kc);
+	vc = kc + h.layers;
+	ks = (float **)(vc + h.layers);
+	vs = ks + h.layers;
+	for (pages = (ctx * each + 64 + 4095) / 4096; pages; pages--) {
+		int most = (pages * 4096 - 64) / each, n = ctx < most ? ctx : most;
 
-		if (pages > 1 && ctx <= (pages / 2 * 4096 - 64) / kd)
-			continue;
 		if (layers(n)) {
 			ctx = n;
 			return;
@@ -398,7 +392,7 @@ static void tell(const char *text, int max, float temp) {
 int main(int c, char **p) {
 	const char *model = MODEL;
 	char text[200] = "";
-	int i, max = 160;
+	int i, max = 130;
 	float temp = .8f;
 
 	while (c > 2 && p[1][0] == '-' && p[1][1] && !p[1][2]) {
@@ -423,11 +417,11 @@ int main(int c, char **p) {
 		p += 2;
 	}
 	if (c > 1 && p[1][0] == '-') {
-		printf("usage: story [-t 80] [-n 160] [-s NUMBER] [-m MODEL] [HOW IT BEGINS..]\n");
+		printf("usage: story [-t 80] [-n 130] [-s NUMBER] [-m MODEL] [HOW IT BEGINS..]\n");
 		return 2;
 	}
 	if (max < 1 || max > 400)
-		max = 160;
+		max = 130;
 	if (!seed)
 		seed = micros() * 2654435761u | 1;
 	for (i = 1; i < c; i++)

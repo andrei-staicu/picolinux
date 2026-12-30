@@ -136,15 +136,23 @@ int adc_main(int c, char **v)
 	R32(PADS_BANK0 + 4 + (26 + ch) * 4) = 0x80;	/* output off, input off, no pulls */
 	r = adc(ch); pf("%u  %u mV\n", r, r * 3300 / 4096); return 0;
 }
+static volatile u32 touched;
+static void denied(int sig)	/* the memory protection, or no device, stopped peek or poke; without this it would be a crash */
+{
+	(void)sig; flush(); ofd = 2;
+	pf("%s: %08x: %s\n", me, touched, touched >> 28 == 2 ? "this memory belongs to the kernel and to other programs" : "nothing answers there, or it is not for you");
+	flush(); sys(NR_exit, 1);
+}
+static void careful(void) { u32 sa[5] = { (u32)denied }; sys(NR_sigaction, 11, sa, 0, 8); sys(NR_sigaction, 7, sa, 0, 8); }
 int peek_main(int c, char **v)
 {
-	u32 a, n = 1; if (c < 2) return usage();
+	u32 a, n = 1, x; if (c < 2) return usage();
 	a = num(v[1], NULL) & ~3u; if (c > 2) n = num(v[2], NULL);
-	for (; n--; a += 4) pf("%08x: %08x\n", a, R32(a));
+	careful(); for (; n--; a += 4) { touched = a; x = R32(a); pf("%08x: %08x\n", a, x); }
 	return 0;
 }
 int poke_main(int c, char **v)
-{ if (c != 3) return usage(); R32(num(v[1], NULL) & ~3u) = num(v[2], NULL); return 0; }
+{ if (c != 3) return usage(); careful(); touched = num(v[1], NULL) & ~3u; R32(touched) = num(v[2], NULL); __asm__ volatile("dsb"); return 0; }
 int led_main(int c, char **v)
 {
 	int r; if (c != 2) return usage();
@@ -246,7 +254,7 @@ A("paste", paste_main, "[-s] [-d CHARACTERS] FILE..|puts files side by side") A(
 A("od", od_main, "[-c | -b | -x] [-A n] [-t x1] [-N BYTES] [FILE]|bytes in octal and more") A("xxd", od_main, "[-p] [-r] [-l BYTES] [-c COLUMNS] [FILE]|bytes in hexadecimal, and back with -r") A("hexdump", hexdump_main, "[-C] [FILE..]|bytes in hexadecimal") A("diff", diff_main, "[-uqw] FILE FILE|the lines that two files do not share") A("cmp", cmp_main, "[-s] FILE FILE|compares two files") A("md5sum", sum_main, "[-c] [FILE..]|MD5 checksums") A("sha256sum", sum_main, "[-c] [FILE..]|SHA-256 checksums") A("sha512sum", sha512_main, "[FILE..]|SHA-512 checksums") A("base64", base64_main, "[-d] [FILE]|encodes or decodes")
 GROUP("System")
 A("ps", ps_main, "[aux | -ef]|running programs") A("top", top_main, "[-b] [-n N] [-d SECONDS]|programs by processor use; q quits") A("kill", kill_main, "[-SIGNAL | -l] PID..|sends a signal") A("killall", killall_main, "[-SIGNAL] NAME..|kill by name") A("pkill", killall_main, "[-SIGNAL] TEXT..|kill by part of the name") A("pgrep", killall_main, "[-l] TEXT..|numbers of programs by name") A("pidof", killall_main, "NAME..|numbers of programs by name")
-A("free", free_main, "[-hmkb]|memory") A("pkg", pkg_main, "update | search [TEXT] | install NAME.. | remove NAME.. | upgrade | list | files NAME|programs from a repository, see /etc/pkg.conf") A("store", store_main, "[NAME]|the packages on the screen, to look around in and to install; keys or mouse") A("apt", pkg_main, "\\001update | search | install | remove|the same as pkg") A("apk", pkg_main, "\\001update | search | add | del|the same as pkg") A("uptime", uptime_main, "|time since the start, load") A("uname", uname_main, "[-asnrvm]|kernel name and version") A("arch", uname_main, "\\001|the kind of processor") A("dmesg", dmesg_main, "[-cCw]|the log of the kernel, services, crontab and rc.local; -w goes on")
+A("free", free_main, "[-hmkb]|memory") A("pkg", pkg_main, "update | search [TEXT] | install NAME.. | remove NAME.. | upgrade | list | files NAME|programs from a repository, see /etc/pkg.conf") A("logbook", logbook_main, "[show | on [SECONDS] | off | run COMMAND.. | runs | csv | report | clear]|writes down how the board is and what programs cost") A("store", store_main, "[NAME]|the packages on the screen, to look around in and to install; keys or mouse") A("apt", pkg_main, "\\001update | search | install | remove|the same as pkg") A("apk", pkg_main, "\\001update | search | add | del|the same as pkg") A("uptime", uptime_main, "|time since the start, load") A("uname", uname_main, "[-asnrvm]|kernel name and version") A("arch", uname_main, "\\001|the kind of processor") A("dmesg", dmesg_main, "[-cCw]|the log of the kernel, services, crontab and rc.local; -w goes on")
 A("date", date_main, "[-u] [-d TIME] [-s TIME] [-r FILE] [-RI] [+FORMAT]|shows or sets the time") A("timedatectl", timedatectl_main, "[status | list-timezones | set-timezone ZONE | set-time TIME]|clock and time zone")
 A("hostname", hostname_main, "[-I] [NAME]|shows or changes the name of the board") A("whoami", whoami_main, "|the user's name") A("id", id_main, "[-ugGn] [NAME]|the user's numbers and groups") A("who", who_main, "|who is logged in") A("w", who_main, "\\001|who is logged in") A("last", last_main, "|who has logged in since the start: from where, how, for how long") A("lastb", last_main, "|who has tried a wrong password, and how often") A("stty", stty_main, "[-a | -g | size | [-]echo | [-]icanon | raw | sane | rows N | cols N]|settings of the terminal") A("tty", tty_main, "|the terminal's name") A("lscpu", lscpu_main, "|the processor") A("lsblk", lsblk_main, "|how the flash is divided") A("nproc", nproc_main, "|processors for Linux")
 A("session", session_main, "[-d] [NAME [CMD..]] | ls | kill NAME | leave NAME|a shell or a program that goes on when the connection breaks; Ctrl-A d leaves it") A("screen", session_main, "\\001[-S NAME] [CMD..] | -r [NAME] | -ls|the same as session, with the options of screen") A("tmux", session_main, "\\001new -s NAME [CMD..] | attach [-t NAME] | ls | kill-session -t NAME|the same as session, with the words of tmux; Ctrl-B d leaves it")

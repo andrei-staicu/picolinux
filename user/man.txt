@@ -222,6 +222,14 @@ files NAME          what belongs to it     --force          replaces files of ot
 `store` shows the same on the whole screen. Files go to /usr/local. When the power fails in the middle, the next pkg
 finishes the work. The packages come from the project's list; a line "repo ADDRESS" and a line "key .." in /etc/pkg.conf
 take another one, with the key that must have signed it. tools/mkrepo.py on a computer makes one.
+= logbook
+Writes down how the board is, to find out later why something was slow, full or gone. It all stays in /data/log.
+on [SECONDS]        free memory, load, temperature and signal once a minute, and the errors of the kernel; also after a
+                    restart, with the reason for it              off      ends it
+show                lowest, average and highest, and what happened       csv      all numbers, for a table or a curve
+run COMMAND..       runs it: how long it took, how much memory was gone at the worst moment      runs   all of these
+report              the text to put into a bug report: without names, addresses and the serial number; read it first
+Two files of 32 KB take turns: once a minute, that is about a day.
 = store
 The packages on the whole screen, for the keyboard and the mouse; `store NAME` begins with that one.
 arrows, Tab         choose, next page      Enter            installs it, or opens it when it is there

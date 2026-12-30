@@ -218,11 +218,13 @@ For many boards, give each a name of its own; it is the name on the network, the
 
 New boards all start as `pico.local`, so name them one after another.
 
-### Packages
-    nano /etc/pkg.conf                    # the address of a repository, and its key
-    pkg update; pkg search game; pkg install life; pkg upgrade; pkg remove life
+### Packages, and a store for them
+    store                                 # all packages on the screen: arrows or mouse, Enter installs and then opens
+    pkg update; pkg search game; pkg install snake; pkg upgrade; pkg remove snake
 
-`apt` is another name for `pkg`. There is no public repository yet. `tools/mkrepo.py` makes one, out of programs in C, C++, Rust, PicoLyne or shell (the recipes are in `packages/`): a folder of files for any web server. Its list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there.
+The store is an application of the desktop, too. Its packages are the ones in [`packages/`](packages), among them games, a small language model that tells stories on the board itself ([`story`](packages/story)), ROS 2 over Wi-Fi, an MQTT broker and pages for the browser. `apt` is another name for `pkg`.
+
+The packages come from this project's own list. The list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there. For packages of your own, `tools/mkrepo.py` makes such a list, out of programs in C, C++, Rust, PicoLyne or shell: a folder of files for any web server. Two lines in `/etc/pkg.conf` then name its address and its key instead.
 
 ### A new version of the system
     sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
@@ -264,7 +266,7 @@ In the image `picolinux-desktop.uf2`; the plain one needs 80 KB less. Type `desk
 
 It is dark; `F9`, Settings or `desktop -l` make it light, and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
 
-There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne and plots. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne, plots and the store. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
 
 **CodeLyne** is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open. `F5` saves, compiles and runs; the output is below, takes input and stays there until `Esc`. When the compiler complains, the line is marked.
 
@@ -364,7 +366,7 @@ When something breaks:
 ## Source
 - `kernel/`: RP2350 driver (timer, terminals, flash, faults, restart), object allocator, configuration, patch
 - `boot/`: boot stage and core 1: USB bridge, `net.c`, and `ssh.c`, an SSH server written from scratch on top of Monocypher (`boot/crypto`)
-- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, the browser (`web/weblyne.c`), TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
+- `user/`: init with services and `crontab` (`init.c`), shell (`sh.c`), editors (`edit.c`), files, text, system and network commands, the browser (`web/weblyne.c`), TLS (`tls.c`), SSH client (`sshc.c`), SFTP (`sftp.c`), the MCP server (`mcp.c`), packages (`pkg.c`) and their store (`store.c`), the manual (`man.txt`), written from scratch without a C library; `digit.c` and the web page
 - `picolyne/`: the language: its compiler, the code generator behind it, runtime, guide, examples and tests
 - `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
@@ -394,6 +396,7 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/ros.sh ADDRESS; test/apps.sh ADDRESS            # the packages on a running board; the micro-ROS agent, cyclonedds, redis-tools
     RADIO=tap test/net-test.sh build/picolinux.uf2      # root, dnsmasq, sshpass, sshd, mosquitto; through a simulated CYW43439
     test/pkg.sh /tmp/pc/r /tmp/pc/run.sh; test/keys.py /tmp/pc/run.sh
+    test/store.py /tmp/pc/r /tmp/pc/run.sh               # the store, with keys and mouse; in a new /tmp/pc, with python3-pyte
 
 The digit network has 11,274 weights of 8 bits. It gets 99.3% of the 10,000 MNIST test images right, and 99.1% when they are redrawn at another size and go through the cropping and centering that real pictures need (95.6% for a very thin pen).
 
