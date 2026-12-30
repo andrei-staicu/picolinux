@@ -1240,7 +1240,7 @@ static void __attribute__((noinline)) interact(void)
 	for (;;) {
 		while ((pid = sys(NR_wait4, -1, &dead, 1, 0)) > 0) ;
 		if (mypg) joblist(0);	/* background programs that have ended */
-		if (!n && tty) prompt(pr, sizeof pr);
+		if (!n && tty) { u32 i = width(1); prompt(pr, sizeof pr); if (!i) i = 80; while (i--) pc(' '); pc('\r'); }	/* output without a newline at its end stays: the prompt moves to the next line */
 		if (tty) { on_tty(1); r = edit(n ? "> " : pr, line + n, LINE - 1 - n); on_tty(0); flush(); }
 		else { for (r = 0; r + n < LINE - 2; r++) { u8 c; if (sys(NR_read, 0, &c, 1) != 1) { if (!r) r = -1; break; } if (c == '\n') break; line[n + r] = c; }
 			if (r >= 0) line[n + r] = 0; }

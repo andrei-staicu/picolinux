@@ -156,6 +156,7 @@ static int save(const char *to)	/* a new file takes the old one's place, so a po
 	if (sys(NR_stat64, to, &st) >= 0) mode = st.mode & 0777;
 	if ((fd = sys(NR_open, tmp, 01101, mode)) < 0) return note = fd == -30 ? "Cannot write here: this part of the system is read-only" : "Cannot write here", -1;
 	for (k = 0; k < n && (r = sys(NR_write, fd, t + k, n - k)) > 0; k += r) ;
+	if (r >= 0 && n && t[n - 1] != '\n') r = sys(NR_write, fd, "\n", 1) == 1 ? 1 : -1;	/* the last line ends with a newline, as with nano elsewhere */
 	sys(NR_close, fd);
 	if (r >= 0) r = sys(NR_rename, tmp, to); else sys(NR_unlink, tmp);
 	if (r < 0) return note = "No space left, nothing was saved", -1;
