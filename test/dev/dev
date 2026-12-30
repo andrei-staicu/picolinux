@@ -49,7 +49,7 @@ check) flock 9; bad=0
 	printf 'selftest\nfree\n' > $T/st; TMPDIR=$T RADIO=1 timeout 140 test/run.sh "$U" $T/st 120 2>&1 | tr -d '\r' > $T/st.log; grep -a "works\|FAIL\|Mem:" $T/st.log; grep -aq "everything works" $T/st.log && ! grep -aq FAIL $T/st.log || { bad=1; echo "selftest: FAIL, see $T/st.log"; }
 	printf 'temp\n' > $T/st; PACKAGE=0 TMPDIR=$T timeout 60 test/run.sh "$U" $T/st 40 2>&1 | grep -aq '^2[67]\.[0-9] C' && echo "RP2350B: temperature ok" || { bad=1; echo "RP2350B: FAIL"; }
 	test/power-cut.sh "$U" 12 > $T/cuts.log 2>&1; r=$?; echo "power cuts: exit $r"; [ $r = 0 ] || bad=1
-	for P in 1 2 3; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 2700 test/net-test.sh "$U" 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, part $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
+	for P in 1 2 3; do PART=$P NOISE=7 PICTURES=40 RADIO=tap timeout 2700 test/net-test.sh "$U" 2600 9>&- > $T/suite$P.log 2>&1; r=$?; echo "suite, part $P: exit $r, $(grep -ac '^ok' $T/suite$P.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/suite$P.log; }; done
 	boot "$U" 4000 9>&- || { stop; echo "SOMETHING FAILED, see $T"; exit 1; }; transfers 25 9>&- || bad=1
 	for X in login fill protect accounts guard; do [ $X != guard ] || { on reboot > /dev/null 2>&1; for k in $(seq 15); do sleep 3; LIMIT=20 on true 2> /dev/null && break; done; }; test/$X.sh $IP > $T/$X.log 2>&1; r=$?; echo "$X: exit $r, $(grep -ac '^ok' $T/$X.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/$X.log; }; done
 	python3 test/crowd.py $IP 6 > $T/crowd.log 2>&1; r=$?; echo "crowd: exit $r, $(grep -ac '^ok' $T/crowd.log) ok"; [ $r = 0 ] || { bad=1; grep -a FAIL $T/crowd.log; }
