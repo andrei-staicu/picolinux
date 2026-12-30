@@ -55,7 +55,7 @@ h1{font-size:clamp(62px,9.4vw,122px);line-height:.86}.lead p{font-size:20px;line
 .key{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:18px;font-size:16px}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:2px;margin-right:9px;vertical-align:-1px;background:var(--c)}
 @media(max-width:820px){.mem .in{grid-template-columns:minmax(0,1fr)}}
 </style>
-<div class="beta"><div class="in"><p><b>Public beta, version 1.13.3.</b> It works on real boards, the Raspberry Pi Pico 2 W and, a user reports, the Pimoroni Pico Plus 2 W. If yours behaves differently, please <a href="https://github.com/andrei-staicu/picolinux/issues">open an issue</a>.</p></div></div>
+<div class="beta"><div class="in"><p><b>Public beta, version <span class="ver">1.13.3</span>.</b> It works on real boards, the Raspberry Pi Pico 2 W and, a user reports, the Pimoroni Pico Plus 2 W. If yours behaves differently, please <a href="https://github.com/andrei-staicu/picolinux/issues">open an issue</a>.</p></div></div>
 <section class="mem"><div class="in"><div><h2>130 times the memory of Apollo 11’s computer</h2>
 <p>In 1969 a guidance computer with about 4 KB of working memory helped people land on the Moon. That is one square here. This little board has 130 of them, so a whole Linux should fit.</p>
 <p>It does, and 296 KB are still free after the start.</p></div>
@@ -147,4 +147,9 @@ $('cp').onclick=()=>navigator.clipboard.writeText($('cmd').textContent).then(()=
 const go=d=>{const r=$('row');r.scrollBy({left:d*(r.children[0].offsetWidth+20),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})};
 $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
 if(!matchMedia('(prefers-reduced-motion:reduce)').matches)new IntersectionObserver(([e])=>e.isIntersecting?$('film').play().catch(()=>{}):$('film').pause(),{threshold:.5}).observe($('film'));
-}</script></body></html>
+}</script><script>
+/* The version and the downloads follow the newest release by themselves; what is written in the page is for when GitHub does not answer. */
+fetch('https://api.github.com/repos/andrei-staicu/picolinux/releases?per_page=1').then(r=>r.json()).then(l=>{const t=l[0]&&l[0].tag_name;if(!/^v\d+(\.\d+)+$/.test(t))return;
+document.querySelectorAll('.ver').forEach(e=>e.textContent=t.slice(1));
+document.querySelectorAll('a[href*="/releases/download/"]').forEach(a=>a.href=a.href.replace(/download\/v[\d.]+/,'download/'+t))}).catch(()=>{});
+</script></body></html>
