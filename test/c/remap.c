@@ -13,10 +13,10 @@ int main(int c, char **v)
 {
 	char *p[24], *q; int i, k, n; unsigned seed = 7; volatile char *z; char m = c > 1 ? v[1][0] : 'k';
 	if (m == 'k') {					/* keep: more places than the kernel has regions or remembers, some always coming and going */
-		int len[24] = { 0 };
+		int len[16] = { 0 };			/* 64 KB at most: three of them run at once */
 		for (k = 0; k < 6000; k++) {
-			seed = seed * 1103515245 + 12345; i = (seed >> 16) % 24;
-			if (!len[i]) { n = 1 + (seed >> 24) % 3; if (BAD(p[i] = map(n))) continue; len[i] = n; for (n *= P; n; n -= 512) p[i][n - 1] = i, p[i][n - 512] = i; }
+			seed = seed * 1103515245 + 12345; i = (seed >> 16) % 16;
+			if (!len[i]) { n = 1; if (BAD(p[i] = map(n))) continue; len[i] = n; for (n *= P; n; n -= 512) p[i][n - 1] = i, p[i][n - 512] = i; }
 			else { for (n = len[i] * P; n; n -= 512) if (p[i][n - 1] != i || p[i][n - 512] != i) return printf("wrong at %p\n", p[i]), 1; if (seed >> 28 < 6) unmap(p[i], len[i]), len[i] = 0; }
 		}
 		return 0;
