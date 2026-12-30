@@ -9,5 +9,8 @@ for h in r w j i o p s f; do case $h in i|o|p) want=3;; *) want=139;; esac; ok "
 ok "flash cannot be written" "$(timeout 60 $S '/tmp/reach w 0x10155000 > /dev/null 2>&1; echo $?; /tmp/reach i 0x10155000; echo $?' | grep -v Segm | xargs)" "139 3"
 ok "flash can be read" "$(timeout 60 $S '/tmp/reach r 0x10155000')" "read 6d6f722d"
 ok "a new program does not inherit the mailbox" "$(timeout 60 $S 'service > /dev/null; /tmp/reach r 0x20080000 > /dev/null 2>&1; echo $?' | grep -v Segm)" 139
+python3 kit/picobuild test/c/remap.c -o $T/remap > /dev/null || exit 1; timeout 60 $S 'cat > /tmp/remap; chmod +x /tmp/remap' < $T/remap
+ok "memory that was given back is out of reach" "$(timeout 200 $S 'for m in w f l s n t; do for x in "" write; do /tmp/remap $m $x > /dev/null 2>&1; echo $?; done; done' | grep -v Segm | sort | uniq -c | xargs)" "12 139"
+ok "what was kept stays whole, three programs at once" "$(timeout 300 $S '/tmp/remap k & /tmp/remap k & /tmp/remap k; echo $?; wait; echo done; rm /tmp/remap' | xargs)" "0 done"
 ok "the board goes on" "$(timeout 90 $S 'selftest | tail -1; rm /tmp/reach /tmp/o')" "everything works"
 rm -r $T; exit $bad

@@ -152,10 +152,10 @@ index 99411fa91..c7285d30f 100644
  	stmdb	r2!, {r1, r3-r5}
  	ldmia	sp, {r1, r3-r5}
 diff --git a/arch/arm/kernel/entry-v7m.S b/arch/arm/kernel/entry-v7m.S
-index 52bacf07b..79d3f5533 100644
+index 52bacf07b..75f259d23 100644
 --- a/arch/arm/kernel/entry-v7m.S
 +++ b/arch/arm/kernel/entry-v7m.S
-@@ -17,6 +17,22 @@
+@@ -17,6 +17,23 @@
  #error "CONFIG_TRACE_IRQFLAGS not supported on the current ARMv7M implementation"
  #endif
  
@@ -174,11 +174,12 @@ index 52bacf07b..79d3f5533 100644
 +	mov	why, #0
 +	b	ret_to_user_from_irq
 +ENDPROC(__invalid_entry)
++	.globl	__invalid_entry
 +#else
  __invalid_entry:
  	v7m_exception_entry
  #ifdef CONFIG_PRINTK
-@@ -31,6 +47,7 @@ __invalid_entry:
+@@ -31,6 +48,7 @@ __invalid_entry:
  ENDPROC(__invalid_entry)
  
  strerr:	.asciz	"\nUnhandled exception: IPSR = %08lx LR = %08lx\n"
@@ -186,6 +187,18 @@ index 52bacf07b..79d3f5533 100644
  
  	.align	2
  __irq_entry:
+@@ -139,7 +157,11 @@ ENTRY(vector_table)
+ 	.long	__invalid_entry		@ 1 - Reset
+ 	.long	__invalid_entry		@ 2 - NMI
+ 	.long	__invalid_entry		@ 3 - HardFault
++#ifdef CONFIG_PICOLINUX_RP2350
++	.long	picolinux_memfault	@ 4 - MemManage, drivers/misc/rp2350.c
++#else
+ 	.long	__invalid_entry		@ 4 - MemManage
++#endif
+ 	.long	__invalid_entry		@ 5 - BusFault
+ 	.long	__invalid_entry		@ 6 - UsageFault
+ 	.long	__invalid_entry		@ 7 - Reserved
 diff --git a/arch/arm/mm/Kconfig b/arch/arm/mm/Kconfig
 index 273e9ad69..1913e99d5 100644
 --- a/arch/arm/mm/Kconfig
@@ -712,6 +725,21 @@ index b4664a864..9178b88a0 100644
  	folio = __filemap_get_folio(mapping, pos / PAGE_SIZE, FGP_WRITEBEGIN,
  			mapping_gfp_mask(mapping));
  	if (IS_ERR(folio))
+diff --git a/fs/namei.c b/fs/namei.c
+index 5bca6bc93..cf5c03345 100644
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -1039,8 +1039,8 @@ static inline void put_link(struct nameidata *nd)
+ 		path_put(&last->link);
+ }
+ 
+-static int sysctl_protected_symlinks __read_mostly;
+-static int sysctl_protected_hardlinks __read_mostly;
++static int sysctl_protected_symlinks __read_mostly = 1;	/* PicoLinux: as distributions set it */
++static int sysctl_protected_hardlinks __read_mostly = 1;	/* PicoLinux: as distributions set it */
+ static int sysctl_protected_fifos __read_mostly;
+ static int sysctl_protected_regular __read_mostly;
+ 
 diff --git a/fs/nsfs.c b/fs/nsfs.c
 index eb232f529..842effe93 100644
 --- a/fs/nsfs.c
@@ -1640,10 +1668,10 @@ index f024ab7ae..fb68d7dad 100644
  			table = vmalloc_huge(size, gfp_flags);
  			virt = true;
 diff --git a/mm/nommu.c b/mm/nommu.c
-index b1f118235..9386ab34e 100644
+index b1f118235..66be7b4ce 100644
 --- a/mm/nommu.c
 +++ b/mm/nommu.c
-@@ -898,6 +898,47 @@ static int do_mmap_shared_file(struct vm_area_struct *vma)
+@@ -898,6 +898,48 @@ static int do_mmap_shared_file(struct vm_area_struct *vma)
  	return -ENODEV;
  }
  
@@ -1674,7 +1702,8 @@ index b1f118235..9386ab34e 100644
 +
 +/* The last pages are for the kernel: without any, it would have to kill somebody. */
 +#define PL_KEEP 4
-+void picolinux_unmapped(struct mm_struct *mm, bool all);	/* drivers/misc/rp2350.c */
++void picolinux_mapped(struct mm_struct *mm, u32 from, u32 to);		/* drivers/misc/rp2350.c */
++void picolinux_unmapped(struct mm_struct *mm, u32 from, u32 to);
 +static bool pl_enough(unsigned long pages)
 +{
 +	return global_zone_page_state(NR_FREE_PAGES) >= pages + PL_KEEP;
@@ -1691,7 +1720,7 @@ index b1f118235..9386ab34e 100644
  /*
   * set up a private mapping or an anonymous shared mapping
   */
-@@ -946,7 +987,22 @@ static int do_mmap_private(struct vm_area_struct *vma,
+@@ -946,7 +988,22 @@ static int do_mmap_private(struct vm_area_struct *vma,
  	if (sysctl_nr_trim_pages && total - point >= sysctl_nr_trim_pages)
  		total = point;
  
@@ -1714,7 +1743,7 @@ index b1f118235..9386ab34e 100644
  	if (!base)
  		goto enomem;
  
-@@ -992,7 +1048,8 @@ static int do_mmap_private(struct vm_area_struct *vma,
+@@ -992,7 +1049,8 @@ static int do_mmap_private(struct vm_area_struct *vma,
  enomem:
  	pr_err("Allocation of length %lu from process %d (%s) failed\n",
  	       len, current->pid, current->comm);
@@ -1724,7 +1753,17 @@ index b1f118235..9386ab34e 100644
  	return -ENOMEM;
  }
  
-@@ -1226,13 +1283,15 @@ unsigned long do_mmap(struct file *file,
+@@ -1201,6 +1259,9 @@ unsigned long do_mmap(struct file *file,
+ 	}
+ 
+ 	up_write(&nommu_region_sem);
++#ifdef CONFIG_PICOLINUX_RP2350
++	picolinux_mapped(current->mm, vma->vm_start, vma->vm_end);
++#endif
+ 
+ 	return result;
+ 
+@@ -1226,13 +1287,15 @@ unsigned long do_mmap(struct file *file,
  	kmem_cache_free(vm_region_jar, region);
  	pr_warn("Allocation of vma for %lu byte allocation from process %d failed\n",
  			len, current->pid);
@@ -1742,32 +1781,32 @@ index b1f118235..9386ab34e 100644
  	return -ENOMEM;
  }
  
-@@ -1482,6 +1541,9 @@ int vm_munmap(unsigned long addr, size_t len)
+@@ -1482,6 +1545,9 @@ int vm_munmap(unsigned long addr, size_t len)
  
  	mmap_write_lock(mm);
  	ret = do_munmap(mm, addr, len, NULL);
 +#ifdef CONFIG_PICOLINUX_RP2350
-+	picolinux_unmapped(mm, false);
++	picolinux_unmapped(mm, addr, PAGE_ALIGN(addr + len) ?: ~0u);
 +#endif
  	mmap_write_unlock(mm);
  	return ret;
  }
-@@ -1503,6 +1565,9 @@ void exit_mmap(struct mm_struct *mm)
+@@ -1503,6 +1569,9 @@ void exit_mmap(struct mm_struct *mm)
  	if (!mm)
  		return;
  
 +#ifdef CONFIG_PICOLINUX_RP2350
-+	picolinux_unmapped(mm, true);
++	picolinux_unmapped(mm, 0, 0);
 +#endif
  	mm->total_vm = 0;
  
  	/*
-@@ -1562,6 +1627,9 @@ static unsigned long do_mremap(unsigned long addr,
+@@ -1562,6 +1631,9 @@ static unsigned long do_mremap(unsigned long addr,
  
  	/* all checks complete - do it */
  	vma->vm_end = vma->vm_start + new_len;
 +#ifdef CONFIG_PICOLINUX_RP2350
-+	picolinux_unmapped(current->mm, false);
++	picolinux_unmapped(current->mm, vma->vm_start, vma->vm_start + max(old_len, new_len));
 +#endif
  	return vma->vm_start;
  }
@@ -1874,18 +1913,3 @@ index 52c5d7b74..bb99ee86b 100644
  	pgdat_kswapd_lock(pgdat);
  	if (!pgdat->kswapd) {
  		pgdat->kswapd = kthread_run(kswapd, pgdat, "kswapd%d", nid);
-diff --git a/fs/namei.c b/fs/namei.c
-index 5bca6bc93..cf5c03345 100644
---- a/fs/namei.c
-+++ b/fs/namei.c
-@@ -1039,8 +1039,8 @@ static inline void put_link(struct nameidata *nd)
- 		path_put(&last->link);
- }
- 
--static int sysctl_protected_symlinks __read_mostly;
--static int sysctl_protected_hardlinks __read_mostly;
-+static int sysctl_protected_symlinks __read_mostly = 1;	/* PicoLinux: as distributions set it */
-+static int sysctl_protected_hardlinks __read_mostly = 1;	/* PicoLinux: as distributions set it */
- static int sysctl_protected_fifos __read_mostly;
- static int sysctl_protected_regular __read_mostly;
- 

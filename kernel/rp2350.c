@@ -560,6 +560,9 @@ static struct mm_struct *mpu_mm;	/* whose regions are loaded */
 static struct { u32 from, to; } mpu_has[MPU_LAST + 1 - MPU_STACK];
 static u8 mpu_turn;
 static bool mpu_open = true;
+#define MPU_KNOWN	12
+static struct { u32 from, to; } mpu_known[MPU_KNOWN];	/* places that belong to the running program, for picolinux_refill() */
+static u8 mpu_next;
 unsigned long picolinux_stack_end = ~0ul;	/* the highest place where the registers of the running program may be saved */
 
 static void mpu_set(int i, u32 from, u32 to, u32 ap, u32 attr)	/* ap 1: read and write, 3: read only; from == to: none */
@@ -594,7 +597,7 @@ static bool mpu_vma(struct mm_struct *mm, u32 a, u32 *from, u32 *to)
 			if (*from && *from == (u32)SHM->sess[i].mem)
 				return true;
 	}
-	if (!v || v->vm_start > a)
+	if (!v || v->vm_start > a || v->vm_end <= a)	/* the last: mremap() makes a mapping shorter, but not its place in the tree */
 		return false;
 	*from = v->vm_start;
 	*to = v->vm_end;
@@ -613,6 +616,8 @@ static void mpu_stack(struct mm_struct *mm, struct task_struct *t)	/* a program 
 	int i;
 
 	mpu_mm = mm;
+	for (i = 0; i < MPU_KNOWN; i++)		/* another program, or some of its memory is gone */
+		mpu_known[i].from = mpu_known[i].to = 0;
 	if (mm && mpu_pins(t) != mpu_open) {	/* the others may only read the time: TIMER0. A region binds the kernel, too, so its own TIMER1 must stay outside */
 		mpu_open = !mpu_open;
 		mpu_set(1, mpu_open ? 0x40000001 : 0x400b0001, mpu_open ? 0x60000000 : 0x400b8000, mpu_open ? 1 : 3, 1);
@@ -631,6 +636,22 @@ static void mpu_stack(struct mm_struct *mm, struct task_struct *t)	/* a program 
 	}
 	dsb();
 	isb();
+}
+static void mpu_know(struct mm_struct *mm, u32 from, u32 to)
+{
+	int i;
+
+	if (test_bit(MMF_MAILBOX, &mm->flags))	/* its pages can go away without a word */
+		return;
+	for (i = 0; i < MPU_KNOWN; i++)
+		if (mpu_known[i].to && from <= mpu_known[i].to && to >= mpu_known[i].from) {	/* neighbours share a region */
+			mpu_known[i].from = min(from, mpu_known[i].from);
+			mpu_known[i].to = max(to, mpu_known[i].to);
+			return;
+		}
+	mpu_known[mpu_next].from = from;
+	mpu_known[mpu_next].to = to;
+	mpu_next = (mpu_next + 1) % MPU_KNOWN;
 }
 static bool mpu_load(u32 a)
 {
@@ -654,14 +675,102 @@ static bool mpu_load(u32 a)
 	mpu_set(MPU_STACK + mpu_turn, from, to, 1, 0);
 	dsb();
 	isb();
+	mpu_know(mm, from, to);
 	return true;
 }
-static struct { struct mm_struct *mm; u32 from, to; int maps; } room;	/* the last answer: the next question is mostly about the same place */
-void picolinux_unmapped(struct mm_struct *mm, bool all)	/* the memory is about to belong to somebody else */
+
+/*
+ * A program that works with more places than there are regions comes back to the same ones all the time. The way
+ * through the kernel, mostly waiting for the flash, takes some 30 us each time. So the fault is first looked at here,
+ * in RAM and without saving the registers of the program: if the place is known to belong to the program and was not
+ * unmapped since, it gets its region. Everything else goes the long way, which decides.
+ * Nothing in here may call a function in flash or be interrupted: faults are above all interrupts.
+ */
+#define IN_RAM		__section(".data.fast,\"awx\",%progbits @") noinline
+#define NOW(r)		(*(volatile u32 *)(0xe000ed00 + (r)))
+u32 IN_RAM picolinux_refill(u32 lr);
+u32 IN_RAM picolinux_refill(u32 lr)
 {
+	struct mm_struct *mm = current->mm;
+	u32 a, from, to;
+	int i, k;
+
+	if (NOW(0x28) != 0x82 || (lr & 0xc) != 0xc)	/* only: data, at a known address, by a program */
+		return 0;
+	a = NOW(0x34);
+	if (!mm || mm != mpu_mm)
+		return 0;
+	for (i = 0; !(a >= mpu_known[i].from && a < mpu_known[i].to); )
+		if (++i == MPU_KNOWN)
+			return 0;
+	from = mpu_known[i].from;
+	to = mpu_known[i].to;
+	for (k = 0; k <= MPU_LAST - MPU_STACK; k++)
+		if (a >= mpu_has[k].from && a < mpu_has[k].to)
+			return 0;		/* it was allowed already: something else is wrong */
+	for (k = 0; k <= MPU_LAST - MPU_STACK; k++)
+		if (from < mpu_has[k].to && to > mpu_has[k].from) {	/* two regions must not overlap */
+			if (!k)
+				return 0;
+			NOW(0x98) = MPU_STACK + k;
+			NOW(0xa0) = 0;
+			mpu_has[k].from = mpu_has[k].to = 0;
+		}
+	k = mpu_turn == MPU_LAST - MPU_STACK ? 1 : mpu_turn + 1;
+	mpu_turn = k;
+	mpu_has[k].from = from;
+	mpu_has[k].to = to;
+	NOW(0x98) = MPU_STACK + k;
+	NOW(0xa0) = 0;
+	NOW(0x9c) = from | 1 << 1;
+	NOW(0xa0) = ((to - 1) & ~31) | 1;
+	NOW(0x28) = 0x82;
+	dsb();
+	isb();
+	return 1;
+}
+asm("	.pushsection .data.fast,\"awx\",%progbits\n"
+"	.align	2\n"
+"	.thumb_func\n"
+"	.global	picolinux_memfault\n"
+"	.type	picolinux_memfault, %function\n"
+"picolinux_memfault:\n"
+"	push	{r0, lr}\n"
+"	mov	r0, lr\n"
+"	bl	picolinux_refill\n"
+"	cmp	r0, #0\n"
+"	pop	{r1, lr}\n"
+"	it	ne\n"
+"	bxne	lr\n"			/* back into the program, which tries again */
+"	ldr	r0, =__invalid_entry\n"
+"	bx	r0\n"
+"	.ltorg\n"
+"	.popsection\n");
+static struct { struct mm_struct *mm; u32 from, to; int maps; } room;	/* the last answer: the next question is mostly about the same place */
+void picolinux_mapped(struct mm_struct *mm, u32 from, u32 to)	/* new memory: its first use needs no search */
+{
+	if (mm == mpu_mm && from >= 0x20000000)
+		mpu_know(mm, from, to);
+}
+void picolinux_unmapped(struct mm_struct *mm, u32 from, u32 to)	/* the memory is about to belong to somebody else; to 0: all of it */
+{
+	int i;
+
 	room.mm = NULL;
-	if (mm == mpu_mm)
-		mpu_stack(all ? NULL : mm, current);
+	if (mm != mpu_mm)
+		return;
+	if (!to || (from < mpu_has[0].to && to > mpu_has[0].from)) {
+		mpu_stack(to ? mm : NULL, current);
+		return;
+	}
+	for (i = 0; i < MPU_KNOWN; i++)
+		if (from < mpu_known[i].to && to > mpu_known[i].from)
+			mpu_known[i].from = mpu_known[i].to = 0;
+	for (i = MPU_STACK + 1; i <= MPU_LAST; i++)
+		if (from < mpu_has[i - MPU_STACK].to && to > mpu_has[i - MPU_STACK].from)
+			mpu_set(i, 0, 0, 0, 0);
+	dsb();
+	isb();
 }
 static noinline unsigned long look_for_room(struct mm_struct *mm, unsigned long a)
 {
