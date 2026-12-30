@@ -326,7 +326,8 @@ static const char *chain(const u8 *p, u32 n, const char *host, int check, struct
 	if (!k) return "the server sent no certificate";
 	if ((w = parse(&c, at[0], len[0]))) return w;
 	*key = c.key; if (!check) return NULL;
-	sys(NR_clock_gettime, 0, &now); if (now.s < 1700000000) return "the clock is not set, so certificates cannot be checked (see date)";
+	{ int i; for (i = 0; sys(NR_clock_gettime, 0, &now), now.s < 1700000000 && i < 30; i++) nap(500); }	/* right after the start it still comes from the network */
+	if (now.s < 1700000000) return "the clock is not set, so certificates cannot be checked (see date)";
 	if (!named(&c, host)) return "the certificate is for another name";
 	if (!c.server) return "the certificate is not for servers";
 	for (depth = 0; depth < 8; depth++) {

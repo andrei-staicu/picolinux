@@ -6,15 +6,15 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
-It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab` and a package manager, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
+It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab`, a package manager and a store for its packages, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser that shows pictures, too. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
 <p align="center"><img src="docs/pico-2-w.png" width="240" alt="A Raspberry Pi Pico 2 W, the board that PicoLinux runs on"><br><em>All the hardware it needs: a Raspberry Pi Pico 2 W, 51 by 21 mm, and its USB cable.</em></p>
 
 ![The desktop](docs/desktop.png)
 
-| Several windows | CodeLyne, for programming on the board | Light |
+| Several windows | CodeLyne, for programming on the board | The store |
 |---|---|---|
-| ![several windows](docs/windows.png) | ![CodeLyne](docs/codelyne.png) | ![light](docs/desktop-light.png) |
+| ![several windows](docs/windows.png) | ![CodeLyne](docs/codelyne.png) | ![the store](docs/store.png) |
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
 
@@ -26,7 +26,7 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *Part of the idea comes from Apollo: in 1969 two computers with [2048 words of memory and 36 864 words of programs](https://www.righto.com/2019/01/inside-apollo-guidance-computers-core.html) each, about 4 KB and 72 KB, flew with Apollo 11 to the Moon. This board has 130 times that memory, so a whole Linux should fit. The picture is the package [`apollo`](packages/apollo), run on a real board; the free memory in it is measured at that moment.*
 
-> **Public beta.** It runs on more than one board: on the author's Raspberry Pi Pico 2 W since 28 December 2026, and users report it on theirs, among them a Pimoroni Pico Plus 2 W. It is still a beta, so expect rough edges, and please report them (versions up to 1.12 do not start on real hardware). Used so far on the author's board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. These have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
+> **Public beta.** It runs on more than one board: on the author's Raspberry Pi Pico 2 W since 28 December 2026, and users report it on theirs, among them a Pimoroni Pico Plus 2 W. It is still a beta, so expect rough edges, and please report them (versions up to 1.12 do not start on real hardware). Used so far on the author's board: Wi-Fi, SSH, files, the web page, https, the C compiler and PicoLyne, the desktop, the store, pictures in WebLyne, signed updates over the network, a network of the board's own with a Mac as its guest, and packages: all of them install, and `kv`, `mqttd`, `chat`, `drop`, `notes` and the pages of the others answered over Wi-Fi. All 26 pins were measured with a meter (on, off and pulses), and the power was cut five times in the middle of writing without a damaged file. Still to be tried on real hardware: sensors and motors at the pins, several people at once for a long time. These have passed their tests in the simulator that the project uses for its automatic tests. If a board of yours behaves differently, please open an issue.
 
 Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.13.0):
 
@@ -44,9 +44,23 @@ Measured on that board, over Wi-Fi from a Mac (1.12.5 to 1.13.0):
 | Wikipedia's main page as text, over https | 8.6 s |
 | temperature | about 31 °C |
 
+And with 1.14, also on that board, with `logbook run`:
+
+| | time | memory |
+|---|---|---|
+| `story`, 145 pieces of words | 15.3 s, 9.7 pieces a second | 160 KB |
+| installing `story`, 256 KB over Wi-Fi | 6.1 s | 80 KB |
+| compiling a PicoLyne program of 326, 634, 962 lines | 1.3, 2.2, 3.1 s | 140, 164, 196 KB |
+| a JPEG of 1200 x 700 points, a PNG of 260 KB with `view` | 0.3 s, 1.5 s | 44, 76 KB |
+| a page of 19 KB over https | 1.6 s | 68 KB |
+
 | A session over SSH | nano |
 |---|---|
 | ![session](docs/session.png) | ![nano](docs/nano.png) |
+
+![Pictures in the terminal](docs/pictures.png)
+
+*WebLyne on the page of this project, over https, where every ▣ is a picture that Enter shows; and a picture of the board itself, with `view`. Recorded on the real board.*
 
 | The oscilloscope in a terminal | The self-test after flashing |
 |---|---|
@@ -272,7 +286,7 @@ In the image `picolinux-desktop.uf2`; the plain one needs 80 KB less. Type `desk
 | `F6` `F7` `F9` `F10` | move and resize with the arrows, side by side, light or dark, quit |
 | `Ctrl-]` | the same without F keys: a line at the bottom says which letter does what; `Ctrl-]` `v` pastes |
 
-It is dark; `F9`, Settings or `desktop -l` make it light, and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
+It is dark; `F9`, Settings or `desktop -l` make it [light](docs/desktop-light.png), and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
 
 There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne, plots, the store and the news. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
 
