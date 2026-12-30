@@ -5,7 +5,7 @@ struct z {
 };
 /* two pieces: the kernel finds 32 KB in one more easily than 64 */
 static struct z *zopen(void) { struct z *z = (struct z *)more(sizeof *z); if (z && !(z->win = (u8 *)more(32768))) sys(NR_munmap, z, sizeof *z), z = NULL; return z; }
-static void zclose(struct z *z) { sys(NR_munmap, z->win, 32768); sys(NR_munmap, z, sizeof *z); }
+static void __attribute__((unused)) zclose(struct z *z) { sys(NR_munmap, z->win, 32768); sys(NR_munmap, z, sizeof *z); }
 static u32 crc(u32 c, const u8 *p, u32 n)
 {
 	static const u32 t[16] = { 0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c };
