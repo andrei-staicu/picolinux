@@ -3,7 +3,7 @@
 - New packages: story, a small language model that tells stories on the board itself; snake; ros-board, the board as a node of ROS 2.
 - Pictures in WebLyne: Tab to a picture, Enter shows it. `view FILE` does it for files: PNG, JPEG, PGM, PPM.
 - PicoLyne understands large programs: one of 960 lines now compiles, and one of 330 takes a quarter of the time.
-- logbook: writes down memory, load, temperature and errors when you turn it on, and `logbook run COMMAND` tells what a program costs.
+- logbook: writes down memory, load, temperature and errors when you turn it on, and `logbook run COMMAND` tells what a program costs. `logbook issue` prepares a bug report that you look at and send.
 - news: this list. After an update the board tells once what is new.
 - peek and poke say so when an address is not for them, instead of crashing.
 = 1.13.3

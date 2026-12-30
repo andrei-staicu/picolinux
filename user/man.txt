@@ -237,6 +237,8 @@ on [SECONDS]        free memory, load, temperature and signal once a minute, and
 show                lowest, average and highest, and what happened       csv      all numbers, for a table or a curve
 run COMMAND..       runs it: how long it took, how much memory was gone at the worst moment      runs   all of these
 report              the text to put into a bug report: without names, addresses and the serial number; read it first
+issue               a short report and an address that opens an issue on GitHub with it; you look at it there and press
+                    the button, or not. -u prints only the address
 Two files of 32 KB take turns: once a minute, that is about a day.
 = store
 The packages on the whole screen, for the keyboard and the mouse; `store NAME` begins with that one.

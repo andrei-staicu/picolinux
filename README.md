@@ -252,6 +252,7 @@ Everything in `/data` stays: files, settings, passwords, packages. The new versi
     news                                  # what this version brought; after an update the first login says it once
     logbook on                            # memory, load, temperature, signal and errors, once a minute, in /data/log
     logbook; logbook report               # lowest, average, highest, what happened; the text for a bug report
+    logbook issue                         # an address that opens a bug report here, filled in; you send it, not the board
     logbook run picolyne big.lyne         # how long a command took, and how much memory it needed
 
 The logbook is off until you turn it on, and nothing leaves the board by itself. The report has no names, addresses or serial number.

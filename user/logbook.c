@@ -194,11 +194,39 @@ static int report(void)		/* for somebody else: no names, no addresses, no serial
 	pf("free now: %u KB, largest piece ", freekb()); pf("%u KB\n\n", largest());
 	summary(); ps("\nprograms that were measured:\n"); each_(say_run, NULL); return 0;
 }
+/* The same, shorter, as an address that opens a new issue on GitHub with everything filled in. It is opened on a
+ * computer, by the person, who sees there what is in it and sends it or not. only: nothing but the address */
+#define ISSUE "https://github.com/andrei-staicu/picolinux/issues/new?title=On%20" VERSION "%3A%20&body="
+static void encoded(const char *p, long n)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	for (; n-- > 0; p++) {
+		u8 c = *p;
+		if ((c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || c == '-' || c == '.' || c == '_') pc(c);
+		else if (c == ' ') pc('+');
+		else { pc('%'); pc(hex[c >> 4]); pc(hex[c & 15]); }
+	}
+}
+static int issue(int only)
+{
+	static const char name[] = "/tmp/.issue", head[] = "What I did, and what happened:\n\n\n\nWhat I expected:\n\n\n\n```\n"; struct ts t; char b[256]; long r, all = 0; int fd = sys(NR_open, name, 01102, 0600);
+	if (fd < 0) return fail(name, fd);
+	flush(); ofd = fd; sys(NR_clock_gettime, 1, &t); pf("PicoLinux %s, up for %u min, %u KB free, largest piece ", VERSION, (u32)t.s / 60, freekb()); pf("%u KB\n", largest()); summary(); flush(); ofd = 1;
+	if (!only) {
+		ps("This is what the report says. Look through it; nothing is sent from here.\n\n"); sys(NR_lseek, fd, 0, 0);
+		while ((r = sys(NR_read, fd, b, sizeof b)) > 0) { long i; for (i = 0; i < r; i++) pc(b[i]); }
+		ps("\nOpen this address on a computer: an issue on GitHub, filled in. You add what happened, and press the button there.\nOr on that computer, in one go:  open \"$(ssh root@pico.local logbook issue -u)\"   (Linux: xdg-open)\n\n");
+	}
+	ps(ISSUE); encoded(head, sizeof head - 1); sys(NR_lseek, fd, 0, 0);
+	while (all < 1800 && (r = sys(NR_read, fd, b, sizeof b)) > 0) encoded(b, r), all += r;	/* GitHub takes some 8000 characters */
+	encoded("\n```\n", 5); pc('\n'); flush(); sys(NR_close, fd); sys(NR_unlink, name); return 0;
+}
 int logbook_main(int c, char **v)
 {
 	const char *k = c > 1 ? v[1] : "show"; int r; char *sv[] = { "service", "logbook", "restart", NULL };
 	if (!strcmp(k, "show")) return summary();
 	if (!strcmp(k, "report")) return report();
+	if (!strcmp(k, "issue")) return issue(c > 2 && !strcmp(v[2], "-u"));
 	if (!strcmp(k, "runs")) return each_(say_run, NULL) < 0;
 	if (!strcmp(k, "csv")) { ps("time,uptime,free_kb,largest_kb,load,temperature,signal_dbm,tasks\n"); return each_(say_csv, NULL) < 0; }
 	if (!strcmp(k, "run") && c > 2) return watched(v + 2);
