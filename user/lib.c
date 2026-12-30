@@ -77,17 +77,45 @@ void pf(const char *f, ...)
 	}
 	va_end(ap);
 }
-/* number in octal, text: one string, because a table of pointers would live in RAM */
-static const char errs[] =
-	"\001" "Operation not permitted\0" "\002" "No such file or directory\0" "\003" "No such process\0"
-	"\004" "Interrupted\0" "\005" "Input/output error\0" "\010" "Exec format error\0" "\011" "Bad file descriptor\0" "\012" "No child processes\0"
-	"\013" "Resource temporarily unavailable\0" "\014" "Cannot allocate memory\0" "\015" "Permission denied\0" "\020" "Device or resource busy\0"
-	"\021" "File exists\0" "\022" "Invalid cross-device link\0" "\023" "No such device\0" "\024" "Not a directory\0"
-	"\025" "Is a directory\0" "\026" "Invalid argument\0" "\031" "Not a terminal\0"
-	"\034" "No space left on device\0" "\036" "Read-only file system\0" "\040" "Broken pipe\0"
-	"\044" "File name too long\0" "\046" "Function not implemented\0" "\047" "Directory not empty\0" "\050" "Too many levels of symbolic links\0"
-	"\107" "Not an HTTP answer\0" "\142" "Address already in use\0" "\145" "Network is down (see wifi)\0" "\150" "Connection reset by peer\0"
-	"\156" "Connection timed out\0" "\157" "Connection refused\0" "\161" "Name or service not known\0" "\177" "command not found\0";
+/* One behind the other: a byte with the number, the text, its 0. A table of pointers would live in RAM. */
+#define MESSAGES(X) \
+	X(1, "Operation not permitted") \
+	X(2, "No such file or directory") \
+	X(3, "No such process") \
+	X(4, "Interrupted") \
+	X(5, "Input/output error") \
+	X(8, "Exec format error") \
+	X(9, "Bad file descriptor") \
+	X(10, "No child processes") \
+	X(11, "Resource temporarily unavailable") \
+	X(12, "Cannot allocate memory") \
+	X(13, "Permission denied") \
+	X(16, "Device or resource busy") \
+	X(17, "File exists") \
+	X(18, "Invalid cross-device link") \
+	X(19, "No such device") \
+	X(20, "Not a directory") \
+	X(21, "Is a directory") \
+	X(22, "Invalid argument") \
+	X(25, "Not a terminal") \
+	X(28, "No space left on device") \
+	X(30, "Read-only file system") \
+	X(32, "Broken pipe") \
+	X(36, "File name too long") \
+	X(38, "Function not implemented") \
+	X(39, "Directory not empty") \
+	X(40, "Too many levels of symbolic links") \
+	X(71, "Not an HTTP answer") \
+	X(98, "Address already in use") \
+	X(101, "Network is down (see wifi)") \
+	X(104, "Connection reset by peer") \
+	X(110, "Connection timed out") \
+	X(111, "Connection refused") \
+	X(113, "Name or service not known") \
+	X(127, "command not found")
+#define FIELDS(number, text) char number_##number, text_##number[sizeof text];
+#define VALUES(number, text) number, text,
+static const struct { MESSAGES(FIELDS) char end; } messages = { MESSAGES(VALUES) 0 };
 const char *me = "";
 static void to2(const char *what, const char *a, const char *b)	/* one line for standard error, in one piece: dmesg makes a line of each */
 { u8 o = ofd; flush(); ofd = 2; if (*me && (!what || strcmp(me, what))) ps(me), ps(": "); if (what) ps(what), ps(": "); ps(a); ps(b); pc('\n'); flush(); ofd = o; }
@@ -97,7 +125,9 @@ int fail(const char *what, long e)
 	char b[8]; const char *m = NULL;
 	flush();
 	if (e < 0) e = -e;
-	{ const char *q; for (q = errs; *q; q += strlen(q) + 1) if (*q == e) m = q + 1; }
+	for (const char *q = (const char *)&messages; *q; q += strlen(q) + 1)
+		if (*q == e)
+			m = q + 1;
 	if (!m) { char *p = b + 7; *p = 0; do *--p = '0' + e % 10; while (e /= 10); m = p; }
 	to2(what, m, "");
 	return 1;

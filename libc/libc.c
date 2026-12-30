@@ -243,8 +243,53 @@ char *getenv(const char *n) { char **e; size_t l = strlen(n); for (e = S->env; *
 int atexit(void (*f)(void)) { if (S->nfin == 8) return -1; S->fin[S->nfin++] = f; return 0; }
 void __attribute__((noreturn)) exit(int r) { while (S->nfin) S->fin[--S->nfin](); fflush(NULL); for (;;) SYS(248, r, 0, 0); }
 void abort(void) { fflush(NULL); SYS(37, getpid(), 6, 0); exit(134); }
-void perror(const char *s) { char *strerror(int); if (s && *s) { fputs_err(s); fputs_err(": "); } fputs_err(strerror(E)); fputs_err("\n"); }
-char *strerror(int e) { static const char t[] = "\1Operation not permitted\0\2No such file or directory\0\4Interrupted\0\5Input/output error\0\11Bad file descriptor\0\14Cannot allocate memory\0\15Permission denied\0\21File exists\0\24Not a directory\0\25Is a directory\0\26Invalid argument\0\34No space left on device\0\36Read-only file system\0\40Broken pipe\0\47Directory not empty\0"; const char *p; if (!e) return "Success"; for (p = t; *p; p += strlen(p) + 1) if (*p == e) return (char *)p + 1; snprintf32(S->small, 32, "Error %d", e); return S->small; }
+/* The messages lie in flash one behind the other: a byte with the number, the text, its 0. A table of pointers would be
+ * easier to walk through, but it costs 4 more bytes for each message. */
+#include "include/errno.h"
+#undef errno
+#define MESSAGES(X) \
+	X(EPERM,     "Operation not permitted") \
+	X(ENOENT,    "No such file or directory") \
+	X(EINTR,     "Interrupted") \
+	X(EIO,       "Input/output error") \
+	X(EBADF,     "Bad file descriptor") \
+	X(ENOMEM,    "Cannot allocate memory") \
+	X(EACCES,    "Permission denied") \
+	X(EEXIST,    "File exists") \
+	X(ENOTDIR,   "Not a directory") \
+	X(EISDIR,    "Is a directory") \
+	X(EINVAL,    "Invalid argument") \
+	X(ENOSPC,    "No space left on device") \
+	X(EROFS,     "Read-only file system") \
+	X(EPIPE,     "Broken pipe") \
+	X(ENOTEMPTY, "Directory not empty")
+#define FIELDS(number, text) char number_##number, text_##number[sizeof text];
+#define VALUES(number, text) number, text,
+static const struct { MESSAGES(FIELDS) char end; } messages = { MESSAGES(VALUES) 0 };
+
+char *strerror(int e)
+{
+	const char *p;
+
+	if (!e)
+		return "Success";
+	for (p = (const char *)&messages; *p; p += strlen(p) + 1)
+		if (*p == e)
+			return (char *)p + 1;
+	snprintf32(S->small, 32, "Error %d", e);
+	return S->small;
+}
+
+void perror(const char *s)
+{
+	if (s && *s) {
+		fputs_err(s);
+		fputs_err(": ");
+	}
+	fputs_err(strerror(E));
+	fputs_err("\n");
+}
+
 void __assert(const char *f, int line, const char *x) { fflush(NULL); snprintf32(S->small, 64, "%s:%d: assertion failed: ", f, line); fputs_err(S->small); fputs_err(x); fputs_err("\n"); abort(); }
 int system(const char *cmd)
 {
