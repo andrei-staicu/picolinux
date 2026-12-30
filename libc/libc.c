@@ -332,7 +332,7 @@ void gpio_write(int p, int v) { if (p >= 0 && p < 29) R(v ? 0xd0000018 : 0xd0000
 int gpio_read(int p) { if (p >= 0 && p < 29 && (p < 23 || p > 25)) { u32 a = 0x40038004 + p * 4, s; if ((R(a) & 0x4c) == 0x44 && !(R(0xd0000030) >> p & 1)) { R(a + 0x3000) = 0x40; s = R(0x400b0028); while (R(0x400b0028) - s < 10) ; R(a + 0x2000) = 0x40; s = R(0x400b0028); while (R(0x400b0028) - s < 2) ; } } return R(0xd0000004) >> p & 1; }
  void gpio_toggle(int p) { if (p >= 0 && p < 29) R(0xd0000028) = 1u << p; }
 int adc_read(int ch)	/* 0..4095; 0 to 2 are GP26 to GP28, 4 is the chip's temperature */
-{ u32 n = 1000000; R(0x40023000) = 1; while (!(R(0x40020008) & 1) && --n) ; if (ch >= 0 && ch < 3) R(0x40038004 + (26 + ch) * 4) = 0x80; R(0x400a0000) = 3 | ch << 12; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; R(0x400a2000) = 4; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; return R(0x400a0004) & 4095; }
+{ u32 n = 1000000; if (ch == 4 && !(R(0x40000004) & 1)) ch = 8;	/* RP2350B */ R(0x40023000) = 1; while (!(R(0x40020008) & 1) && --n) ; if (ch >= 0 && ch < 3) R(0x40038004 + (26 + ch) * 4) = 0x80; R(0x400a0000) = 3 | ch << 12; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; R(0x400a2000) = 4; for (n = 100000; !(R(0x400a0000) & 256) && n; n--) ; return R(0x400a0004) & 4095; }
 void led(int on) { pico(on ? "led 1" : "led 0", NULL, 0); }
 #include "../picolyne/src/runtime.c"
 /* Every program begins here. args is what the system left on the stack. */

@@ -60,6 +60,7 @@ int scp_main(int c, char **v)
 #define IO_BANK0 0x40028000u
 #define PADS_BANK0 0x40038000u
 #define ADC 0x400a0000u
+#define SENSOR (R32(0x40000004) & 1 ? 4 : 8)	/* the temperature: channel 4 of an RP2350A (Pico 2 W), 8 of the bigger RP2350B */
 #define RESETS 0x40020000u
 #define SETB 0x2000u
 #define CLRB 0x3000u
@@ -118,8 +119,9 @@ u32 adc(u32 ch)
 int centi(void)	/* chip temperature in 1/100 C */
 {
 	/* T = 27 - (V - 0.706) / 0.001721, V = raw * 3.3 / 4096 */
-	adc(4);			/* first burst settles the sensor */
-	return 2700 - ((int)(adc(4) * 805664 / 1000) - 706000) * 100 / 1721;
+	u32 ch = SENSOR;
+	adc(ch);		/* first burst settles the sensor */
+	return 2700 - ((int)(adc(ch) * 805664 / 1000) - 706000) * 100 / 1721;
 }
 int temp_main(int c, char **v)
 {

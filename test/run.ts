@@ -10,7 +10,8 @@ mcu.logger = new ConsoleLogger(+(process.env.LOG || LogLevel.Error));
 mcu.loadFirmware(uf2, { initChip: false });
 if (process.env.GARBAGE) for (let i = 0x200000; i < 0x400000; i++) mcu.flash[i] = (i * 2654435761) >>> 24; // leftovers of another firmware
 if (process.env.NOISE) { let x = +process.env.NOISE | 1; for (const m of [mcu.sram, mcu.usbDPRAM]) for (let i = 0; i < m.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; m[i] = x >>> 11; } } // RAM as it wakes up on a real chip
-if (mcu.adc?.channelValues) mcu.adc.channelValues[4] = 876; // the temperature sensor at about 27 C
+if (mcu.adc?.channelValues) { const b = process.env.PACKAGE === '0'; mcu.adc.channelValues[4] = b ? 46 : 876; mcu.adc.channelValues[8] = b ? 876 : 0; } // the temperature sensor at about 27 C. PACKAGE=0: an RP2350B
+if (mcu.otp?.fuse) mcu.otp.fuse.set([0xcdef, 0x89ab, 0x4567, 0x0123]); // the number of the chip: 0123456789abcdef
 // WHOLE=1: FLASHIN and the power cut are about all of the flash, not only /data; WORD: what the cut waits for instead of GO
 const LOW = process.env.WHOLE ? 0 : 0x200000, WORD = process.env.WORD || 'GO';
 if (process.env.FLASHIN) mcu.flash.set(fs.readFileSync(process.env.FLASHIN).subarray(LOW, 0x400000), LOW);

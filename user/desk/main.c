@@ -93,7 +93,7 @@ static int centi(void) { static u32 r = 7; r = r * 1103515245 + 12345; return 31
 #define ADC 0x400a0000u
 static u32 adc(u32 ch) { u32 i, n = 1000000, s = 0; R32(0x40023000) = 1; while (!(R32(0x40020008) & 1) && n--) ; for (i = 0; i < 16; i++) { R32(ADC) = 1 | 2 | ch << 12; for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ; R32(ADC + 0x2000) = 1 << 2; for (n = 100000; !(R32(ADC) & 1 << 8) && n; n--) ; s += R32(ADC + 4) & 4095; } return s / 16; }
 int volts(int p) { return adc(p - 26) * 3300 / 4096; }
-static int centi(void) { adc(4); return 2700 - ((int)(adc(4) * 805664 / 1000) - 706000) * 100 / 1721; }
+static int centi(void) { u32 ch = R32(0x40000004) & 1 ? 4 : 8; adc(ch); return 2700 - ((int)(adc(ch) * 805664 / 1000) - 706000) * 100 / 1721; }
 int level(u32 pin) { return R32(0xd0000004) >> pin & 1; }
 #endif
 int centidegrees(void) { return centi(); }

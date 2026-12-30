@@ -337,6 +337,19 @@ index f38a3d9..5963ea9 100644
        break;
      case 16:
        regs.primask = value & 1;
+diff --git a/src/peripherals/adc.ts b/src/peripherals/adc.ts
+index f59a43f..87b05e5 100644
+--- a/src/peripherals/adc.ts
++++ b/src/peripherals/adc.ts
+@@ -18,7 +18,7 @@ const INTS = 0x20; // Interrupt status after masking & forcing
+ // CS bits
+ const CS_RROBIN_MASK = 0x1f;
+ const CS_RROBIN_SHIFT = 16;
+-const CS_AINSEL_MASK = 0x7;
++const CS_AINSEL_MASK = 0xf; // RP2350: four bits
+ const CS_AINSEL_SHIFT = 12;
+ const CS_ERR_STICKY = 1 << 10;
+ const CS_ERR = 1 << 9;
 diff --git a/src/peripherals/dma_rp2350.ts b/src/peripherals/dma_rp2350.ts
 index d77d4ac..f68ff26 100644
 --- a/src/peripherals/dma_rp2350.ts
@@ -350,6 +363,30 @@ index d77d4ac..f68ff26 100644
  const CHn_CTRL_TRIG_WC_MASK = READ_ERROR | WRITE_ERROR;
  
  // Which transfer function fire() uses — resolved once when CTRL is written
+diff --git a/src/peripherals/otp_data_rp2350.ts b/src/peripherals/otp_data_rp2350.ts
+index 204cb3a..76276af 100644
+--- a/src/peripherals/otp_data_rp2350.ts
++++ b/src/peripherals/otp_data_rp2350.ts
+@@ -45,7 +45,7 @@ export class RP2350OTP<ChipType extends IRPChip = IRPChip>
+ 
+ /**
+  * RP2350 OTP_DATA read window (0x40130000+). Read-only: row N is at
+- * byte offset N*4 and returns the 16-bit fuse value from the shared
++ * byte offset N*2 and returns the 16-bit fuse value from the shared
+  * fuse array. Writes are ignored.
+  */
+ export class RP2350OTPData<ChipType extends IRPChip = IRPChip>
+@@ -57,8 +57,8 @@ export class RP2350OTPData<ChipType extends IRPChip = IRPChip>
+   }
+ 
+   readUint32(offset: number) {
+-    const row = offset >> 2;
+-    if (row < this.otp.fuse.length) return this.otp.fuse[row];
++    const row = offset >> 1; // two rows of 16 bits in each word
++    if (row + 1 < this.otp.fuse.length) return (this.otp.fuse[row] | (this.otp.fuse[row + 1] << 16)) >>> 0;
+     return super.readUint32(offset);
+   }
+ 
 diff --git a/src/peripherals/powman_rp2350.ts b/src/peripherals/powman_rp2350.ts
 index 1c1ffcb..3bf43d1 100644
 --- a/src/peripherals/powman_rp2350.ts
@@ -487,6 +524,19 @@ index cde4169..79fa444 100644
      st.shpr2 = s.i32(st.shpr2);
      st.shpr3 = s.i32(st.shpr3);
      st.fpccr = s.i32(st.fpccr);
+diff --git a/src/peripherals/sysinfo_rp2350.ts b/src/peripherals/sysinfo_rp2350.ts
+index 8dca029..b8c0ab2 100644
+--- a/src/peripherals/sysinfo_rp2350.ts
++++ b/src/peripherals/sysinfo_rp2350.ts
+@@ -17,7 +17,7 @@ export class RP2350SysInfo<ChipType extends IRPChip = IRPChip>
+         return 0x20004927;
+ 
+       case PACKAGE_SEL:
+-        return 0x00000000; // QFN80
++        return +(process.env.PACKAGE ?? 1); // 1: QFN60, the RP2350A of a Pico 2 W; 0: QFN80, RP2350B
+ 
+       case PLATFORM:
+         return 0x00000000;
 diff --git a/src/rp2350.ts b/src/rp2350.ts
 index d6f550e..255f94b 100644
 --- a/src/rp2350.ts

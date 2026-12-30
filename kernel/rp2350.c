@@ -24,6 +24,7 @@
 #include <linux/panic.h>
 #include <linux/panic_notifier.h>
 #include <asm/thread_notify.h>
+#include <asm/system_info.h>
 #include <linux/console.h>
 #include <linux/timer.h>
 #include <linux/mm.h>
@@ -832,6 +833,13 @@ unsigned long picolinux_room(unsigned long a)	/* how many bytes from here on bel
 		return room.to - a;
 	return look_for_room(mm, a);
 }
+static int __init serial_init(void)	/* /proc/cpuinfo: the number that pico_get_unique_board_id() gives, and picotool */
+{
+	system_serial_low = readl_relaxed(__iomem_ptr(0x40130000));	/* OTP, CHIPID0 to 3, 16 bits in each row */
+	system_serial_high = readl_relaxed(__iomem_ptr(0x40130004));
+	return 0;
+}
+arch_initcall(serial_init);
 static void __init mpu_init(void)
 {
 	writel_relaxed(0x04aa, MPU(0x30));	/* 0: memory, written through; 1: devices */
