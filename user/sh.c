@@ -459,7 +459,7 @@ static void await(int pid)
 	pending();
 	if (r < 0) return;
 	if ((st & 255) == 127) { halted = intr = 1; status = 148; return; }	/* Ctrl-Z */
-	if (st & 127) { int s = st & 127; status = 128 + s; if (interactive && s != 2 && s != 13) ps("\033[?1049l\033[?1002l\033[?1006l\033[?2004l\033[?25h\033[0m");	/* a full-screen program did not get to it */
+	if (st & 127) { int s = st & 127; status = 128 + s; if (interactive && s != 2 && s != 13) { struct termios t; ps(term(0, &t) && !(t.l & 2) ? "\033[?1049l\033[?1002l\033[?1006l\033[?2004l\033[?25h\033[0m" : "\033[?25h\033[0m"); }	/* a full-screen program did not get to it: it left the keys raw. Others get no ?1049l, minicom 2.8 crashes at one without ?1049h */
 		if (s == 2) { if (!(trapped & 4)) intr = 1; ps("\n"); } else if (s == 13) ;	/* the reader left, as in `cat x | head` */
 		else if (!interactive && s == 15) ;
 		else if (s == 9) ps("Killed\n"); else if (s == 15) ps("Terminated\n"); else if (s == 16) ps("Not enough memory to start it (see free)\n"); else if (s == 11 || s == 7 || s == 4) ps("Segmentation fault (see dmesg)\n"); else pf("Killed by signal %u\n", s); flush(); }

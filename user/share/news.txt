@@ -1,3 +1,5 @@
+= 1.14.1
+- Fixed: when a program crashed, minicom 2.8 on the computer crashed with it. minicom 2.9 was not affected.
 = 1.14
 - A store: `store`, or Store on the desktop, shows all packages; Enter installs one and then opens it. The list is signed, and nothing has to be set up.
 - New packages: story, a small language model that tells stories on the board itself; snake; ros-board, the board as a node of ROS 2.
