@@ -1280,20 +1280,23 @@ int resize_main(int c, char **v)
 	h = num(q + 1, &q); if (*q != ';' || h < 4) return 1;
 	ws[0] = h; ws[1] = num(q + 1, NULL); return sys(NR_ioctl, 0, 0x5414, ws) < 0;
 }
+static int reads(const char *src)	/* sh -n: is it right? Nothing of it runs */
+{ begin(src); dry = 1; list(0, NULL); dry = 0; if (!more && !intr && !*p) return 0; more = intr = 0; syntax(); return 2; }
 int sh_main(int c, char **v)
 {
-	int i;
+	int i, only = 0;
 	low = (char *)__builtin_frame_address(0) - 2600; env_[0] = NULL; me = "sh";
 	for (i = 0; environ[i]; i++) if (i < NENV) { env_[i] = environ[i]; env_[i + 1] = NULL; }
 	setvar("_");				/* moves them all into our own buffer */
 	ap = arena; aend = arena + ARENA;
 	if (c > 3 && !strcmp(v[1], "-F")) { if ((funcs = page())) { nfuncs = strlen(v[2]) + 1; if (nfuncs > PAGE) nfuncs = 0; memcpy(funcs, v[2], nfuncs); onestring(0); } v += 2; c -= 2; }
-	for (; c > 1 && v[1][0] == '-' && v[1][1] && !strchr(v[1], 'c'); v++, c--) { if (strchr(v[1], 'e')) opt_e = 1; if (strchr(v[1], 'x')) opt_x = 1; if (v[1][1] == '-') { v++, c--; break; } }
-	if (c > 2 && v[1][0] == '-' && strchr(v[1], 'c')) { pos = v + 3; npos = c - 3; cmode = 1; if (strchr(v[1], 'e')) opt_e = 1; run_(v[2]); return bye(); }
+	for (; c > 1 && v[1][0] == '-' && v[1][1] && !strchr(v[1], 'c'); v++, c--) { if (strchr(v[1], 'e')) opt_e = 1; if (strchr(v[1], 'x')) opt_x = 1; if (v[1][1] != '-' && strchr(v[1], 'n')) only = 1; if (v[1][1] == '-') { v++, c--; break; } }
+	if (c > 2 && v[1][0] == '-' && strchr(v[1], 'c')) { pos = v + 3; npos = c - 3; cmode = 1; if (strchr(v[1], 'e')) opt_e = 1; if (only || strchr(v[1], 'n')) return reads(v[2]); run_(v[2]); return bye(); }
 	if (c > 1) {
 		u32 n; char *b; int fd = sys(NR_open, v[1], 0, 0);
 		if (fd < 0) return fail(v[1], fd), 127;
 		b = readall(fd, &n, NULL); sys(NR_close, fd); if (!b) return fail(v[1], 12), 126;
+		if (only) return reads(b);
 		pos = v + 1; npos = c - 1; run_(b); return bye();
 	}
 	pos = v; npos = 1;
