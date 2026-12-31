@@ -246,7 +246,8 @@ int pkg_main(int c, char **v)
 	for (i = 1; i < c; i++) if (!strcmp(v[i], "-y")) { yes = 1; memmove(v + i, v + i + 1, (c - i) * sizeof *v); c--; i--; }
 	for (i = 1; i < c && v[i][0] == '-'; i++) force |= !strcmp(v[i], "--force") || !strcmp(v[i], "-f");
 	v += i - 1; c -= i - 1; if (c < 2) return usage();
-	k = v[1]; sys(NR_mkdir, "/data/pkg", 0755); sys(NR_mkdir, DIR "db", 0755); resume();
+	k = v[1]; if (c > 2 && (!strcmp(k, "new") || !strcmp(k, "make"))) return call("sh", "/usr/share/pkg.sh", k, v[2], c > 3 ? v[3] : NULL, NULL);	/* for everybody, not only root */
+	sys(NR_mkdir, "/data/pkg", 0755); sys(NR_mkdir, DIR "db", 0755); resume();
 	for (i = 2; i < c; i++) if (!strcmp(v[i], "--force") || !strcmp(v[i], "-f")) { force = 1; memmove(v + i, v + i + 1, (c - i) * sizeof *v); c--; i--; }
 	if (!strcmp(k, "update")) return update();
 	if ((!strcmp(k, "install") || !strcmp(k, "add")) && c > 2) { for (i = 2; i < c; i++) { u32 l = strlen(v[i]); depth = 0; r |= l > 4 && !strcmp(v[i] + l - 4, ".tgz") ? unpack(v[i], NULL, force) : install(v[i], force, 0); } return r; }

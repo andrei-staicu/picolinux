@@ -248,6 +248,10 @@ New boards all start as `pico.local`, so name them one after another.
 
 The store is an application of the desktop, too. [All packages on one page](https://andrei-staicu.github.io/picolinux/store.html); their sources are in [`packages/`](packages). Among them are games, a small language model that tells stories on the board itself ([`story`](packages/story)), ROS 2 over Wi-Fi, an MQTT broker and pages for the browser. `apt` is another name for `pkg`.
 
+    pkg new hello-you; pkg make hello-you; pkg install hello-you-1.0.tgz    # a package of your own, made on the board
+
+[How your app gets into the store](docs/your-app.md), step by step.
+
 The packages come from this project's own list. The list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there. For packages of your own, `tools/mkrepo.py` makes such a list, out of programs in C, C++, Rust, PicoLyne or shell: a folder of files for any web server. Two lines in `/etc/pkg.conf` then name its address and its key instead.
 
 ### A new version of the system
@@ -426,6 +430,8 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/power-cut.sh build/picolinux.uf2
     test/update-cut.sh OLD.uf2 NEW.up NEW.bin            # power cuts while the system is renewed; mtd-utils
     test/update.py [build/picolinux-desktop] [OLD.uf2]    # `update` from the question to the new system: wrong lists, a bad network, little room
+    test/pkg-new.sh test/dev/dev ssh; test/your-app.sh   # `pkg new` and `pkg make`; the steps of docs/your-app.md, on a board from `dev boot`
+    test/command-names.sh                               # commands whose function has an underscore in its name, in a copy of the sources
     test/update-sign.sh OLD.uf2 NEW.up NEW.bin           # which files a board with a key takes; mtd-utils
     test/own-net.sh build/picolinux.uf2                  # the board as an access point, with a guest
     test/udp.sh                                         # datagrams, inside the simulated network

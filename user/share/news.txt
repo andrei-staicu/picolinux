@@ -1,5 +1,7 @@
 = 1.15
 - update: alone, it looks for a new version, tells what it brings, asks, and installs it. The board never looks by itself.
+- pkg new NAME begins a package of your own, in PicoLyne, C or shell; pkg make NAME packs it. docs/your-app.md tells how it gets into the store.
+- Fixed: sh -n FILE ran the script instead of only looking for mistakes in it.
 - Fixed, for those who build PicoLinux themselves: a command whose function has an underscore in its name, such as hippy_app_main, was left out of the system. Reported by hippy on the Raspberry Pi forum.
 = 1.14.1
 - Fixed: when a program crashed, minicom 2.8 on the computer crashed with it. minicom 2.9 was not affected.
