@@ -24,7 +24,12 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 ![The store](docs/store.png)
 
-**Pictures in the terminal.** In the browser WebLyne every ▣ is a picture that Enter shows; `view` does it for files. Both were recorded on the real board.
+**Pictures in the terminal.** No desktop is needed: this works in both versions, in any terminal with colours, over SSH too. PNG and JPEG are drawn out of characters.
+
+    view photo.jpg                                 # a picture from a file
+    weblyne andrei-staicu.github.io/picolinux      # a page: go to a ▣ and press Enter
+
+Both pictures were recorded on the real board.
 
 ![Pictures in the terminal](docs/pictures.png)
 
