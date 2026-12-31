@@ -236,7 +236,9 @@ New boards all start as `pico.local`, so name them one after another.
     store                                 # all packages on the screen: arrows or mouse, Enter installs and then opens
     pkg update; pkg search game; pkg install snake; pkg upgrade; pkg remove snake
 
-The store is an application of the desktop, too. Its packages are the ones in [`packages/`](packages), among them games, a small language model that tells stories on the board itself ([`story`](packages/story)), ROS 2 over Wi-Fi, an MQTT broker and pages for the browser. `apt` is another name for `pkg`.
+![The store](docs/store.png)
+
+The store is an application of the desktop, too. [All packages on one page](https://andrei-staicu.github.io/picolinux/store.html); their sources are in [`packages/`](packages). Among them are games, a small language model that tells stories on the board itself ([`story`](packages/story)), ROS 2 over Wi-Fi, an MQTT broker and pages for the browser. `apt` is another name for `pkg`.
 
 The packages come from this project's own list. The list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there. For packages of your own, `tools/mkrepo.py` makes such a list, out of programs in C, C++, Rust, PicoLyne or shell: a folder of files for any web server. Two lines in `/etc/pkg.conf` then name its address and its key instead.
 
@@ -394,7 +396,7 @@ When something breaks:
 - `cc/`: the C compiler and `awk`, which use that code generator
 - `libc/`: the C library in flash and its headers
 - `kit/`: programs from a computer: `picobuild`, start code, Rust module, examples
-- `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), letters of the small display (`mkfont.py`)
+- `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), `storepage.py` for the page that shows them, letters of the small display (`mkfont.py`)
 - `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 159 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `accounts.sh` for users and pages, `session.py` for sessions that stay, `daily.sh` for the commands of every day with backup and restore, `restore-cut.sh` for power cuts during a restore, `pages.py` for the packages with a page, in Chrome, `udp.sh` for datagrams, `update-sign.sh` for signed updates, `guard.sh` for logins and the firewall, `fuzz/` for the code that reads what others send (`test/fuzz/run.sh`), `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
 ## Build (Linux)
