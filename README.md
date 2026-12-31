@@ -12,11 +12,25 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 ![The desktop](docs/desktop.png)
 
-| Several windows | CodeLyne, for programming on the board | The store |
+| Several windows | CodeLyne, for programming on the board | Light |
 |---|---|---|
-| ![several windows](docs/windows.png) | ![CodeLyne](docs/codelyne.png) | ![the store](docs/store.png) |
+| ![several windows](docs/windows.png) | ![CodeLyne](docs/codelyne.png) | ![light](docs/desktop-light.png) |
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
+
+## New in 1.14
+
+**A store.** Type `store`, or open it on the desktop: Enter installs a package and then opens it. [See all packages](https://andrei-staicu.github.io/picolinux/store.html).
+
+![The store](docs/store.png)
+
+**Pictures in the terminal.** In the browser WebLyne every ▣ is a picture that Enter shows; `view` does it for files. Both were recorded on the real board.
+
+![Pictures in the terminal](docs/pictures.png)
+
+**A language model on the board**, small enough to tell simple stories without a network: the package [`story`](packages/story). **Large PicoLyne programs** compile, up to some 960 lines. **`news`** tells what an update brought, and **`logbook`** writes down how the board is, when you turn it on. [Everything about 1.14](https://github.com/andrei-staicu/picolinux/releases/tag/v1.14).
+
+## What it looks like
 
 ![A new version over Wi-Fi](docs/update.gif)
 
@@ -57,10 +71,6 @@ And with 1.14, also on that board, with `logbook run`:
 | A session over SSH | nano |
 |---|---|
 | ![session](docs/session.png) | ![nano](docs/nano.png) |
-
-![Pictures in the terminal](docs/pictures.png)
-
-*WebLyne on the page of this project, over https, where every ▣ is a picture that Enter shows; and a picture of the board itself, with `view`. Recorded on the real board.*
 
 | The oscilloscope in a terminal | The self-test after flashing |
 |---|---|
@@ -235,8 +245,6 @@ New boards all start as `pico.local`, so name them one after another.
 ### Packages, and a store for them
     store                                 # all packages on the screen: arrows or mouse, Enter installs and then opens
     pkg update; pkg search game; pkg install snake; pkg upgrade; pkg remove snake
-
-![The store](docs/store.png)
 
 The store is an application of the desktop, too. [All packages on one page](https://andrei-staicu.github.io/picolinux/store.html); their sources are in [`packages/`](packages). Among them are games, a small language model that tells stories on the board itself ([`story`](packages/story)), ROS 2 over Wi-Fi, an MQTT broker and pages for the browser. `apt` is another name for `pkg`.
 
