@@ -372,13 +372,15 @@ C99 without 64-bit integers and bit fields; <pico.h> has the pins. /usr/share/ex
 picolyne FILE.lyne    runs it     -o NAME  makes a command of it, to keep in /usr/local/bin
 A script with #!/bin/picolyne in its first line and chmod +x is a command too.
 = update
-Puts a new version of PicoLinux in place of this one: update FILE, update ADDRESS, or from another computer
-  ssh root@pico.local update - < picolinux.up
-The file is checked first, and /data stays: files, settings, passwords, packages. It needs about 1.2 MB free in /data. The
+update               looks for a new version, tells what it brings, asks, fetches it and puts it in place of this one
+update -n            only looks           update -y            does not ask
+update FILE, update ADDRESS, or from another computer: ssh root@pico.local update - < picolinux.up
+The board never looks for a new version by itself.
+The file is checked first, and /data stays: files, settings, passwords, packages. It needs about 1.4 MB free in /data. The
 board restarts and writes the system, about a minute. When the power fails meanwhile, it goes on at the next start; only
 in the last seconds, while the part that starts the board is written, the chip would then wait as a USB drive for a .uf2.
-With a line "key .." in /etc/pkg.conf it takes only files that are signed with that key (tools/sign.py); -f takes any.
-update -n FILE only looks. With a repository in /etc/pkg.conf, pkg upgrade fetches the new version and calls this.
+What it finds by itself is checked with the signed list of packages. For a file that you give it: with a line "key .." in
+/etc/pkg.conf it takes only files that are signed with that key (tools/sign.py); -f takes any. update -n FILE only looks.
 = selftest
 Checks flash, RAM, memory protection, clock, storage and radio of the board. Run it after the first start.
 = bench

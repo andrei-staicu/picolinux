@@ -8,7 +8,9 @@
                                                tools/sign.py index on the computer that has the key
                                                packs every recipe and signs the list; build/picolinux.up is the system
                                                itself, which `pkg upgrade` then offers (with "desktop" in its name: to
-                                               boards that have the desktop)
+                                               boards that have the desktop). With - it goes in as it is: the
+                                               signed list has its sum. The list also gets the news of the last
+                                               three versions, from user/share/news.txt, for `update` to show
 
 RECIPES has one folder per package, named like it, with a file `pkg.txt`:
 
@@ -45,8 +47,10 @@ def program(path):
     d = open(path, 'rb').read()
     return d if ext not in START or d[:2] == b'#!' else START[ext] + d
 
-def signed(d, key, name):   # see user/update.c: a tail with a signature for the head without its sum, and for the sum of the rest
+def whole(d, name):
     if d[:8] != b'PICOUP01' or hashlib.sha256(d[72:]).digest() != d[40:72]: stop(name + ' is no system for `update`')
+def signed(d, key, name):   # see user/update.c: a tail with a signature for the head without its sum, and for the sum of the rest
+    whole(d, name)
     body = d[72:-72] if d[-72:-64] == b'PICOSIG1' else d[72:]
     body += b'PICOSIG1' + key.sign(d[:40] + hashlib.sha256(body).digest()); return d[:40] + hashlib.sha256(body).digest() + body
 
@@ -72,6 +76,13 @@ def recipe(folder):
         add(dest, program(src) if run else open(src, 'rb').read(), 0o755 if run or os.access(src, os.X_OK) else 0o644, os.stat(src).st_mtime)
     t.close(); return r, gzip.compress(out.getvalue(), 9, mtime=0)
 
+def news(most=3):
+    out = []; v = ''; seen = 0
+    for l in open(os.environ.get('NEWS') or os.path.join(os.path.dirname(KIT), '..', 'user', 'share', 'news.txt'), encoding='utf-8'):
+        if l[0] == '=': v = l[1:].strip(); seen += 1
+        elif l[:2] == '- ' and seen <= most: l.isascii() or stop('news.txt has to be ASCII: ' + l); out.append(f'#news {v} {l[2:].strip()}\n')
+    return out
+
 def build(recipes, out, keyfile, *systems):
     key = None if keyfile == '-' else secret(keyfile); os.makedirs(out, exist_ok=True); lines = []; known = set()
     for n in sorted(os.listdir(recipes)):
@@ -81,12 +92,11 @@ def build(recipes, out, keyfile, *systems):
         open(f'{out}/{f}', 'wb').write(d); lines.append((r, len(d), hashlib.sha256(d).hexdigest())); print(f'  {f}: {len(d)} bytes')
     for r, _, _ in lines:
         for x in r['needs'].split(): x in known or stop(f'{r["name"]} needs {x}, which is not here')
-    if systems and not key: stop('systems need a key')
     for s in systems:
-        d = signed(open(s, 'rb').read(), key, s); v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
+        d = open(s, 'rb').read(); whole(d, s); d = signed(d, key, s) if key else d; v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
         open(f'{out}/{n}-{v}.up', 'wb').write(d); print(f'  {n}-{v}.up: {len(d)} bytes')
         lines.append(({'name': n, 'version': v, 'system': '1.12.1', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
-    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text'], r.get('kind', ''), r.get('start', ''), r.get('about', '')]) + '\n' for r, n, h in lines]).encode()
+    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + (news() if systems else []) + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text'], r.get('kind', ''), r.get('start', ''), r.get('about', '')]) + '\n' for r, n, h in lines]).encode()
     for l in b.split(b'\n'): len(l) < 511 or stop('too long for a board, shorten its `about`: ' + l.decode())
     if not key: open(out + '/index.unsigned', 'wb').write(b); print(f'{len(lines)} packages in {out}; sign the list: tools/sign.py index {out}/index.unsigned {out}/index'); return
     open(out + '/index.new', 'wb').write(b + b'signature ' + key.sign(b).hex().encode() + b'\n'); os.replace(out + '/index.new', out + '/index')

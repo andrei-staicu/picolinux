@@ -251,12 +251,14 @@ The store is an application of the desktop, too. [All packages on one page](http
 The packages come from this project's own list. The list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there. For packages of your own, `tools/mkrepo.py` makes such a list, out of programs in C, C++, Rust, PicoLyne or shell: a folder of files for any web server. Two lines in `/etc/pkg.conf` then name its address and its key instead.
 
 ### A new version of the system
-    sudo apt update; sudo apt upgrade                     # from the repository, packages first, then the system itself; it asks before
+    update                                                # looks for a new version, tells what it brings, asks, and installs it
+    update -n                                             # only looks; `update -y` does not ask
+    pkg update; pkg upgrade                               # the packages first, then the system
     ssh root@pico.local update - < picolinux.up           # from another computer; `update -n FILE` only looks
 
-The `.up` files are in the [releases](https://github.com/andrei-staicu/picolinux/releases) too: `picolinux.up`, and `picolinux-desktop.up` for the image with the desktop. While the project is in beta, 1.13.**1** repairs mistakes and 1.**14** brings new things; PicoLyne has the number of the PicoLinux it comes with.
+The board never looks for a new version by itself. The `.up` files are in the [releases](https://github.com/andrei-staicu/picolinux/releases) too: `picolinux.up`, and `picolinux-desktop.up` for the image with the desktop. While the project is in beta, 1.13.**1** repairs mistakes and 1.**14** brings new things; PicoLyne has the number of the PicoLinux it comes with.
 
-Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.3 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/sign.py`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
+Everything in `/data` stays: files, settings, passwords, packages. The new version is checked completely before anything is replaced, needs about 1.4 MB of room in `/data` for a while, and the board writes it before it starts again. If the power fails meanwhile, it goes on at the next start. Only in the last seconds, while the part that starts the board is replaced, the chip would be left waiting as a USB drive; copying a `.uf2` to it by hand then helps, and `/data` is still there. The repository's list is signed. A `.up` file that comes by hand can be, too (`tools/sign.py`): with a `key` in `/etc/pkg.conf`, the board takes only such ones, `update -f` any. Without a key there is only a checksum, so take the file from where you trust.
 
 ### What is new, and how the board is
     news                                  # what this version brought; after an update the first login says it once
@@ -423,6 +425,7 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/pc.sh /tmp/pc && test/cases.py compare /tmp/pc/run.sh   # the programs alone, on the PC; root, qemu-user
     test/power-cut.sh build/picolinux.uf2
     test/update-cut.sh OLD.uf2 NEW.up NEW.bin            # power cuts while the system is renewed; mtd-utils
+    test/update.py [build/picolinux-desktop] [OLD.uf2]    # `update` from the question to the new system: wrong lists, a bad network, little room
     test/update-sign.sh OLD.uf2 NEW.up NEW.bin           # which files a board with a key takes; mtd-utils
     test/own-net.sh build/picolinux.uf2                  # the board as an access point, with a guest
     test/udp.sh                                         # datagrams, inside the simulated network

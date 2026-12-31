@@ -34,10 +34,11 @@ The Cortex-M33 has no memory management unit, so this is Linux without one (`nom
 | https, ssh from the board | certificates and known computers are checked; TLS 1.3 only. `curl -k`, `wget -k` and `ssh -y` do not check |
 
 ## From a new version, a package
-- A list of packages is signed (Ed25519) and has the SHA-256 of everything, the system too. An older list is refused.
+- A list of packages is signed (Ed25519) and has the SHA-256 of everything, the system and the news that `update` shows, too. An older list is refused.
 - A `.up` file given by hand: with a `key` in `/etc/pkg.conf`, `update` takes it only when it is signed with that key
   (`tools/sign.py sign picolinux.up signed.up`). `-f` takes any. Without a key there is only a sum, which shows damage and nothing else.
 - What is checked is the copy in the flash that the boot stage will read, not only the file.
+- The board asks for a new version only when somebody types `update`, `pkg` or opens the store. Never by itself.
 - A signed **older** version is accepted when it is given by hand. If it had a hole, the hole is back.
 - `pkg install FILE.tgz` checks nothing: it is for packages that you made.
 
@@ -61,7 +62,7 @@ This is good against mistakes, and against programs and AI models that go too fa
   search for their pieces in the flash. `net`: all of core 1's network code with the real lwIP: frames, DHCP, names, the page, SSH before the login, calls, servers, with memory running out.
   `user`: pictures for `img` and `digit`, `tar`, `gzip`. `test/ssh_fuzz.c` does SSH messages behind the encryption.
 - `test/accounts.sh`: what users and pages may not do. `test/protect.sh`: programs that reach for the memory of others. `test/login.sh`: guessing, foreign pages, connections that lead nowhere.
-  `test/guard.sh`: logins and firewall. `test/pkg.sh`, `test/update-sign.sh`, `test/update-cut.sh`: signatures, damage, power cuts.
+  `test/guard.sh`: logins and firewall. `test/pkg.sh`, `test/update.py`, `test/update-sign.sh`, `test/update-cut.sh`: signatures, damage, power cuts.
 
 ## On a real board
 - Confirmed: programs cannot reach the memory of the kernel, directly or through a system call (`selftest` tries it each time, so a line that begins with

@@ -64,11 +64,9 @@ static int whole_(int fd, const struct stage *s, u32 size, const u8 *key)	/* 0: 
 	return key && !memcmp(tail, "PICOSIG1", 8) && !crypto_ed25519_check(tail + 8, key, msg, 72) ? 2 : 1;
 }
 static int said(const char *f, const char *why) { flush(); ofd = 2; pf("update: %s: %s\n", f, why); flush(); ofd = 1; return 1; }
-int update_main(int c, char **v)
+static int __attribute__((noinline)) take(const char *f, u32 f_, int listed)	/* listed: its sum was in the signed list already */
 {
-	u32 f_ = opts(&c, &v, "nf", NULL), only = f_ & 1, size, got; const char *f; struct head *h; struct stat64 st; char req[24] = "stage "; struct node *n; int fd, i, r, keyed; u8 *b, k[32]; const u8 *key; long x;
-	if (c != 1) return usage(); f = v[0];
-	if (sys(201)) return bad("only root may do this");
+	u32 only = f_ & 1, size, got; struct head *h; struct stat64 st; char req[24] = "stage "; struct node *n; int fd, i, r, keyed; u8 *b, k[32]; const u8 *key; long x;
 	x = sys(NR_mmap2, 0, sizeof(struct stage), 3, 0x22, -1, 0); if (BADPTR(x)) return fail(f, x); b = (u8 *)x; x = sys(NR_mmap2, 0, MOST * sizeof(struct node), 3, 0x22, -1, 0); if (BADPTR(x)) return fail(f, x); n = (struct node *)x;
 	h = (struct head *)b;
 	if (f[0] == '-' && !f[1]) {
@@ -80,8 +78,8 @@ int update_main(int c, char **v)
 	if ((fd = sys(NR_open, f, 0, 0)) < 0) return fail(f, fd);
 	sys(NR_stat64, f, &st); size = st.size; x = sys(NR_read, fd, h, sizeof *h);
 	if (x != sizeof *h || memcmp(h->magic, "PICOUP01", 8) || h->version[15]) { sys(NR_close, fd); r = said(f, "this is no new version of PicoLinux; the file is called picolinux.up"); goto out; }
-	sys(NR_lseek, fd, 0, 0); keyed = setting("key", URL, 200); key = keyed && !unhex(k, URL, 32) ? k : NULL; i = whole_(fd, NULL, size, key); sys(NR_close, fd); r = !i; if (r) { said(f, "damaged on the way; nothing was changed"); goto out; }
-	pf("this is %s, the file has %s, %s\n", VERSION, h->version, i == 2 ? "signed with the key in /etc/pkg.conf" : keyed ? "not signed with the key in /etc/pkg.conf" : "and there is no key in /etc/pkg.conf to check who made it"); flush(); if (only) goto out;
+	sys(NR_lseek, fd, 0, 0); keyed = !listed && setting("key", URL, 200); key = keyed && !unhex(k, URL, 32) ? k : NULL; i = whole_(fd, NULL, size, key); sys(NR_close, fd); r = !i; if (r) { said(f, "damaged on the way; nothing was changed"); goto out; }
+	pf("this is %s, the file has %s, %s\n", VERSION, h->version, listed ? "and it is the one in the signed list" : i == 2 ? "signed with the key in /etc/pkg.conf" : keyed ? "not signed with the key in /etc/pkg.conf" : "and there is no key in /etc/pkg.conf to check who made it"); flush(); if (only) goto out;
 	if (keyed && i != 2 && !(f_ & 2)) { r = said(f, "nothing was changed; -f installs it in spite of that"); goto out; }
 	sys(NR_sync);
 	pico("mailbox", NULL, 0);	/* lets this program see the flash of /data */
@@ -92,4 +90,10 @@ int update_main(int c, char **v)
 	return fail("reboot", sys(NR_reboot, 0xfee1dead, 672274793, 0x01234567, NULL));
 out:	if (!strcmp(f, UP)) sys(NR_unlink, UP);
 	return r;
+}
+int update_main(int c, char **v)
+{
+	u32 f_ = opts(&c, &v, "nfy", NULL); if (c > 1) return usage();
+	if (sys(201)) return bad("only root may do this");
+	return c ? take(v[0], f_, 0) : online(f_);
 }

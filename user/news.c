@@ -2,7 +2,7 @@
 #define NEWS "/usr/share/news.txt"
 #define SEEN "/etc/.news"		/* the version whose news somebody has been told */
 static int has(const char *p, const char *e, char c) { while (p < e) if (*p++ == c) return 1; return 0; }
-static void wrapped(const char *p, const char *e, u32 cols)	/* "- Text" with the lines after the first under it */
+void news_item(const char *p, const char *e, u32 cols)	/* "- Text" with the lines after the first under it */
 {
 	u32 x = 2; const char *w = p + 2; int key = 1;
 	ps("\033[38;5;204m\xe2\x80\xa2\033[0m ");
@@ -31,7 +31,7 @@ static int news(const char *which, u32 most)
 		if (*p == '=') {
 			*e = 0; on = all || (which ? !strcmp(p + 2, which) : first); first = 0;
 			if (on) { if (any) pc('\n'); pf("\033[1;38;5;204mPicoLinux %s\033[0m%s\n", p + 2, !strcmp(p + 2, VERSION) ? "  (on this board)" : ""); any = 1; }
-		} else if (on && *p == '-') { if (most && n++ >= most) more++; else wrapped(p, e, cols); }
+		} else if (on && *p == '-') { if (most && n++ >= most) more++; else news_item(p, e, cols); }
 	}
 	sys(NR_munmap, b, room);
 	if (!any) { flush(); ofd = 2; pf("news: there is nothing about %s here; news all shows what there is\n", which); flush(); ofd = 1; return 1; }
