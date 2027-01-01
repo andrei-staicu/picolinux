@@ -29,17 +29,17 @@ ok('the screen at the start', (len(glyphs(s[0][1])), s[0][1].split()[0], s[0][9]
 ok('e2e4 is there, and an answer', (s[2][5][3 + 4 * 3 + 1], ' deep, ' in s[2][12], 'White moves' in s[2][11]), ('P', True, True)); ok('u takes both back', (glyphs(s[3][7]), glyphs(s[3][5]), glyphs(s[3][2])), (['P'] * 8, [], ['P'] * 8)); ok('t turns it, q leaves', (s[4][9].split(), p.code), (list('hgfedcba'), 0))
 p = Play(cmd('1'), ['\r', UP * 3 + '\r', 'q'], 60, 20, quiet=w); ok('e2e5 is not allowed', (glyphs(p.at[1][4]), 'White moves' in p.at[1][11]), ([], True))
 p = Play(cmd('1 black'), [1, 'x', 'q'], 60, 20, quiet=1); ok('black: the board begins', 'Black moves' in p.at[0][11] and ' deep, ' in p.at[0][12] and p.at[0][9].split()[0] == 'h'); ok('a wrong word', out('king'), ['usage: chess [1 to 6] [black]'])
-import re; ART = dict(zip('.PNBRQK', re.findall(r'"([^"]{18})"', open(D + '/packages/chess/chess.c').read().split('art[][19]')[1].split(';')[0])))
-def pictures(p):       # what stands on the large board, read back from its blocks; upper case is white
+import re; ARTS = [dict(zip('.PNBRQK', re.findall(r'"([^"]{%d})"' % (n - 1), open(D + '/packages/chess/chess.c').read().split(f'[][{n}]')[1].split(';')[0]))) for n in (19, 11)]
+def pictures(p, T=3, N=6):       # what stands on the large board, read back from its blocks; upper case is white
     o = ''
     for r in range(8):
         for f in range(8):
-            v = ''.join(dict(zip('█▀▄▌▐ ', '#^_[] ')).get(p.term.buffer[r * 3 + y][3 + f * 6 + x].data, ' ' if (r, y, x) == (7, 2, 0) else '?') for y in range(3) for x in range(6))
-            n = next((a for a in ART if ART[a] == v), '?'); o += n if p.term.buffer[r * 3 + 2][5 + f * 6].fg == 'ffffff' or n == '.' else n.lower()
+            v = ''.join(dict(zip('█▀▄▌▐ ', '#^_[] ')).get(p.term.buffer[r * T + y][3 + f * N + x].data, ' ' if (r, y, x) == (7, T - 1, 0) else '?') for y in range(T) for x in range(N)); ART = ARTS[T == 2]
+            n = next((a for a in ART if ART[a] == v), '?'); o += n if p.term.buffer[r * T + T - 1][5 + f * N].fg == 'ffffff' or n == '.' else n.lower()
         o += '/'
     return o
-for W, H in ((80, 24), (76, 24), (54, 28), (120, 40)):
-    p = Play(cmd('1'), ['x'], W, H, quiet=w, first=20, end=.3); ok(f'a window of {W} x {H}: pictures', (pictures(p), 'White moves' in '\n'.join(p.lines()), 'q leave' in '\n'.join(p.lines()).replace('\n', ' '), ''.join(p.term.buffer[23][3 + 6 * i].data for i in range(8))), ('rnbqkbnr/pppppppp/' + '......../' * 4 + 'PPPPPPPP/RNBQKBNR/', True, True, 'abcdefgh'))
+for W, H, T, N in ((80, 24, 3, 6), (76, 24, 3, 6), (54, 28, 3, 6), (120, 40, 3, 6), (72, 19, 2, 5), (64, 16, 2, 5), (46, 21, 2, 5)):       # 72 x 19: a terminal on the desktop
+    p = Play(cmd('1'), ['x'], W, H, quiet=w, first=20, end=.3); a = ' '.join(p.lines()); ok(f'a window of {W} x {H}: pictures', (pictures(p, T, N), 'White moves' in a, 'q leave' in a, ''.join(p.term.buffer[8 * T - 1][3 + N * i].data for i in range(8)).replace('▀', 'd')), ('rnbqkbnr/pppppppp/' + '......../' * 4 + 'PPPPPPPP/RNBQKBNR/', True, True, 'abcdefgh'))
 p = Play(cmd('1'), ['\r', UP * 2 + '\r', 1.5, 'x', w, 'u', RIGHT * 2 + DOWN * 2, 'q'], 80, 24, quiet=w, limit=90); o = pictures(type('P', (), dict(term=p.term))) if 0 else p.at[2]; ok('a move on 80 x 24: nothing scrolls, the answer is beside the board', (o[0][1:2] == ' ', [l[1:2] for l in o[1::3]], ' deep,' in ' '.join(l[53:] for l in o)), (True, list('87654321'), True))
 p = Play(cmd('1'), [(54, 28), (53, 28), 'q'], 60, 20, quiet=w); ok('from letters to pictures and back with the size of the window: nothing is broken', p.code, 0)
 p = Play(cmd('1'), ['l', 'l', 'q'], 80, 24, quiet=w); ok('l: letters and back', (p.at[0][1].split()[1:], pictures(p)[:9] if 0 else '█' in '\n'.join(p.at[1])), (list('RNBQKBNR'), True))
