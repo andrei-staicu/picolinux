@@ -1,5 +1,5 @@
 #picolinux packages
-#serial 1798796487
+#serial 1798797503
 #news 1.15 update: alone, it looks for a new version, tells what it brings, asks, and installs it. The board never looks by itself.
 #news 1.15 Calendar, Calculator and Notes on the desktop: F1, or a click on the clock.
 #news 1.15 New in the store: tetris, 2048, mines, chess, chip8, adventure; ask (AI), telegram, weather, rss, irc; for programs of your own, menu and table.
@@ -7,7 +7,7 @@
 #news 1.15 pkg new NAME begins a package of your own, pkg make NAME packs it: docs/your-app.md.
 #news 1.15 Fixed: a PicoLyne function that returns a number lost the memory of the texts it had needed; after a while: out of memory.
 #news 1.15 curl -K FILE and -y SECONDS. Fixed: sh -n ran the script; timeout left programs of its command running; killall did not find PicoLyne programs.
-#news 1.15 Fixed, for those who build PicoLinux themselves: a command whose function has an underscore in its name, such as hippy_app_main, was left out of the system. Reported by hippy on the Raspberry Pi forum.
+#news 1.15 Fixed, for those who build PicoLinux themselves: a command whose function has an underscore in its name, such as my_app_main, was left out of the system.
 #news 1.14.1 Fixed: when a program crashed, minicom 2.8 on the computer crashed with it. minicom 2.9 was not affected.
 #news 1.14 A store: `store`, or Store on the desktop, shows all packages; Enter installs one and then opens it. The list is signed, and nothing has to be set up.
 #news 1.14 New packages: story, a small language model that tells stories on the board itself; snake; ros-board, the board as a node of ROS 2.
@@ -52,6 +52,6 @@ table|1.0|1072|4c60e4787a5456f90e63456be9cf6f88888f277959cb34601b40fe5c5f97d44e|
 telegram|1.1|2757|affe17689e4dc1b8b85a1b9656b63aa8e5783eceab4ae872c7ea38bfe47dc646|1.15||The board in a chat of Telegram: it does what stands in your list, and only for you|home|telegram|Ask the board for its temperature or switch its light from your telephone. telegram setup wants the token of a bot and learns who you are. Everybody else gets no answer, and what is typed never becomes part of a command.
 tetris|1.0|1899|4ec3cba732d45535ae7eb2ecd0dab41a44a4c3fade9fbe157ebb8b6c6cb63a21|1.15||Tetris in the terminal|game|tetris|Seven pieces fall, full rows go away, and it gets faster every ten rows. Arrows move and turn, space drops, p waits, q leaves. The best result is kept.
 weather|1.0|1897|1d79df9c8f9cb45ec1b3e8467b3069aa2e4ee89696e313650d1117ba205deabb|1.15||The weather for your city: now and the next six days|home|weather|Tell it a city once, weather Cluj-Napoca, and then only weather. The data are from Open-Meteo.com, without a key and without an account; the board asks only when you do.
-picolinux|1.15|1272889|e96652b1d36ec962a83c879eb913645f55c4df75743da7d7b038362886b40d6b|1.12.1||The system itself: pkg upgrade|||
-picolinux-desktop|1.15|1341691|b2e733ea1363a354a616b6046d9416b5a2a9968644f89c1d2d1417842573adc5|1.12.1||The system itself: pkg upgrade|||
-signature 8b275d13658408602f2d9cbb76eafab9f850e9560def5eec111c34c4ed2b2845d8919b348c0e7f471b8996cb8a85e09333bbeabb96a852b8f3ac8d7094833905
+picolinux|1.15|1272874|e7c0922e52f399de26d5e260d88aa4121350b5caa8e01414e22b97cf7741a798|1.12.1||The system itself: pkg upgrade|||
+picolinux-desktop|1.15|1341642|9b992cbf060ef9c22d93566553321b89686d5856615ed27a10d91d012d05e463|1.12.1||The system itself: pkg upgrade|||
+signature 22029a6d4d05fd1ff64c40701b9421b892ad9a4acc24cbb2e3b96b8d664fe7864a699fb7c7b3e7d74ff4ebd313b03db53c60108b0c2c34cde21a8bf5af161d0e
