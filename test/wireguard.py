@@ -52,7 +52,7 @@ class End:
         i = int.from_bytes(os.urandom(4), 'little'); m = struct.pack('<II', 1, i) + ep + es + et; m += MAC(H(b'mac1----', s.peer), m) + bytes(16); s.begun = (i, x, c, h); s.u.sendto(m, addr); return m
 @atexit.register
 def over(): [subprocess.run(['ip', 'link', 'del', d], capture_output=True) for d in ('vpn0', 'vpn1')]
-over(); on('wireguard down 2> /dev/null; rm -rf /etc/wireguard'); install('wireguard'); B = '10.7.0.57'; before = int(on('free').split('Mem:')[1].split()[2])
+over(); on('wireguard down 2> /dev/null; rm -rf /etc/wireguard'); clock(); install('wireguard'); B = '10.7.0.57'; before = int(on('free').split('Mem:')[1].split()[2])
 k = on('wireguard key').split(); ok('key', (len(k), b64(raw(Priv.from_private_bytes(base64.b64decode(k[2]))))), (6, k[5])); sec, pub = k[2], base64.b64decode(k[5])
 E = End(51820, '10.9.0.1/24', 'vpn0', psk=os.urandom(32)); E.peer = pub; subprocess.run('ip addr add 198.51.100.7/32 dev vpn0'.split(), check=True)
 CONF = f'''[Interface]\nPrivateKey = {sec}   # mine\nAddress = 10.9.0.2/24, fd00::2/64\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = {b64(E.pub)}\nPresharedKey = {b64(E.psk)}\nAllowedIPs = 10.9.0.0/24, ::/0\nEndpoint = vpn.pico.test:51820\nPersistentKeepalive = 25\n'''

@@ -16,6 +16,7 @@ class Server(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = any
     def log_message(self, *a): pass
 def serve(port, answer): http.server.ThreadingHTTPServer.allow_reuse_address = True; s = http.server.ThreadingHTTPServer((HOST, port), Server); s.daemon_threads = True; s.answer = answer; threading.Thread(target=s.serve_forever, daemon=True).start(); return s
+def clock(): on(f'date -u -s "{time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}"')	# the simulated board's clock is slow
 def install(*names):
     R = W + '/repo'; I = W + '/in'; os.makedirs(I); [os.symlink(f'{D}/packages/{n}', f'{I}/{n}') for n in names]; k = subprocess.run([sys.executable, D + '/tools/mkrepo.py', 'key', W + '/key'], capture_output=True, text=True, check=True).stdout
     subprocess.run([sys.executable, D + '/tools/mkrepo.py', 'build', I, R, W + '/key'], check=True, stdout=subprocess.DEVNULL); s = serve(8090, lambda q: (200, 'x', open(R + q.path, 'rb').read()) if os.path.exists(R + q.path) else (404, 'x', ''))

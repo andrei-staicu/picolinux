@@ -46,7 +46,7 @@ def far(cmd, ip=None, t=60): r = subprocess.run(['timeout', str(t)] + [x if x !=
 def reached(port=22, t=8): return subprocess.run(['nc', '-z', '-w', str(t), board, str(port)], capture_output=True).returncode == 0
 subprocess.run(['gcc', '-DHOST', '-O1', '-w', '-o', W + '/tsh', D + '/packages/tailscale/tailscale.c', D + '/boot/crypto/monocypher.c'], check=True)
 rules((['*'], ['*:*'])); srv = server(); hs('users', 'create', 'andrei'); key = hs('preauthkeys', 'create', '-u', '1', '--reusable', '-e', '24h').split()[-1]; pc = computer(new=1)
-free = lambda: int(on('free').split('Mem:')[1].split()[2]); on('tailscale logout > /dev/null 2>&1; rm -rf /etc/tailscale'); install('tailscale'); time.sleep(1); before = free()
+free = lambda: int(on('free').split('Mem:')[1].split()[2]); on('tailscale logout > /dev/null 2>&1; rm -rf /etc/tailscale'); clock(); install('tailscale'); time.sleep(1); before = free()
 ok('not running', on('tailscale'), 'tailscale: not running; tailscale up\n'); ok('only root', 'only root' in on("adduser guest > /dev/null 2>&1; su guest -c 'tailscale up'")); on('mkdir -p /etc/tailscale; cat > /etc/tailscale/roots', open(W + '/roots', 'rb').read())
 # joining as a person does: an address that somebody opens
 p = subprocess.Popen(SH + [f'tailscale up --login-server https://{N}:{PORT} --hostname pico'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0); out = b''; t = time.time()

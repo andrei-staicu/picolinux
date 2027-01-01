@@ -314,6 +314,7 @@ static void term_pull(int i)
 	mb();
 	while (n) {
 		k = min(n, p->isz - (p->in_r & (p->isz - 1)));
+		k = min(k, 512u);	/* the buffer that is used last is kept: one of more than the limit would keep everything out for ever */
 		k = tty_insert_flip_string(&term_port[i], p->in + (p->in_r & (p->isz - 1)), k);
 		if (!k) {
 			mod_timer(&term_timer, jiffies + 1);
