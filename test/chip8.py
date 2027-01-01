@@ -99,4 +99,4 @@ if __name__ == '__main__':
     ok('on the screen, and Esc', (any('▀' in l or '█' in l or '▄' in l for l in p.at[0]), 'Esc leaves' in p.at[0][19], p.raw.endswith(b'\x1b[?25h\x1b[?1049l'), p.code), (True, True, True, 0))
     open('/tmp/bad.ch8', 'wb').write(bytes.fromhex('00ee')); ok('a program that is none', run('/tmp/bad.ch8', 5, 5)[-1], 'it returns to nowhere, at 200'); open('/tmp/bad.ch8', 'wb').write(bytes.fromhex('2200')); ok('one that calls itself', run('/tmp/bad.ch8', 5, 50)[-1], 'it calls too deep, at 200')
     open('/tmp/bad.ch8', 'wb').write(b''); ok('an empty file', run('/tmp/bad.ch8', 5, 5)[-1], lambda s: 'empty' in s)
-    done()
+    done(*(['/tmp/chip8', '/tmp/*.ch8'] if B else []))

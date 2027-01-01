@@ -52,4 +52,4 @@ if not B:       # a story with wrong bytes may say so or be nonsense, but it may
 w = .8 if B else .3; p = Play(cmd('/tmp/story.z3'), ['take hook\r', 'n\r', 'save\r', 'x\r', 'quit\r', 'y\r'], 60, 16, quiet=w, limit=60); s = p.at
 ok('the line at the top', (s[0][0].split(), s[1][0].split()), ('Landing 0 points, 0 moves'.split(), 'In front of the lighthouse 0 points, 1 moves'.split())); ok('the end', (p.code, b'\x1b[r' in p.raw), (0, True))
 p = Play(cmd('/tmp/story.z3'), [' ', ' ', 'look\r', 'look\r', ' ', ' ', '\x03'], 40, 10, quiet=w); ok('a small window waits', any('more' in l for l in Play(cmd('/tmp/story.z3'), ['', '\x03'], 40, 10, quiet=w).at[0]))
-done()
+done(*(['/tmp/adventure', '/tmp/*.z3', '/tmp/advhome'] if B else []))

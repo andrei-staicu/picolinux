@@ -30,4 +30,4 @@ ok('e2e4 is there, and an answer', (s[2][5][3 + 4 * 3 + 1], ' deep, ' in s[2][12
 p = Play(cmd('1'), ['\r', UP * 3 + '\r', 'q'], 60, 20, quiet=w); ok('e2e5 is not allowed', (glyphs(p.at[1][4]), 'White moves' in p.at[1][11]), ([], True))
 p = Play(cmd('1 black'), [1, 'x', 'q'], 60, 20, quiet=1); ok('black: the board begins', 'Black moves' in p.at[0][11] and ' deep, ' in p.at[0][12] and p.at[0][9].split()[0] == 'h'); ok('a wrong word', out('king'), ['usage: chess [1 to 6] [black]'])
 p = Play(cmd('1'), ['\x03'], 60, 20); ok('Ctrl-C', p.raw.endswith(b'\x1b[?1049l') and p.code in (0, -2, 130, 2))
-done()
+done(*(['/tmp/chess'] if B else []))

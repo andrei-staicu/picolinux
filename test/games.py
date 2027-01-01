@@ -119,4 +119,4 @@ if not B:       # a number whose flags are all there opens the rest
     for j in ar(i):
         if j in m: keys.append(go(x, j, 9) + 'f'); x = j
     keys += [go(x, i, 9) + ' ', 'q']; [opened(j, seen) for j in ar(i) if j not in m]; p = play('mines easy 4', keys); s = p.at[-2]; ok('mines: a number with all its flags opens the rest', [j for j in seen if s[1 + j // 9][2 + j % 9 * 2] == '.'], [])
-done()
+done(*(['/tmp/tetris', '/tmp/2048', '/tmp/mines'] if B else []))
