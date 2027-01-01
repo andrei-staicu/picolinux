@@ -6,7 +6,7 @@
 - pkg new NAME begins a package of your own, pkg make NAME packs it: docs/your-app.md.
 - Fixed: a PicoLyne function that returns a number lost the memory of the texts it had needed; after a while: out of memory.
 - curl -K FILE and -y SECONDS. Fixed: sh -n ran the script; timeout left programs of its command running; killall did not find PicoLyne programs.
-- Fixed, for those who build PicoLinux themselves: a command whose function has an underscore in its name, such as hippy_app_main, was left out of the system. Reported by hippy on the Raspberry Pi forum.
+- Fixed, for those who build PicoLinux themselves: a command whose function has an underscore in its name, such as my_app_main, was left out of the system.
 = 1.14.1
 - Fixed: when a program crashed, minicom 2.8 on the computer crashed with it. minicom 2.9 was not affected.
 = 1.14
