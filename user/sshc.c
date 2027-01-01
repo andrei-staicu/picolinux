@@ -9,11 +9,12 @@ struct sshc {
 	int fd, tty; char line[8]; u8 enc, strict, sid_ok, over; const char *why, *host, *user;
 	u32 sin, sout, tn, rn, at; u8 kin[64], kout[64], sid[32], seed[64], pub[32], hk[32]; struct hash kh; char vs[256];
 	u8 *p, *e;			/* the packet: what of it is unread */
+	char **again;			/* folder.c: what to start when the connection is lost */
 	u8 rx[SRX + 32], tx[1600], raw[512]; u32 rawn, rawat;
 };
 static struct sshc *co;
 static u32 be32(const u8 *p) { return p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-static void sdie(const char *m) { if (co->tty >= 0) sys(NR_ioctl, co->tty, 0x5402, scratch + 1800); bad(m); sys(NR_exit, 255); }
+static void sdie(const char *m) { if (co->tty >= 0) sys(NR_ioctl, co->tty, 0x5402, scratch + 1800); bad(m); if (co->again) sys(NR_execve, "/bin/folder", co->again, environ); sys(NR_exit, 255); }
 static void s8(u32 v) { if (co->tn < sizeof co->tx - 40) co->tx[co->tn++] = v; }
 static void s32(u32 v) { s8(v >> 24); s8(v >> 16); s8(v >> 8); s8(v); }
 static void sraw(const void *d, u32 n) { if (co->tn + n > sizeof co->tx - 40) sdie("too long"); memcpy(co->tx + co->tn, d, n); co->tn += n; }
@@ -154,20 +155,24 @@ static int login(const char *key, int none)
 	return 0;
 }
 static u32 oursize(void) { u16 w[4] = { 0 }; sys(NR_ioctl, 1, 0x5413, w); return (w[1] ? w[1] : 80) << 16 | (w[0] ? w[0] : 24); }
+static void sopen(char *h, const char *port, const char *user, const char *key, int yes, int none)	/* connects and logs in, or ends the program */
+{
+	int i, fd; u32 n; co->user = user ? user : "root"; if (strchr(h, '@')) { co->user = h; h = strchr(h, '@'); *h++ = 0; } co->host = h;
+	if ((co->fd = fd = dial(h, port, co->line)) < 0) { if (co->again) sdie("it does not answer"); fail(h, fd); sys(NR_exit, 255); }
+	if (say(fd, SIDENT "\r\n", strlen(SIDENT) + 2)) sys(NR_exit, 255);
+	for (i = 0; i < 20; i++) { for (n = 0; ; ) { u8 ch; sget(&ch, 1, 1); if (ch == '\n') break; if (n < sizeof co->vs - 1) co->vs[n++] = ch; } if (n && co->vs[n - 1] == '\r') n--; co->vs[n] = 0; if (!strncmp(co->vs, "SSH-", 4)) break; }
+	if (strncmp(co->vs, "SSH-2.0-", 8) && strncmp(co->vs, "SSH-1.99-", 9)) sdie("there is no SSH there");
+	kex(yes, 0); if (!login(key ? key : "/root/.ssh/id_ed25519", none)) sdie("Permission denied");
+}
 int ssh_main(int c, char **v)
 {
 	const char *a[7] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL }, *port, *cmd = NULL; u32 f, n, win = SWIN, theirs = 0, peer = 0, max = 0, size = 0, since = 0; int i, t, pty, open = 1, fd, out = 255, bol = 1, closing = 0; long r; struct { int fd; short ev, re; } p[2]; struct termios was, raw_; char *h;
 	{ int k; for (k = 1; k < c && v[k][0] == '-' && v[k][1]; k++) if (!v[k][2] && strchr("piol", v[k][1])) k++; if (k < c) { char *x = v[k]; for (i = k; i > 1; i--) v[i] = v[i - 1]; v[1] = x; h = v[1]; v++; c--; } else return usage(); }	/* options come before the name; what follows is the command */
 	{ char **w = v; int m = c, k = 1; for (; k < c && v[k][0] == '-' && v[k][1]; k++) if (!v[k][2] && strchr("piol", v[k][1])) k++; { char *keep = v[k < c ? k : c]; v[k < c ? k : c] = NULL; m = k < c ? k : c; f = opts(&m, &w, "tTyqNp:i:o:l:", a); v[k < c ? k : c] = keep; } v += k; c -= k; }
 	port = a[0] ? a[0] : "22"; r = sys(NR_mmap2, 0, sizeof *co, 3, 0x22, -1, 0); if (BADPTR(r)) return fail("ssh", 12); co = (struct sshc *)r; co->tty = -1;
-	co->user = a[3] ? a[3] : "root"; if (strchr(h, '@')) { co->user = h; h = strchr(h, '@'); *h++ = 0; } co->host = h;
 	if (c > 0) { for (n = 0, i = 0; i < c; i++) { u32 l = strlen(v[i]); if (n + l > 1000) return bad("the command is too long"); memcpy(scratch + n, v[i], l); n += l; scratch[n++] = ' '; } scratch[n - 1] = 0; cmd = scratch; }
 	pty = !(f & 2) && (f & 1 || !cmd) && term(0, NULL);
-	if ((co->fd = fd = dial(h, port, co->line)) < 0) return fail(h, fd), 255;
-	if (say(fd, SIDENT "\r\n", strlen(SIDENT) + 2)) return 255;
-	for (i = 0; i < 20; i++) { for (n = 0; ; ) { u8 ch; sget(&ch, 1, 1); if (ch == '\n') break; if (n < sizeof co->vs - 1) co->vs[n++] = ch; } if (n && co->vs[n - 1] == '\r') n--; co->vs[n] = 0; if (!strncmp(co->vs, "SSH-", 4)) break; }
-	if (strncmp(co->vs, "SSH-2.0-", 8) && strncmp(co->vs, "SSH-1.99-", 9)) sdie("there is no SSH there");
-	kex(!!(f & 4) || (a[2] && strstr(a[2], "=no")), 0); if (!login(a[1] ? a[1] : "/root/.ssh/id_ed25519", a[2] && strstr(a[2], "BatchMode=yes"))) sdie("Permission denied");
+	sopen(h, port, a[3], a[1], !!(f & 4) || (a[2] && strstr(a[2], "=no")), a[2] && strstr(a[2], "BatchMode=yes")); fd = co->fd;
 	sbegin(S_OPEN); stext("session"); s32(0); s32(SWIN); s32(2048); ssend(); if (srecv(1) != S_OPENED) sdie("it opens no session");
 	g32(); peer = g32(); theirs = g32(); max = g32(); if (max > 1000) max = 1000;
 	if (pty) { const char *e = env("TERM"); size = oursize(); sbegin(S_REQ); s32(peer); stext("pty-req"); s8(0); stext(e ? e : "xterm"); s32(size >> 16); s32(size & 0xffff); s32(0); s32(0); sstr("", 0); ssend(); }

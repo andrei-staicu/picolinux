@@ -1250,3 +1250,4 @@ static int __init rp2350_init(void)
 	return term_init(irq);
 }
 device_initcall(rp2350_init);
+#include "folder.c"
