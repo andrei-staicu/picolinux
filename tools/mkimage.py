@@ -3,7 +3,7 @@
 0x7c000 to 0x7f000 belongs to `update` (boot/update.h)."""
 import hashlib, os, struct, sys, zlib
 boot, dtb, kern, root, libc, out, share = sys.argv[1:]
-parts = [(0, boot, 0x60000), (0x60000, share, 0x1c000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0xc8000), (0x148000, libc, 0xd000), (0x155000, root, 0xab000)]
+parts = [(0, boot, 0x60000), (0x60000, share, 0x1c000), (0x7f000, dtb, 0x1000), (0x80000, kern, 0xc8000), (0x148000, libc, 0xe000), (0x156000, root, 0xaa000)]
 img = bytearray()
 for off, path, room in parts:
     d = open(path, 'rb').read()
