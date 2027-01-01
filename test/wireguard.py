@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The package wireguard, on the board of test/dev/dev boot. The other end is WireGuard once more, written here in Python from its paper, with a tun
 device of this computer behind it: no line in common with the board's. As root.  test/wireguard.py"""
-import atexit, base64, fcntl, hashlib, hmac, os, select, socket, struct, subprocess, threading, time; from onboard import *
+import atexit, base64, fcntl, hashlib, hmac, os, select, socket, struct, subprocess, threading, sys, time; from onboard import *
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey as Priv, X25519PublicKey as Pub
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305 as AEAD
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -67,9 +67,10 @@ s = serve(8096, lambda q: (200, 'text/plain', 'from ' + q.client_address[0])); o
 n = len([x for x in E.log if x[0] == 'packet']); [E.u.sendto(m, (B, E.addr[1])) for m in E.sent]; m = bytearray(E.sent[-1]); m[20] ^= 1; E.u.sendto(bytes(m), E.addr); [E.u.sendto(os.urandom(x), E.addr) for x in (1, 31, 32, 92, 148, 600)]; E.u.sendto(b'\4\0\0\0' + os.urandom(44), E.addr); time.sleep(2); ok('old, changed and senseless packets: no answer', len([x for x in E.log if x[0] == 'packet']) - n, 0); ok('and it goes on', ping())
 old = struct.pack('>QI', (1 << 62) + 10 + 1000, 0); E.log.clear(); E.begin(E.addr, old); time.sleep(2); ok('we call: answered', 'answered' in E.log); ok('with the new keys', ping()); E.log.clear(); E.begin(E.addr, old); time.sleep(2); ok('the same stamp again: no answer', 'answered' in E.log, False); ok('it still works', ping())
 E.lose = True; time.sleep(4); ok('nobody hears: no ping', ping(), False); E.lose = False; ok('and again', any(ping() for _ in range(12)))
-t = E.made; E.log.clear(); time.sleep(135); ok('new keys after two minutes', (ping(), E.made > t), (True, True)); ok('signs of life', len(E.rx) > 1)
+if 'short' not in sys.argv: t = E.made; E.log.clear(); time.sleep(135); ok('new keys after two minutes', (ping(), E.made > t), (True, True)); ok('signs of life', len(E.rx) > 1)
 # everything through it
-o = up(CONF.replace('AllowedIPs = 10.9.0.0/24', 'AllowedIPs = 0.0.0.0/0')); ok('everything', ('connected' in o, 'Everything from the board' in o), (True, True)); import http.server
+print(on('free; cat /proc/buddyinfo; service; ps aux'))
+o = up(CONF.replace('AllowedIPs = 10.9.0.0/24', 'AllowedIPs = 0.0.0.0/0')); ok('everything', (o, 'connected' in o and 'Everything from the board' in o), lambda r: r[1]); import http.server
 x = http.server.ThreadingHTTPServer(('198.51.100.7', 8094), type('Q', (http.server.BaseHTTPRequestHandler,), {'do_GET': lambda q: (q.send_response(200), q.end_headers(), q.wfile.write(('from ' + q.client_address[0]).encode())), 'log_message': lambda *a: None})); threading.Thread(target=x.serve_forever, daemon=True).start()
 ok('a server in the world sees the tunnel', on('wget -q -O - http://198.51.100.7:8094/'), 'from 10.9.0.2'); ok('ssh from this network still works', on('echo here'), 'here\n'); E.log.clear(); on('nslookup some.where.example'); ok('names are asked for through it, too', any(x[2] == '10.9.0.1' for x in E.log if x[0] == 'packet'))
 subprocess.run(SH + ['reboot'], capture_output=True); time.sleep(12); ok('after a restart it is there by itself', any(ping() for _ in range(40)))

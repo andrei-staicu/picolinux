@@ -1,6 +1,7 @@
 /* The account side: who we are, who else is there, and what is allowed. The connection is Noise_IK with the key of the server ("Tailscale
  * Control Protocol"), and in it HTTP/2: /machine/register once, /machine/map for as long as we run, whose answer never ends. */
-static int ctl_fd = -1; static struct ctl { u8 tx[32], rx[32], r[4096]; u32 ntx, nrx, n, got, stream, map, reg_, began; int early; u8 h[9]; u32 hn, left, type, sid, flags; u8 body[900]; u32 bn; int ok, done; u32 want, have; u8 lh[4]; struct json j; } ctl;	/* early: bytes of the greeting that are still to come */
+static int ctl_fd = -1; static struct ctl { u8 tx[32], rx[32], r[4096]; u32 ntx, nrx, n, got, stream, map, reg_, began; int early; u8 h[9]; u32 hn, left, type, sid, flags; u8 body[900]; u32 bn; int ok, done; u32 want, have; u8 lh[4]; struct json j; } *ctl_;
+#define ctl (*ctl_)	/* early: bytes of the greeting that are still to come */
 static u32 ctl_try, ctl_heard, ctl_wait = 2; static char ctl_host[100]; static int ctl_port, ctl_tls, ctl_pid, ctl_out = -1;
 static void ctl_end(const char *reason) { if (ctl_fd >= 0) { close(ctl_fd); if (ctl_out != ctl_fd) close(ctl_out), stop_(ctl_pid); } ctl_fd = ctl_out = -1; ctl_try = now() + ctl_wait; ctl_wait = ctl_wait < 120 ? ctl_wait * 2 : 120; if (reason) say_why("%s", reason); }
 static int ctl_all(u8 *b, int n) { int k; while (n) { struct pollfd p = { ctl_fd, POLLIN, 0 }; if (poll(&p, 1, 20000) <= 0 || (k = read(ctl_fd, b, n)) <= 0) return -1; b += k; n -= k; } return 0; }
@@ -19,14 +20,14 @@ static int ctl_post(const char *where, const char *body)
 static int hostinfo(char *b, int n) { char k[65]; (void)k; return snprintf(b, n, "\"Hostinfo\":{\"IPNVersion\":\"1.80.0-picolinux\",\"OS\":\"linux\",\"OSVersion\":\"6.12\",\"Distro\":\"picolinux\",\"DeviceModel\":\"Raspberry Pi Pico 2 W\",\"GoArch\":\"arm\",\"Hostname\":\"%s\",\"NetInfo\":{\"PreferredDERP\":%d,\"WorkingUDP\":true}}", hostname, home); }
 static int ctl_register(void)
 {
-	static char b[1100]; char k[65]; int n; hex(k, me_p, 32); n = snprintf(b, sizeof b, "{\"Version\":%d,\"NodeKey\":\"nodekey:%s\",", CAPVER, k); if (authkey[0]) n += snprintf(b + n, sizeof b - n, "\"Auth\":{\"AuthKey\":\"%s\"},", authkey); if (url[0]) n += snprintf(b + n, sizeof b - n, "\"Followup\":\"%s\",", url);
-	n += hostinfo(b + n, sizeof b - n); b[n++] = '}'; b[n] = 0; ctl.reg_ = ctl_post("/machine/register", b); ctl.bn = 0; ctl.ok = ctl.done = 0; return (int)ctl.reg_ < 0;
+	ROOM(char, b, 1100); char k[65]; int n; hex(k, me_p, 32); n = snprintf(b, 1100, "{\"Version\":%d,\"NodeKey\":\"nodekey:%s\",", CAPVER, k); if (authkey[0]) n += snprintf(b + n, 1100 - n, "\"Auth\":{\"AuthKey\":\"%s\"},", authkey); if (url[0]) n += snprintf(b + n, 1100 - n, "\"Followup\":\"%s\",", url);
+	n += hostinfo(b + n, 1100 - n); b[n++] = '}'; b[n] = 0; ctl.reg_ = ctl_post("/machine/register", b); ctl.bn = 0; ctl.ok = ctl.done = 0; return (int)ctl.reg_ < 0;
 }
 static int ctl_map(int stream)	/* stream: tell us everything, now and later; else: this is where we can be found */
 {
-	static char b[1400]; char k[65], d[65]; int n, id; hex(k, me_p, 32); hex(d, disco_p, 32); n = snprintf(b, sizeof b, "{\"Version\":%d,\"KeepAlive\":true,\"NodeKey\":\"nodekey:%s\",\"DiscoKey\":\"discokey:%s\",\"Stream\":%s,\"OmitPeers\":%s,\"Compress\":\"\",", CAPVER, k, d, stream ? "true" : "false", stream ? "false" : "true");
-	if (!stream) { u32 a = local_ip(); n += snprintf(b + n, sizeof b - n, "\"Endpoints\":["); if (a) n += snprintf(b + n, sizeof b - n, "\"%s:%d\"", ips(a), PORT); if (pub_ip && pub_ip != a) n += snprintf(b + n, sizeof b - n, "%s\"%s:%d\"", a ? "," : "", ips(pub_ip), pub_port); n += snprintf(b + n, sizeof b - n, "],\"EndpointTypes\":[%s],", a && pub_ip && pub_ip != a ? "1,2" : a ? "1" : pub_ip ? "2" : ""); }
-	n += hostinfo(b + n, sizeof b - n); b[n++] = '}'; b[n] = 0; id = ctl_post("/machine/map", b); if (stream && id > 0) ctl.map = id, ctl.have = ctl.want = 0, json_start(&ctl.j); return id < 0;
+	ROOM(char, b, 1400); char k[65], d[65]; int n, id; hex(k, me_p, 32); hex(d, disco_p, 32); n = snprintf(b, 1400, "{\"Version\":%d,\"KeepAlive\":true,\"NodeKey\":\"nodekey:%s\",\"DiscoKey\":\"discokey:%s\",\"Stream\":%s,\"OmitPeers\":%s,\"Compress\":\"\",", CAPVER, k, d, stream ? "true" : "false", stream ? "false" : "true");
+	if (!stream) { u32 a = local_ip(); n += snprintf(b + n, 1400 - n, "\"Endpoints\":["); if (a) n += snprintf(b + n, 1400 - n, "\"%s:%d\"", ips(a), PORT); if (pub_ip && pub_ip != a) n += snprintf(b + n, 1400 - n, "%s\"%s:%d\"", a ? "," : "", ips(pub_ip), pub_port); n += snprintf(b + n, 1400 - n, "],\"EndpointTypes\":[%s],", a && pub_ip && pub_ip != a ? "1,2" : a ? "1" : pub_ip ? "2" : ""); }
+	n += hostinfo(b + n, 1400 - n); b[n++] = '}'; b[n] = 0; id = ctl_post("/machine/map", b); if (stream && id > 0) ctl.map = id, ctl.have = ctl.want = 0, json_start(&ctl.j); return id < 0;
 }
 /* ---- connecting ---- */
 static int server_key(u8 *k)	/* over https, so that it is the right one; from then on everything is encrypted with it */

@@ -29,7 +29,7 @@ static void wg_ask(struct peer *p, struct wg *w, const u8 *them)	/* begins a han
 }
 static void wg_data(struct peer *p, struct wg *w, struct pair *k, const u8 *d, u32 n)	/* d may be NULL: a sign of life */
 {
-	static u8 m[1420]; u8 nonce[12] = { 0 }; u32 l = (n + 15) & ~15u; if (l > 1380) return; le32(m, 4); le32(m + 4, k->theirs); le32(m + 8, k->sent); le32(m + 12, k->sent >> 32); memcpy(nonce + 4, m + 8, 8); k->sent++;
+	ROOM(u8, m, 1420); u8 nonce[12] = { 0 }; u32 l = (n + 15) & ~15u; if (l > 1380) return; le32(m, 4); le32(m + 4, k->theirs); le32(m + 8, k->sent); le32(m + 12, k->sent >> 32); memcpy(nonce + 4, m + 8, 8); k->sent++;
 	memmove(m + 16, d, n); memset(m + 16 + n, 0, l - n); seal(m + 16, k->tx, nonce, "", 0, m + 16, l); outside(p, m, l + 32); w->tx = now(); if (n && !w->want) w->want = w->tx;
 }
 static int fresh(struct pair *k, u32 most) { return k->ok && now() - k->born < most && k->sent < ~0u; }

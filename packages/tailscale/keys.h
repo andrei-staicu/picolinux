@@ -1,4 +1,7 @@
 /* What Monocypher (boot/crypto) does not have: BLAKE2s, the HKDF made of it, ChaCha20-Poly1305 in the order of RFC 8439, and NaCl's box. */
+/* Room that is taken when it is first needed: a program of this kernel must lie in one piece of memory, and the smaller that is, the easier it is found. */
+static void *later(unsigned n) { void *p = calloc(1, n); if (!p) { fprintf(stderr, "not enough memory\n"); exit(1); } return p; }
+#define ROOM(t, b, n) static t *b; if (!b) b = later(n)
 #ifndef MONO
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;
 #endif

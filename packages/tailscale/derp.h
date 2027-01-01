@@ -1,6 +1,6 @@
 /* DERP: the relays of a tailnet. They pass packets on by the key of the receiver and cannot read them. [0] is the one where others find us,
  * [1] one where somebody else is at home, while it is needed. `nc -c` does the encryption, as a program of its own at the other end of two pipes. */
-static struct derp { int in, out, pid, region, up, web; u32 since, used; u8 key[32], b[1700]; u32 n, skip; } derp[2] = { { -1, -1 }, { -1, -1 } };
+static struct derp { int in, out, pid, region, up, web; u32 since, used; u8 key[32], *b; u32 n, skip; } derp[2] = { { -1, -1 }, { -1, -1 } };
 static void say_why(const char *f, ...);
 static void derp_end(int i) { struct derp *c = &derp[i]; if (c->in >= 0) close(c->in), close(c->out), stop_(c->pid); c->in = c->out = -1; c->up = 0; c->web = 1; c->n = c->skip = 0; c->since = now(); }
 static struct region *region_(int id) { int i; for (i = 0; i < nreg; i++) if (reg[i].id == id) return &reg[i]; return NULL; }
@@ -10,7 +10,7 @@ static void derp_call(int i, int id)
 	n = snprintf(q, sizeof q, "GET /derp HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: DERP\r\n\r\n", r->host); write(c->out, q, n);
 }
 static void derp_frame(struct derp *c, int type, const void *a, u32 an, const void *d, u32 n)
-{ static u8 b[1700]; if (c->out < 0 || an + n > sizeof b - 5) return; b[0] = type; be32(b + 1, an + n); memcpy(b + 5, a, an); memcpy(b + 5 + an, d, n); if (write(c->out, b, 5 + an + n) != (int)(5 + an + n)) derp_end(c - derp); }
+{ ROOM(u8, b, 1700); if (c->out < 0 || an + n > 1700 - 5) return; b[0] = type; be32(b + 1, an + n); memcpy(b + 5, a, an); memcpy(b + 5 + an, d, n); if (write(c->out, b, 5 + an + n) != (int)(5 + an + n)) derp_end(c - derp); }
 static void derp_to(struct peer *p, const u8 *d, u32 n)
 {
 	struct derp *c = &derp[0]; if (p->via && now() - p->via_at < 60 && derp[p->via - 1].up) c = &derp[p->via - 1];	/* they are there just now */

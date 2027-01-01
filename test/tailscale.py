@@ -44,7 +44,7 @@ def wait(f, t=60):
 def state(): return on('tailscale status').split('\n')
 def far(cmd, ip=None, t=60): r = subprocess.run(['timeout', str(t)] + [x if x != 'root@10.7.0.57' else 'root@' + (ip or board) for x in SH] + [cmd], capture_output=True, text=True); return r.stdout + r.stderr
 def reached(port=22, t=8): return subprocess.run(['nc', '-z', '-w', str(t), board, str(port)], capture_output=True).returncode == 0
-subprocess.run(['gcc', '-DHOST', '-O1', '-w', '-o', W + '/tsh', D + '/packages/tailscale/tailscale.c', D + '/boot/crypto/monocypher.c'], check=True)
+subprocess.run(['gcc', '-DHOST', '-O1', '-w', '-o', W + '/tsh', D + '/packages/tailscale/tailscaled.c', D + '/boot/crypto/monocypher.c'], check=True)
 rules((['*'], ['*:*'])); srv = server(); hs('users', 'create', 'andrei'); key = hs('preauthkeys', 'create', '-u', '1', '--reusable', '-e', '24h').split()[-1]; pc = computer(new=1)
 free = lambda: int(on('free').split('Mem:')[1].split()[2]); on('tailscale logout > /dev/null 2>&1; rm -rf /etc/tailscale'); clock(); install('tailscale'); time.sleep(1); before = free()
 ok('not running', on('tailscale'), 'tailscale: not running; tailscale up\n'); ok('only root', 'only root' in on("adduser guest > /dev/null 2>&1; su guest -c 'tailscale up'")); on('mkdir -p /etc/tailscale; cat > /etc/tailscale/roots', open(W + '/roots', 'rb').read())
@@ -69,5 +69,5 @@ rules((['*'], ['*:*'])); os.kill(srv.pid, signal.SIGHUP); ok('everything again',
 # the server goes away, the board restarts
 end(srv); time.sleep(3); ok('without the server the way stays', far('echo still', t=30), 'still\n'); srv = server(); ok('and with it again', wait(lambda: state()[0].endswith('running'), 150)); subprocess.run(SH + ['reboot'], capture_output=True); time.sleep(10); ok('after a restart of the board it is there by itself', wait(lambda: far('echo back', t=20) == 'back\n', 200)); ok('under the same address', on('tailscale ip').strip(), board)
 time.sleep(130); ok('new keys after two minutes', far('echo fresh', t=40), 'fresh\n')
-on('tailscale down'); time.sleep(3); ok('down', (on('tailscale'), on('ps aux').count('tailscale run'), on('ls /etc/init.d').strip()), ('tailscale: not running; tailscale up\n', 0, '')); ok('nobody gets in', reached(22, 4), False); ok('the usual way stays', on('echo here'), 'here\n'); ok('memory is back, KB', free(), lambda k: k > before - 12)
+on('tailscale down'); time.sleep(3); ok('down', (on('tailscale'), on('ps aux').count('tailscaled'), on('ls /etc/init.d').strip()), ('tailscale: not running; tailscale up\n', 0, '')); ok('nobody gets in', reached(22, 4), False); ok('the usual way stays', on('echo here'), 'here\n'); ok('memory is back, KB', free(), lambda k: k > before - 12)
 ok('with a key of the tailnet', 'The board is 100.64.0.' in on(f'tailscale up --login-server=https://{N}:{PORT} --authkey={key}')); on('tailscale logout'); ok('logout: no keys any more', on('ls /etc/tailscale').strip(), 'roots'); on('rm -rf /etc/tailscale; pkg remove tailscale'); done()

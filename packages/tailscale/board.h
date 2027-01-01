@@ -7,8 +7,6 @@ static void wall(void *t) { syscall(403, 0, (long)t, 0, 0, 0, 0); }	/* s64 secon
 static unsigned millis_(void) { return millis(); }
 static void random_(unsigned char *b) { char h[72]; int i, fd = open("/dev/urandom", O_RDONLY, 0); read(fd, b, 64); close(fd); if (pico("random", h, 65) > 31) for (i = 0; i < 24; i++) b[64 + i] = h[i]; }
 static int clock_set(void) { return time(NULL) > 1700000000; }
-static int geteuid_(void) { return syscall(201, 0, 0, 0, 0, 0, 0); }
-static const char *strpbrk_(const char *s) { for (; *s; s++) if (*s <= ' ' || *s == '"' || *s == '\\' || *s > 126) return s; return NULL; }
 static unsigned local_ip(void) { static unsigned v, at; char b[300], *p; unsigned a = 0; int i; if (v && millis() - at < 20000) return v; if (pico("ifcfg", b, 300) < 0 || strncmp(b, "up ", 3)) return 0; for (p = b + 3, i = 0; i < 4; i++) { a |= strtoul(p, &p, 10) << 8 * i; p++; } at = millis(); return v = a; }
 static void own_name(char *b, int n) { int fd = open("/etc/hostname", O_RDONLY, 0); int k = fd < 0 ? -1 : read(fd, b, n - 1); if (fd >= 0) close(fd); b[k > 0 ? k : 0] = 0; b[strcspn(b, "\n \"\\")] = 0; if (!b[0]) strcpy(b, "pico"); }
 static void base64(char *o, const unsigned char *d, int n) { static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; int i; for (i = 0; i < n; i += 3) { unsigned v = d[i] << 16 | (i + 1 < n ? d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0); *o++ = T[v >> 18]; *o++ = T[v >> 12 & 63]; *o++ = i + 1 < n ? T[v >> 6 & 63] : '='; *o++ = i + 2 < n ? T[v & 63] : '='; } *o = 0; }
@@ -26,8 +24,5 @@ static int tun_open(unsigned ip, int port)
 	tty[8] = r[0]; if ((fd = open(tty, O_RDWR | 0400, 0)) < 0) return -1; ioctl(fd, 0x5401, t); t[0] = t[1] = t[3] = 0; ((unsigned char *)t)[17 + 5] = 0; ((unsigned char *)t)[17 + 6] = 1; ioctl(fd, 0x5402, t); write(fd, "\1\0\2\0", 5); return fd;
 }
 static void tun_write(int fd, const unsigned char *b, int n) { int k; while (n > 0) { if ((k = write(fd, b, n)) <= 0) return; b += k; n -= k; } }
-static int service_up(void)
-{ int fd; mkdir("/etc/init.d", 0755); fd = open("/etc/init.d/tailscale", O_WRONLY | O_CREAT | O_TRUNC, 0755); if (fd < 0) { perror("/etc/init.d/tailscale"); return 1; } write(fd, "#!/bin/sh\n# made by `tailscale up`; `tailscale down` ends it\nexec tailscale run\n", 82); close(fd); return system("chmod 755 /etc/init.d/tailscale; service tailscale restart > /dev/null") != 0; }
-static void service_down(void) { system("service tailscale stop > /dev/null 2>&1; rm -f /etc/init.d/tailscale"); }
 static int access_(const char *p) { int fd = open(p, O_RDONLY, 0); if (fd >= 0) close(fd); return fd < 0; }
 static void cert_(void) { static char b[120]; const char *e = getenv("SSL_CERT_FILE"); if (!e && !access_("/etc/tailscale/roots")) e = "/etc/tailscale/roots"; if (e) snprintf(b, sizeof b, "SSL_CERT_FILE=%s", e), env_[2] = b; }	/* a server of your own may have a certificate of your own: tools/mkroots.py */

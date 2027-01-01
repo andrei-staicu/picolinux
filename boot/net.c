@@ -412,7 +412,12 @@ static void out_service(struct conn *c, struct port *p)
  * packet, kind 1 a datagram: address (4), port (2, low byte first), data. What does not fit is lost, as on any network.
  * Nothing comes before the program's first frame: until then its terminal is not in raw mode and would answer with an echo. Kind 2 is for that, it does nothing. */
 static struct netif tnif; static struct udp_pcb *tun_udp; static struct conn *tun; static struct { uint32_t net, mask; } behind[6]; static uint8_t nbehind; static uint32_t tun_dns, old_dns;
-struct netif *net_route(const void *to) { uint32_t ip = ip4_addr_get_u32((const ip4_addr_t *)to); if (tun) for (int i = 0; i < nbehind; i++) if (!((ip ^ behind[i].net) & behind[i].mask)) return &tnif; return NULL; }	/* lwIP asks when the address is in no network of ours */
+struct netif *net_route(const void *to)	/* lwIP asks this before it looks at its own networks: what is near never goes into the tunnel */
+{
+	uint32_t ip = ip4_addr_get_u32((const ip4_addr_t *)to); struct netif *n; if (!tun || ip == ~0u || (ip & 0xf0) == 0xe0 || (ip & 0xffff) == 0xfea9) return NULL;
+	NETIF_FOREACH(n) if (n != &tnif && !ip4_addr_isany_val(*netif_ip4_addr(n)) && !((ip ^ ip4_addr_get_u32(netif_ip4_addr(n))) & ip4_addr_get_u32(netif_ip4_netmask(n)))) return NULL;
+	for (int i = 0; i < nbehind; i++) if (!((ip ^ behind[i].net) & behind[i].mask)) return &tnif; return NULL;
+}
 static void tun_frame(uint8_t kind, const void *head, uint32_t hn, struct pbuf *q)	/* to the program */
 {
 	uint32_t n = hn + q->tot_len; uint8_t h[4] = { n, n >> 8, kind, 0 }; struct port *p; if (!tun || !tun->s || !tun->ready || n + 4 > ch_room(tun->s)) return;
@@ -450,7 +455,7 @@ static void tun_service(struct conn *c, struct port *p)
 		if (!(n = ch_get(s, b, MIN(s->need, sizeof b)))) break;
 		if (c->q) pbuf_take_at(c->q, b, n, s->rlen); s->rlen += n; s->need -= n; if (s->need || !(q = c->q)) continue;
 		c->q = NULL; if (!s->state) { if (ip4_input(q, &tnif) != ERR_OK) pbuf_free(q); }
-		else { if (s->state == 1) { ip_addr_t ip; uint32_t a; if (pbuf_copy_partial(q, h, 6, 0) == 6 && q->tot_len > 6) { memcpy(&a, h, 4); ip_addr_set_ip4_u32(&ip, a); pbuf_remove_header(q, 6); udp_sendto(tun_udp, q, &ip, h[4] | h[5] << 8); } } pbuf_free(q); }
+		else { if (s->state == 1) { ip_addr_t ip; uint32_t a; if (pbuf_copy_partial(q, h, 6, 0) == 6 && q->tot_len > 6) { memcpy(&a, h, 4); ip_addr_set_ip4_u32(&ip, a); pbuf_remove_header(q, 6); udp_sendto_if(tun_udp, q, &ip, h[4] | h[5] << 8, netif_default); } } pbuf_free(q); }
 	}
 	if (p->used) s->chan = true;
 	if (s->dead || (s->chan ? !p->used : ssh_ms() - c->left > 10000)) { if (c->q) pbuf_free(c->q), c->q = NULL; if (tun_dns) { ip_addr_t d; ip_addr_set_ip4_u32(&d, old_dns); dns_setserver(0, &d); tun_dns = 0; } netif_remove(&tnif); udp_remove(tun_udp); tun_udp = NULL; tun = NULL; p->open = 0; p->gone = 1; p->in_r = p->in_w; p->out_r = p->out_w; c->kind = SSH; __dmb(); net_bell(); }
