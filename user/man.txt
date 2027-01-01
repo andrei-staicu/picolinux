@@ -262,6 +262,19 @@ curl prints what it gets.   -o FILE, -O  into a file     -d TEXT  sends a form; 
 -K FILE  lines  url = ".."  and  header = "Authorization: Bearer .."  from a file, so that a key is not in the command
 Example: curl -H 'Content-Type: application/json' -d '{"t": 21}' http://192.168.1.5/api
 Eight connections fit at the same time: people over SSH (six at most), web pages, and calls such as this one.
+= mail
+mail setup                                  once: your mail server, name, password and address
+echo "It is 31 C" | mail -s "The board" me@example.org
+mail -s Graph -a /root/graph.png me@example.org < text.txt
+The connection is encrypted, with a certificate that is checked: smtps://SERVER (port 465) or smtp://SERVER (587, STARTTLS).
+Gmail, Yahoo and iCloud want an app password, which their website makes; your usual one does not work there.
+~/.mail has it, and only its owner can read that file. No password goes to a server that does not encrypt.
+= folder
+folder ana@mac.local:Documents /root/mac     a directory of another computer, here, over SSH; folder   lists them
+folder off /root/mac                          ends it
+It needs a key there (ssh-keygen, ssh-copy-id) and sftp, which every OpenSSH has; on a Mac: Remote Login. Programs start from
+there, too, but need it in RAM first. It takes 75 KB while it is in use. When the other computer is away, whoever reads gets an
+error after 10 s; it connects again by itself. Only root may begin it, and its files belong to root.
 = mqtt mosquitto_pub mosquitto_sub
 pub  -t TOPIC -m TEXT    -r  the server keeps it for those who come later     -l  a message for each line of the input
      -s  the whole input is the message
@@ -286,6 +299,7 @@ From the other computer: scp FILE root@pico.local:   or sftp root@pico.local
 = nc telnet
 nc -z HOST PORT[-PORT]     only looks whether somebody answers there
 nc HOST PORT < request     After the input has ended it stays until the other side is silent for 3 seconds.
+nc -c HOST PORT            the same with TLS; the certificate is checked
 nc -u HOST PORT            the same with UDP: every line is a datagram, at most 200 bytes; one program at a time
 = wol
 wol 01:23:45:67:89:ab      wakes a computer that is switched off, if its settings allow it (Wake-on-LAN)

@@ -109,6 +109,7 @@ void pf(const char *f, ...)
 	X(98, "Address already in use") \
 	X(101, "Network is down (see wifi)") \
 	X(104, "Connection reset by peer") \
+	X(107, "Not connected any more") \
 	X(110, "Connection timed out") \
 	X(111, "Connection refused") \
 	X(113, "Name or service not known") \

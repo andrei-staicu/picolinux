@@ -172,9 +172,10 @@ long hear(int fd, char *b, u32 n, const char *line)
 }
 int say(int fd, const char *b, u32 n)
 { long r; while (n) { if ((r = sys(NR_write, fd, b, n)) <= 0) return -1; b += r; n -= r; } return 0; }
+static void hang(int fd);
 int nc_main(int c, char **v)
 {
-	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0, i;
+	char line[8]; struct { int fd; short ev, re; } p[2] = { { 0, 1, 0 }, { 0, 1, 0 } }; long r; int fd, n = 2, quiet = 0, i, tls;
 	if (c == 3 && !strcmp(v[1], "-l")) {	/* one caller */
 		char who[24]; if ((fd = welcome(v[2], who)) < 0) return fail(v[2], fd); n = 2; p[0].fd = fd;
 		while (sys(NR_poll, p, n, -1) > 0) { if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; } if (p[0].re) { if ((r = sys(NR_read, fd, scratch, 1024)) <= 0) break; sys(NR_write, 1, scratch, r); } }
@@ -193,8 +194,17 @@ int nc_main(int c, char **v)
 		for (a = num(v[i + 1], &q), b = *q == '-' ? (int)num(q + 1, NULL) : a; a <= b; a++) { char *o = no + 7; int x = a; *o = 0; do *--o = '0' + x % 10; while (x /= 10); fd = dial(v[i], o, line); if (fd >= 0) sys(NR_close, fd), any = 0; if (fd >= 0 || b == a) pf("%s port %d %s\n", v[i], a, fd >= 0 ? "is open" : fd == -111 ? "is closed" : "does not answer"); flush(); }
 		return any;
 	}
+	if ((tls = me[0] == 'n' && c == 4 && !strcmp(v[1], "-c"))) v++, c--;
 	if (c != 3 && !(c == 2 && me[0] == 't')) return usage();
 	if ((fd = dial(v[1], c == 3 ? v[2] : "23", line)) < 0) return fail(v[1], fd);
+	if (tls) {	/* encrypted: until the other side ends it, or the input does */
+		if (tls_open(fd, line, v[1], 1)) { sys(NR_close, fd); return bad(tls_why()); } p[0].fd = fd;
+		while (sys(NR_poll, p, 2, -1) > 0) {
+			if (p[1].re) { if ((r = sys(NR_read, 0, scratch, 1000)) <= 0 || tls_say(scratch, r)) break; }
+			if (p[0].re) { do { if ((r = tls_hear(scratch, 1000)) < 0) goto end; if (r) sys(NR_write, 1, scratch, r); } while (r == 1000); if (!r && pico(line, scratch, 16) >= 0 && scratch[0] != 'o') break; }
+		}
+end:		hang(fd); return 0;
+	}
 	for (p[0].fd = fd; quiet < 15; ) {	/* after the input ends, stay until it is silent for 3 s */
 		if (sys(NR_poll, p, n, 200) < 0) break;
 		if (n > 1 && p[1].re) { if ((r = sys(NR_read, 0, scratch, 1024)) <= 0) n = 1; else if (say(fd, scratch, r)) break; }
@@ -378,3 +388,4 @@ int ip_main(int c, char **v)
 	return 0;
 }
 #include "mqtt.c"
+#include "mail.c"
