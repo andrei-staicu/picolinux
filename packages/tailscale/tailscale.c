@@ -20,7 +20,7 @@ static void load_(void)
 	if (!hostname[0]) own_name(hostname, sizeof hostname);
 }
 static int service_up(void)
-{ int fd; mkdir("/etc/init.d", 0755); fd = open("/etc/init.d/tailscale", O_WRONLY | O_CREAT | O_TRUNC, 0755); if (fd < 0) { perror("/etc/init.d/tailscale"); return 1; } write(fd, "#!/bin/sh\n# made by `tailscale up`; `tailscale down` ends it\nexec tailscaled\n", 79); close(fd); return system("chmod 755 /etc/init.d/tailscale; service tailscale stop > /dev/null 2>&1; rm -f /tmp/.tailscale; service tailscale start") != 0; }
+{ int fd; mkdir("/etc/init.d", 0755); fd = open("/etc/init.d/tailscale", O_WRONLY | O_CREAT | O_TRUNC, 0755); if (fd < 0) { perror("/etc/init.d/tailscale"); return 1; } write(fd, "#!/bin/sh\n# made by `tailscale up`; `tailscale down` ends it\nexec tailscaled\n", 77); close(fd); return system("chmod 755 /etc/init.d/tailscale; service tailscale stop > /dev/null 2>&1; rm -f /tmp/.tailscale; service tailscale start") != 0; }
 static void service_down(void) { system("service tailscale stop > /dev/null 2>&1; rm -f /etc/init.d/tailscale"); }
 static int shown(char *b, int n, char **l)	/* the status file in lines */
 { int fd = open(STATUS, O_RDONLY, 0), i; if (fd < 0) return -1; n = read(fd, b, n - 1); close(fd); if (n <= 0) return -1; b[n] = 0; for (i = 0; i < 4; i++) { l[i] = b; b += strcspn(b, "\n"); if (*b) *b++ = 0; } l[4] = b; return 0; }

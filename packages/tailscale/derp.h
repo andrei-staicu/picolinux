@@ -6,7 +6,7 @@ static void derp_end(int i) { struct derp *c = &derp[i]; if (c->in >= 0) close(c
 static struct region *region_(int id) { int i; for (i = 0; i < nreg; i++) if (reg[i].id == id) return &reg[i]; return NULL; }
 static void derp_call(int i, int id)
 {
-	struct derp *c = &derp[i]; struct region *r = region_(id); char q[200]; int n; derp_end(i); c->region = id; c->used = now(); if (!r) return; if (pipe_to(r->host, r->port, &c->in, &c->out, &c->pid)) { c->in = -1; return; }
+	struct derp *c = &derp[i]; struct region *r = region_(id); char q[200]; int n; derp_end(i); if (!c->b) c->b = later(1700); c->region = id; c->used = now(); if (!r) return; if (pipe_to(r->host, r->port, &c->in, &c->out, &c->pid)) { c->in = -1; return; }
 	n = snprintf(q, sizeof q, "GET /derp HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: DERP\r\n\r\n", r->host); write(c->out, q, n);
 }
 static void derp_frame(struct derp *c, int type, const void *a, u32 an, const void *d, u32 n)

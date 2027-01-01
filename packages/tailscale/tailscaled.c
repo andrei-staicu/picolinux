@@ -39,7 +39,7 @@ typedef unsigned short u16;
 #define NRULE 96
 #define NWG 8
 static const char *dir = DIR_;		/* state, settings */
-struct peer { u32 id, ip, last, via_at, ok_at, ask_at, ping_at; u32 cip[4], dip; u16 cport[4], dport, derp; u8 key[32], disco[32], box[32], tx[12], online, has_box, via, used; char name[28]; struct wg *w; };	/* c: where it says it can be reached, d: where it answered (ok_at: when) */
+struct peer { u32 id, ip, last, via_at, ok_at, ask_at, ping_at, tx_at, back_at; u32 cip[4], dip; u16 cport[4], dport, derp; u8 key[32], disco[32], box[32], tx[12], online, has_box, via, used; char name[28]; struct wg *w; };	/* c: where it says it can be reached, d: where it answered (ok_at: when) */
 struct region { u16 id, port, stun; u32 ip; char host[40]; };
 static struct peer *peer; static struct region reg[NREG]; static int nreg, home, want_home;
 static struct wg *wgs[NWG];
@@ -116,7 +116,7 @@ static void disco_send(struct peer *p, u32 ip, u32 port, const u8 *m, u32 n)	/* 
 	static u8 b[62 + 16 + 200]; int i; for (i = 0; i < 32 && !p->disco[i]; i++) ; if (i == 32) return; if (!p->has_box) box_key(p->box, disco_s, p->disco), p->has_box = 1;
 	memcpy(b, MAGIC, 6); memcpy(b + 6, disco_p, 32); noise(b + 38, 24); box_seal(p->box, b + 38, b + 62, m, n); if (ip) udp_to(ip, port, b, 78 + n); else derp_to(p, b, 78 + n);
 }
-static void ping(struct peer *p, u32 ip, u32 port) { u8 m[46] = { 1, 0 }; if (!ip) return; if (now() != p->ping_at) noise(p->tx, 12), p->ping_at = now(); memcpy(m + 2, p->tx, 12); memcpy(m + 14, me_p, 32); disco_send(p, ip, port, m, 46); }
+static void ping(struct peer *p, u32 ip, u32 port) { u8 m[46] = { 1, 0 }; if (!ip) return; p->ping_at = now(); if (!p->tx_at || now() - p->tx_at > 8) noise(p->tx, 12), p->tx_at = now();	/* the same number for a while: an answer may take seconds */ memcpy(m + 2, p->tx, 12); memcpy(m + 14, me_p, 32); disco_send(p, ip, port, m, 46); }
 static void candidate(struct peer *p, u32 ip, u32 port) { int i; if (!ip || !port) return; for (i = 0; i < 4; i++) if (p->cip[i] == ip && p->cport[i] == port) return; for (i = 3; i; i--) p->cip[i] = p->cip[i - 1], p->cport[i] = p->cport[i - 1]; p->cip[0] = ip; p->cport[0] = port; }
 static void call_me(struct peer *p)	/* asks them through the relay to try our addresses, and tries theirs: both at once opens the routers in between */
 {
@@ -126,7 +126,7 @@ static void call_me(struct peer *p)	/* asks them through the relay to try our ad
 static void disco_came(u8 *d, u32 n, u32 ip, u32 port)	/* ip 0: through the relay */
 {
 	struct peer *p = by_disco(d + 6); u8 *m = d + 62; u32 k; if (!p || n < 62 + 18) return; if (!p->has_box) box_key(p->box, disco_s, p->disco), p->has_box = 1; if (box_open(p->box, d + 38, m, n - 62)) return; n -= 78;
-	if (m[0] == 1 && n >= 14) { u8 r[32] = { 2, 0 }; if (n >= 46 && memcmp(m + 14, p->key, 32)) return; memcpy(r + 2, m + 2, 12); r[24] = r[25] = 255; le32(r + 26, ip ? ip : 0x2803037f); r[30] = port >> 8; r[31] = port; disco_send(p, ip, port, r, 32); if (ip) { candidate(p, ip, port); if (now() - p->ok_at > 4 || p->dip != ip || p->dport != port) ping(p, ip, port); } }
+	if (m[0] == 1 && n >= 14) { u8 r[32] = { 2, 0 }; if (n >= 46 && memcmp(m + 14, p->key, 32)) return; memcpy(r + 2, m + 2, 12); r[24] = r[25] = 255; le32(r + 26, ip ? ip : 0x2803037f); r[30] = port >> 8; r[31] = port; disco_send(p, ip, port, r, 32); if (ip) { candidate(p, ip, port); if (now() != p->back_at && (now() - p->ok_at > 4 || p->dip != ip || p->dport != port)) p->back_at = now(), ping(p, ip, port); }	/* once a second: two that ask each other for every question would never stop */ }
 	else if (m[0] == 2 && n >= 32 && ip && !memcmp(m + 2, p->tx, 12)) { if (!p->dip) note("%s: directly, %s port %d", p->name, ips(ip), port), changed = 1; p->dip = ip; p->dport = port; p->ok_at = now(); }
 	else if (m[0] == 3) for (k = 2; k + 18 <= n; k += 18) if (m[k + 10] == 255 && m[k + 11] == 255 && !get32(m + k)) { u32 a = get32(m + k + 12), q = m[k + 16] << 8 | m[k + 17]; candidate(p, a, q); ping(p, a, q); }
 }
@@ -150,10 +150,10 @@ static void stun_came(const u8 *d, u32 n, u32 ip)
 /* ---- what `tailscale status` shows ---- */
 static void status(void)
 {
-	ROOM(char, b, NPEER * 76 + 400); int n, i; static u32 last; if (!changed || now() == last) return; changed = 0; last = now();
-	n = snprintf(b, 400, "%s\n%s\n%s\n%s\n", why, url[0] ? url : "-", my_ip ? ips(my_ip) : "-", my_name[0] ? my_name : "-");
-	for (i = 0; i < NPEER; i++) if (peer[i].used) { struct peer *p = &peer[i]; n += sprintf(b + n, "%-16s %-28s %-8s %s\n", ips(p->ip), p->name, p->online ? "online" : "offline", p->dip && now() - p->ok_at < 15 ? "direct" : p->last && now() - p->last < 180 ? "relay" : "-"); }
-	{ int fd = open(STATUS ".new", O_WRONLY | O_CREAT | O_TRUNC, 0644); if (fd < 0) return; write(fd, b, n); close(fd); rename(STATUS ".new", STATUS); }
+	char b[500]; int n, i, fd; static u32 last; if (!changed || now() == last) return; changed = 0; last = now();
+	if ((fd = open(STATUS ".new", O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0) return; n = snprintf(b, 400, "%s\n%s\n%s\n%s\n", why, url[0] ? url : "-", my_ip ? ips(my_ip) : "-", my_name[0] ? my_name : "-"); write(fd, b, n);
+	for (i = 0; i < NPEER; i++) if (peer[i].used) { struct peer *p = &peer[i]; n = sprintf(b, "%-16s %-28s %-8s %s\n", ips(p->ip), p->name, p->online ? "online" : "offline", p->dip && now() - p->ok_at < 15 ? "direct" : p->last && now() - p->last < 180 ? "relay" : "-"); write(fd, b, n); }
+	close(fd); rename(STATUS ".new", STATUS);
 }
 static void say_why(const char *f, ...) { char b[sizeof why]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); if (strcmp(b, why)) strcpy(why, b), changed = 1, note("%s", why); }
 
@@ -174,13 +174,13 @@ static void second(void)	/* once a second */
 }
 static int serve(void)
 {
-	ROOM(u8, b, 4096); ROOM(u8, f, 1600); u32 fn = 0, tick = 0; signal(SIGPIPE, SIG_IGN); cert_(); ctl_ = later(sizeof *ctl_); derp[0].b = later(1700); derp[1].b = later(1700); load_(); if (!(peer = calloc(NPEER, sizeof *peer))) return 1; status();
+	ROOM(u8, b, 2040); ROOM(u8, f, 1600); u32 fn = 0, tick = 0; signal(SIGPIPE, SIG_IGN); cert_(); ctl_ = later(sizeof *ctl_); derp[0].b = later(1700); load_(); if (!(peer = calloc(NPEER, sizeof *peer))) return 1; status();
 	while (!clock_set()) { say_why("waiting for the network and the time"); status(); sleep(2); } say_why("connecting"); status();
 	for (;;) {
 		struct pollfd p[4] = { { tun, POLLIN, 0 }, { ctl_fd, POLLIN, 0 }, { derp[0].in, POLLIN, 0 }, { derp[1].in, POLLIN, 0 } }; int n, i; if (my_ip && tun < 0) { tun = tun_open(my_ip, PORT); if (tun < 0) say_why("no network interface; is another tailscale running?"); changed = 1; }
 		p[0].fd = tun; poll(p, 4, 1000);
 		if (tun >= 0 && p[0].revents) {
-			if ((n = read(tun, b, 4096)) <= 0) { if (n == 0 || (p[0].revents & POLLHUP)) { close(tun); tun = -1; say_why("the interface was lost"); } }
+			if ((n = read(tun, b, 2040)) <= 0) { if (n == 0 || (p[0].revents & POLLHUP)) { close(tun); tun = -1; say_why("the interface was lost"); } }
 			for (i = 0; i < n; ) { u32 want = fn < 4 ? 4 : 4 + (f[0] | f[1] << 8), k; if (want > 1560) { fn = 0; break; } k = want - fn; if (k > (u32)(n - i)) k = n - i; memcpy(f + fn, b + i, k); fn += k; i += k; if (fn >= 4 && fn == 4u + (f[0] | f[1] << 8)) { u32 l = fn - 4; fn = 0; if (f[2] == 0) leaves(f + 4, l); else if (l > 6) packet(f + 10, l - 6, get32(f + 4), f[8] | f[9] << 8, NULL); } }
 		}
 		if (p[1].revents && ctl_fd >= 0) control_read(); for (i = 0; i < 2; i++) if (p[2 + i].revents && derp[i].in >= 0) derp_read(i);
