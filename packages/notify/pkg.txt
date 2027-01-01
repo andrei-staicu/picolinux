@@ -1,0 +1,8 @@
+version 1.0
+text Messages to your telephone or mailbox, out of any program: Discord, Telegram, ntfy, e-mail
+kind home
+start notify
+about notify "The oven is hot" sends it; without a text it sends what comes through a pipe. For programs of your own: import notify. Addresses and tokens stay in a file that only you can read.
+system 1.16
+bin cli.lyne as notify
+file notify.lyne share/lyne/notify.lyne

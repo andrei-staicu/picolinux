@@ -1,0 +1,113 @@
+#!/bin/picolyne
+# notify: a message to you, out of any command or script.
+#   notify setup                    where to: Discord, Telegram, ntfy, a webhook or e-mail; again for a second place
+#   notify "The oven is hot"        to the first place                notify -t NAME TEXT    to another one
+#   df -h /data | notify            what a command says               notify list            notify remove NAME
+import notify
+
+def kinds():
+    print "Where should messages go?"
+    print "  1  Discord      a channel of a server of yours"
+    print "  2  Telegram     a chat with a bot of yours (the package telegram, once set up, is used as it is)"
+    print "  3  ntfy         the app ntfy on a telephone, without an account"
+    print "  4  e-mail       with your mail server"
+    print "  5  a webhook    any address that takes \{\"text\": \"..\"}: Slack, Mattermost, your own"
+    return input("1 to 5: ").strip()
+
+def address(question, begin):
+    u = input(question).strip()
+    for c in u:
+        if c <= " " or c == "\"" or c == "\\": raise "this is no address"
+    if begin != "" and not u.startswith(begin): raise "it has to begin with " + begin
+    if not (u.startswith("https://") or u.startswith("http://")): raise "an address begins with https://"
+    return u
+
+def keep(name, lines):
+    run("umask 077; mkdir -p " + notify.place() + "; touch " + notify.place() + "/" + name)
+    write(notify.place() + "/" + name, lines)
+    if not exists(notify.place() + "/first"): write(notify.place() + "/first", name + "\n")
+
+def setup():
+    k = kinds()
+    lines = ""
+    usual = ""
+    json_ = "header = \"Content-Type: application/json\"\n"
+    if k == "1":
+        print "In Discord: the settings of the channel, Integrations, Webhooks, New Webhook, Copy Webhook URL."
+        lines = "# kind discord\nurl = \"" + address("Webhook URL: ", "") + "\"\n" + json_
+        usual = "discord"
+    elif k == "2":
+        h = output("echo $HOME/.telegram").strip()
+        if not exists(h + "/owner"): raise "first: pkg install telegram, then telegram setup; it makes the bot and learns who you are"
+        lines = "# kind telegram\n# chat " + read(h + "/owner").strip() + "\n" + read(h + "/send")
+        usual = "telegram"
+    elif k == "3":
+        print "Install ntfy on the telephone and subscribe to a topic there. Everybody who knows its name can read it, so take one that nobody guesses."
+        t = "pico-"
+        for i in range(10): t += chr(97 + random(0, 25))
+        a = input("Topic (Enter: " + t + "): ").strip()
+        if a == "": a = t
+        if not notify.good(a) and len(a) < 24: raise "a topic has letters, digits, - and _"
+        for c in a:
+            if not (c.isdigit() or c == "-" or c == "_" or (c.lower() >= "a" and c.lower() <= "z")): raise "a topic has letters, digits, - and _"
+        s = input("Server (Enter: https://ntfy.sh): ").strip()
+        if s == "": s = "https://ntfy.sh"
+        for c in s:
+            if c <= " " or c == "\"" or c == "\\": raise "this is no address"
+        lines = "# kind ntfy\nurl = \"" + s + "/" + a + "\"\nheader = \"Content-Type: text/plain\"\n"
+        print "The topic is " + a
+        usual = "ntfy"
+    elif k == "4":
+        if not exists(output("echo $HOME/.mail").strip()): raise "first: mail setup"
+        a = input("To which address? ").strip()
+        if a.find("@") < 1 or " " in a: raise "this is no address"
+        lines = "# kind mail\n# to " + a + "\n"
+        usual = "mail"
+    elif k == "5":
+        lines = "# kind webhook\nurl = \"" + address("Address: ", "") + "\"\n" + json_
+        usual = "webhook"
+    else: raise "nothing was changed"
+    n = input("A name for this place (Enter: " + usual + "): ").strip()
+    if n == "": n = usual
+    if not notify.good(n) or n == "first": raise "a name has letters, digits, - and _"
+    keep(n, lines)
+    print "Kept. Sending a first message .."
+    notify.to(n, "Hello from " + output("hostname").strip())
+    print "It got through. Now: notify " + ("" if notify.names()[0] == n else "-t " + n + " ") + "\"some text\""
+
+def words(i):
+    t = ""
+    while i <= args():
+        t += (" " if t != "" else "") + arg(i)
+        i += 1
+    return t
+
+def piped():
+    t = ""
+    while len(t) < 4000:
+        z = input()
+        if eof(): break
+        t += z + "\n"
+    return t
+
+try:
+    w = arg(1) if args() > 0 else ""
+    if w == "setup" and args() == 1: setup()
+    elif w == "list" and args() == 1:
+        for n in notify.names(): print "{n:<16} " + notify.setting(n, "kind")
+    elif w == "remove" and args() == 2:
+        n = arg(2)
+        if not notify.good(n) or not (n in notify.names()): raise "there is no place '" + n + "'"
+        first = notify.names()[0] == n
+        run("rm " + notify.place() + "/" + n)
+        if first:
+            run("rm " + notify.place() + "/first")
+            left = output("ls " + notify.place()).splitlines()
+            if len(left) > 0: write(notify.place() + "/first", left[0] + "\n")
+    elif w == "-t" and args() > 1: notify.to(arg(2), words(3) if args() > 2 else piped())
+    elif w == "" : notify.message(piped())
+    elif w[0] == "-": print "usage: notify [-t PLACE] [TEXT] | setup | list | remove PLACE"
+    else: notify.message(words(1))
+except e:
+    print "notify: " + e
+    stop 1

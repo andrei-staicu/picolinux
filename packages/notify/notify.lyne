@@ -1,0 +1,77 @@
+# notify: messages to you, out of any program. For people there is the command `notify`, which also sets it up: notify setup
+#   import notify
+#   notify.message("The oven is hot")              to the place that was set up first
+#   notify.to("family", "The oven is hot")         to one by its name
+#   notify.mail("me@example.org", "Oven", "It is hot")      a letter; it needs: mail setup
+# Each raises an error when it did not get through, so a program can go on with try.
+# A place is a file in ~/.notify, which only you can read: lines for curl -K, and what kind it is. Addresses and tokens stand in no command.
+
+def place(): return output("echo $HOME/.notify").strip()
+
+def quoted(t):                  # as JSON wants it
+    t = t.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "")
+    for i in range(1, 32):
+        if chr(i) in t: t = t.replace(chr(i), "")
+    return "\"" + t + "\""
+
+def short(t, most):             # not in the middle of a letter
+    if len(t) <= most: return t
+    while most > 0 and ord(t[most]) & 0xc0 == 0x80: most -= 1
+    return t[:most]
+
+def setting(name, key):         # a line "# key value" of its file
+    for z in read(place() + "/" + name).splitlines():
+        if z.startswith("# " + key + " "): return z[len(key) + 3:].strip()
+    return ""
+
+def good(name):
+    for c in name:
+        if not (c.isdigit() or c == "-" or c == "_" or (c.lower() >= "a" and c.lower() <= "z")): return false
+    return len(name) > 0 and len(name) < 24 and name[0] != "-"
+
+def names():                    # all places, the one for message() first
+    l = []
+    if not exists(place() + "/first"): return l
+    first = read(place() + "/first").strip()
+    for n in output("ls " + place()).splitlines():
+        if n == first: l.insert(0, n)
+        elif n != "first": l.append(n)
+    return l
+
+def body(kind, name, t):        # what this kind of server wants to get
+    a = chr(123)
+    z = chr(125)
+    if kind == "discord": return a + "\"content\":" + quoted(short(t, 1900)) + ",\"allowed_mentions\":" + a + "\"parse\":[]" + z + z
+    if kind == "telegram": return a + "\"chat_id\":" + setting(name, "chat") + ",\"text\":" + quoted(short(t, 4000)) + z
+    if kind == "webhook": return a + "\"text\":" + quoted(short(t, 4000)) + z
+    return short(t, 4000)
+
+def through(command, t):        # runs it with the text as its input; the text is never a part of the command
+    f = output("umask 077; mktemp /tmp/notifyXXXXXX").strip()
+    write(f, t)
+    e = output(command.replace("@FILE", f) + " 2>&1 > /dev/null || echo failed").strip()
+    run("rm -f " + f)
+    if e.endswith("failed"): raise e[:-6].strip() if len(e) > 6 else "it did not get through"
+
+def to(name, t):
+    if not good(name) or not exists(place() + "/" + name): raise "there is no place '" + name + "': notify setup"
+    if t.strip() == "": raise "there is nothing to say"
+    kind = setting(name, "kind")
+    if kind == "mail": mail(setting(name, "to"), short(t.splitlines()[0], 60), t)
+    else: through("curl -sS -f -y 20 -o /dev/null -K " + place() + "/" + name + " -d @@FILE", body(kind, name, t))
+
+def message(t):
+    l = names()
+    if len(l) == 0: raise "not set up yet: notify setup"
+    to(l[0], t)
+
+def mail(address, subject, t):
+    for c in address:
+        if c <= " " or c in "'\"\\`$;&|<>()*?": raise "this is no address"
+    f = output("umask 077; mktemp /tmp/notifyXXXXXX").strip()
+    write(f, subject)
+    try: through("mail -s \"$(cat " + f + ")\" '" + address + "' < @FILE", t)
+    except e:
+        run("rm -f " + f)
+        raise e
+    run("rm -f " + f)
