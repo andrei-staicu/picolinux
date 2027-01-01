@@ -1,0 +1,46 @@
+# stats: what a list of readings says. import stats
+#   stats.mean(l)  stats.median(l)  stats.spread(l)      spread: the standard deviation of a sample, 0 for fewer than two
+#   stats.slope(l)                   how much it changes from one reading to the next, by the line that fits best
+#   stats.smooth(l, 5)               a list of the means of five neighbours
+#   stats.middle(l)                  the mean without the smallest and the largest quarter: wild readings do not count
+# Lists of int or float. An empty list raises an error.
+def floats(l):
+    if len(l) == 0: raise "stats: an empty list"
+    return [x * 1.0 for x in l]
+def mean(l):
+    f = floats(l)
+    return sum(f) / len(f)
+def median(l):
+    s = sorted(floats(l))
+    n = len(s)
+    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+def spread(l):
+    f = floats(l)
+    if len(f) < 2: return 0.0
+    m = sum(f) / len(f)
+    return sqrt(sum([(x - m) * (x - m) for x in f]) / (len(f) - 1))
+def slope(l):
+    f = floats(l)
+    n = len(f)
+    if n < 2: return 0.0
+    m = sum(f) / n
+    a = 0.0
+    b = 0.0
+    for i in range(n):
+        d = i - (n - 1) / 2
+        a += d * (f[i] - m)
+        b += d * d
+    return a / b
+def smooth(l, n):
+    f = floats(l)
+    if n < 1 or n > len(f): raise "stats: {n} neighbours in a list of {len(f)}"
+    s = sum(f[:n])
+    r = [s / n]
+    for i in range(n, len(f)):
+        s += f[i] - f[i - n]
+        r.append(s / n)
+    return r
+def middle(l):
+    s = sorted(floats(l))
+    k = len(s) // 4
+    return mean(s[k:len(s) - k])

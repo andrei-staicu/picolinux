@@ -1,0 +1,6 @@
+version 1.0
+text A PicoLyne library that keeps a program's settings in a file people can read
+kind tool
+about For programs of your own: import settings, then s = settings.load("/root/my.conf") and settings.put("/root/my.conf", "limit", "20"). Comments stay, and a power cut leaves the old file or the new one.
+system 1.16
+file settings.lyne share/lyne/settings.lyne

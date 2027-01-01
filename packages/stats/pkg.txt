@@ -1,0 +1,6 @@
+version 1.0
+text A PicoLyne library for lists of readings: mean, median, spread, slope, smoothing
+kind tool
+about For programs of your own: import stats, then stats.median(list). middle() leaves wild readings out, slope() says whether it rises.
+system 1.16
+file stats.lyne share/lyne/stats.lyne

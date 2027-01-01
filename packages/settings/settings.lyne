@@ -1,0 +1,29 @@
+# settings: what a program should remember, in a file of lines NAME = VALUE that people can read and change. import settings
+#   s = settings.load("/root/oven.conf")            a dict of texts, empty without the file; lines with # are comments
+#   limit = float(s.get("limit", "180"))
+#   settings.put("/root/oven.conf", "limit", "175")     changes one line, adds it if need be, and leaves the rest as it is
+# The new file takes the place of the old one in one step: when the power goes there is either the one or the other.
+def name_of(z):
+    i = z.find("=")
+    return "" if i < 0 or z.strip().startswith("#") else z[:i].strip()
+def load(path):
+    d = {"": ""}
+    del d[""]
+    if exists(path):
+        for z in read(path).splitlines():
+            n = name_of(z)
+            if n != "": d[n] = z[z.find("=") + 1:].strip()
+    return d
+def put(path, name, value):
+    if name == "" or name.strip() != name or "=" in name or "\n" in name or name.startswith("#"): raise "settings: {name} cannot be a name"
+    if "\n" in value or value.strip() != value: raise "settings: a value is one line, without spaces at its ends"
+    l = [z for z in read(path).splitlines()] if exists(path) else [""][:0]
+    done = false
+    for i in range(len(l)):
+        if name_of(l[i]) == name:
+            l[i] = "{name} = {value}"
+            done = true
+    if not done: l.append("{name} = {value}")
+    write(path + ".new", "\n".join(l) + "\n")
+    q = path.replace("'", "'\\''")
+    run("mv '{q}.new' '{q}'")
