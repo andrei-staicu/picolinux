@@ -6,11 +6,11 @@ static struct win win[NWIN]; static struct win *order[NWIN]; static int nwin;	/*
 int curx, cury, pasting; struct facts f; static struct termios was; static int raw_, ending, menu, prefix, moving, pick; static u32 toast_end; static char toast[80], line[64];
 static struct win *held; static int hold, hx, hy, tapx, tapy; static u32 tapt;	/* what the mouse holds: 1 moves, 2 3 4 resizes, 5 belongs to the program */
 void paint(void), begin(void), restore(void), forget(void), wall(void); int screen(void); void os(const char *);
-const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mon, &app_pins, &app_pics, &app_code, &app_set, &app_web, &app_plot, &app_store, &app_news };
+const struct app *const app[NAPPS] = { &app_term, &app_files, &app_edit, &app_mon, &app_pins, &app_pics, &app_code, &app_set, &app_web, &app_plot, &app_store, &app_news, &app_cal, &app_calc, &app_notes };
 int ends(const char *s, const char *w) { u32 a = strlen(s), b = strlen(w); return a >= b && !strcmp(s + a - b, w); }
 static u32 ms(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 1000 + (u32)t.ns / 1000000; }
 /* ---- windows ---- */
-#define DOCKED (NAPPS - 1)	/* the news are only in the menu */
+#define DOCKED APP_NEWS	/* the news and what comes behind them are only in the menu */
 static int big(void) { return H >= 40 && W >= (DOCKED - 1) * 9 + 6 ? 2 : H >= 28 && W >= (DOCKED - 1) * 7 + 6; }	/* room for the large dock, 1: for one between */
 int dock_h(void) { return big() == 2 ? 6 : big() ? 5 : 2; }
 static int slot(void) { return big() == 2 ? 9 : big() ? 7 : 6; }
@@ -144,7 +144,7 @@ static void mouse(int what, int x, int y)
 	if (hold && (what == MOVE || what == UP)) { w = held; if (hold == 5) { if (app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1); } else if (what == MOVE && !w->max && (x != hx || y != hy)) { spot(w); if (hold == 1) w->x += x - hx, w->y += y - hy; else { if (hold != 3) w->w += x - hx; if (hold != 2) w->h += y - hy; } hx = x; hy = y; fit(w); spot(w); } if (what == UP) hold = 0, held = NULL; return; }
 	if (what == MOVE || what == UP) return; if (what == DOWN) { if (now - tapt < 400 && x == tapx && y == tapy) what = TWICE, tapt = 0; else tapt = now; tapx = x; tapy = y; if (moving || prefix) moving = prefix = 0, hint_line(), dock(); if (toast[0] && y >= H - dock_h() - 4 && y < H - dock_h() - 1) toast_end = now; }
 	if (menu && what <= UP + 3) { int mx, my; if (what == WHEELUP || what == WHEELDOWN) return; menu_box(&mx, &my); x -= mx; y -= my; if (x < 0 || y < 0 || x >= MW || y >= MH) { menu_on(0); return; } if (y == MH - 1 && x > MW - 14) { quit(); return; } if (y >= 3 && y < MH - 2 && x >= 3 && x < MW - 3) { i = (y - 3) / 6 * PER + (x - 3) / 11; if (i >= NAPPS) return; menu_on(0); launch(i, NULL); } return; }
-	if (!y) { if (what == WHEELUP || what == WHEELDOWN) return; if (x < 14) menu_on(1); else if (x >= W - 3) other_theme(); else if (x > W * 2 / 3) launch(x > W - 20 ? APP_MON : APP_SET, NULL); return; }
+	if (!y) { if (what == WHEELUP || what == WHEELDOWN) return; if (x < 14) menu_on(1); else if (x >= W - 3) other_theme(); else if (x > W / 2 - 10 && x < W / 2 + 10) launch(APP_CAL, NULL); else if (x > W * 2 / 3) launch(x > W - 20 ? APP_MON : APP_SET, NULL); return; }
 	if (!covered() && y >= H - dock_h() && (i = x - (W - dock_w()) / 2) >= 0 && i < dock_w()) { int a = (i - 1) / slot(); if (what == WHEELUP || what == WHEELDOWN || a >= places()) return; a = placed(a); for (i = nwin - 1; i >= 0; i--) if (order[i]->app == a) break; if (i < 0 || what == TWICE) launch(a, NULL); else if (order[i] == front()) minimise(order[i]); else raise_(order[i]); return; }
 	if (!(w = under(x, y, &part))) return; if (what == WHEELUP || what == WHEELDOWN) { if (part == 5 && app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1); return; }
 	raise_(w); if (part == 1) { i = w->x + w->w - 1 - x; if (i < 4 && i > 0) { ask_shut(w); return; } if (i >= 4 && i < 7) { maximise(w); return; } if (i >= 7 && i < 10) { minimise(w); return; } if (what == TWICE) { maximise(w); return; } } held = w; hold = part; hx = x; hy = y; if (part == 5 && app[w->app]->mouse) app[w->app]->mouse(w, what, x - w->x, y - w->y - 1);

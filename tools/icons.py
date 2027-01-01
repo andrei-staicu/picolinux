@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the icons of the desktop and turns them into characters: every cell gets the block character and the two colours
 that come closest to the drawing. Only characters of U+2580..259F, which terminals draw themselves or have in every font.
-   tools/icons.py user/desk/icons.h [SHEET.png]"""
+   tools/icons.py user/desk/icons.h [SHEET.png]     --more: only the icons that the file does not have yet; the others stay as they are"""
 import sys, math
 import numpy as np
 from PIL import Image, ImageDraw
@@ -17,7 +17,7 @@ def line(d, pts, w, c):
     p = P(*pts); w = int(w*N); d.line(p, fill=c, width=w, joint='curve'); [d.ellipse((x-w//2, y-w//2, x+w//2, y+w//2), fill=c) for x, y in p]
 def box(d, x0, y0, x1, y1, c, r=0): d.rounded_rectangle([int(v*N) for v in (x0, y0, x1, y1)], int(r*N), fill=c)
 def disc(d, x, y, r, c): d.ellipse([int(v*N) for v in (x-r, y-r, x+r, y+r)], fill=c)
-PLATE = {'term': ('67606c', '262026'), 'files': ('ffb03a', 'e07800'), 'edit': ('ffffff', 'e6cdd8'), 'mon': ('86c0ff', '3f7df0'), 'pins': ('5fe39c', '1f9c58'), 'pics': ('c88cff', '7a46d8'), 'code': ('ff6aa8', 'b3124f'), 'set': ('b3a2ac', '6a5763'), 'web': ('5fd7d7', '1f7f9f'), 'plot': ('d4ee7a', '86ad22'), 'store': ('ffa07c', 'dc3f3a'), 'news': ('ffd36a', 'e08a1e')}
+PLATE = {'term': ('67606c', '262026'), 'files': ('ffb03a', 'e07800'), 'edit': ('ffffff', 'e6cdd8'), 'mon': ('86c0ff', '3f7df0'), 'pins': ('5fe39c', '1f9c58'), 'pics': ('c88cff', '7a46d8'), 'code': ('ff6aa8', 'b3124f'), 'set': ('b3a2ac', '6a5763'), 'web': ('5fd7d7', '1f7f9f'), 'plot': ('d4ee7a', '86ad22'), 'store': ('ffa07c', 'dc3f3a'), 'news': ('ffd36a', 'e08a1e'), 'cal': ('ff9a8c', 'c4352f'), 'calc': ('8fa6bd', '3c5268'), 'notes': ('ffe06e', 'dc9a00')}
 NAMES = list(PLATE)
 def art(n, style, small=False):
     a, b = map(hx, PLATE[n]); plate = style != 'objects'; im = grad(a, b) if plate else Image.new('RGBA', (N, N)); d = ImageDraw.Draw(im); s = small
@@ -89,6 +89,7 @@ def cells(im, w, h, pixel=False):
     return out
 INK = {'w': 'ffffff', 'p': 'ff8cbc', 'c': 'ffe08a', 'r': 'c81e5e', 'g': 'c3a0b0', 'k': 'ff3d8b', 'd': '14301f', 'y': 'ffe08a', 'l': 'd2e6ff', 'v': 'dcc2ff', 'm': '9dffc8', 't': '5a1237'}
 BIG = {	# half a cell for each letter, 16 by 8; at most two colours in a cell, the plate is one
+'cal': """||...ww......ww...|..rrrrrrrrrrrr..|..rrrrrrrrrrrr..|..wwkkwwwwwwww..|..wwwwwwwwwwww..|..wwwwwwwwkkww..|""", 'calc': """||..wwwwwwwwwwww..|..wwwwwwwwwwww..||..yy..yy..yykk..||..yy..yy..yykk..|""", 'notes': """||..wwwwwwwwww....|..wttttttttw....|..wwwwwwwwww....|..wttttwwwww....|..wwwwwwwwww....|..wwwwwwwwww....|""",
 'term': """|||...ppp.........|.....ppp........|.....ppp........|...ppp..wwwww...|""", 'files': """||..ccccc.........|..cccccccccccc..|..cccccccccccc..|..wwwwwwwwwwww..|..wwwwwwwwwwww..|..wwwwwwwwwwww..|""",
 'edit': """||............kk..|..rrrrrrr...kk..|...........kk...|..gggggg..kk....|.........kk.....|..ggg...tt......|""", 'mon': """||...........ww...|...........ww...|.......ww..ww...|.......ww..ww...|...ll..ww..ww...|...ll..ww..ww...|""",
 'pins': """||....dddddddd....|..yyddmmddddyy..|....dddddddd....|....dddddddd....|..yyddddddddyy..|....dddddddd....|""", 'pics': """||..........yyy...|.....ww...yyy...|....wwww........|...wwwwww.vv....|..wwwwwwwwvvvv..|..wwwwwwwwvvvv..|""",
@@ -96,8 +97,11 @@ BIG = {	# half a cell for each letter, 16 by 8; at most two colours in a cell, t
 'news': """||..wwwwwwwwwwww..|..wwttttttttww..|..wwwwwwwwwwww..|..wwttttwwwwww..|..wwwwwwwwwwww..|..wwwwwwwwwwww..|""",
 'store': """||......wwww......|.....ww..ww.....|...wwwwwwwwww...|...wwwwwwwwww...|...wwwwwwwwww...|...wwwwwwwwww...|""",
 'plot': """||...........dd...|...dd.....dd....|..dddd...dd.....|..dd.dd.dd......|......ddd.......|..wwwwwwwwwwww..|"""}
-SMALL = {'news': '|.wwwwww.|.wttttw.|.wwwwww.|.wtttww.', 'store': '|..wwww..|..w..w..|.wwwwww.|.wwwwww.', 'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|........|y.dddd.y|y.dddd.y|........', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......dd|.dd..dd.|dd.ddd..|........'}
+SMALL = {'cal': '|........|.rrrrrr.|.wkwwww.|.wwwwkw.', 'calc': '|.wwwwww.|........|.y.y.yk.|........', 'notes': '|.wwwww..|.wtttw..|.wwwww..|.wttww..', 'news': '|.wwwwww.|.wttttw.|.wwwwww.|.wtttww.', 'store': '|..wwww..|..w..w..|.wwwwww.|.wwwwww.', 'term': '|.pp.....|...pp...|.pp.www.|........', 'files': '|.ccc....|.cccccc.|.wwwwww.|.wwwwww.', 'edit': '|........|.rrrrrr.|........|.gggg...', 'mon': '|.....w..|...w.w..|.w.w.w..|.w.w.w..', 'pins': '|........|y.dddd.y|y.dddd.y|........', 'pics': '|.....yy.|..ww....|.wwww...|wwwwwwww', 'code': '|.wwww...|........|..mmmmm.|........', 'set': '|..wwww..|.ww..ww.|.ww..ww.|..wwww..', 'web': '|..wwww..|.w.ww.w.|.wwwwww.|..wwww..', 'plot': '|......dd|.dd..dd.|dd.ddd..|........'}
 MID = {	# 12 by 6, for a window of 30 rows
+'cal': '|............|..w......w..|..rrrrrrrr..|..rrrrrrrr..|..wkkwwwww..|..wwwwwkkw..',
+'calc': '|............|..wwwwwwww..|..wwwwwwww..|............|..yy.yy.kk..|............',
+'notes': '|............|..wwwwwww...|..wtttttw...|..wwwwwww...|..wtttwww...|..wwwwwww...',
 'news': '|............|..wwwwwwww..|..wwttttww..|..wwwwwwww..|..wwttwwww..|............',
 'store': '|............|....wwww....|....w..w....|..wwwwwwww..|..wwwwwwww..|..wwwwwwww..',
 'term': '|............|..pp........|....pp......|..pp..www...|............|............',
@@ -190,6 +194,15 @@ def header(out):
         f.write(','.join(' { 0x%02x%02x%02x, %d }' % (*np.mean(tones[t], 0).round().astype(int), t+16) for t in sorted(tones)) + ' };\n')
         for nm, l, n in (('icon_big', big, 32), ('icon_small', small, 8), ('icon_mac', mac, 32), ('icon_mac_small', mac2, 8), ('icon_mid', mid, 18), ('icon_mac_mid', mac3, 18)): f.write('const u8 %s[NAPPS][%d][3] = {\n' % (nm, n) + ',\n'.join('\t{ ' + ', '.join('{ %d, %d, %d }' % (ch, fix(a), fix(b)) for ch, a, b in q) + ' }' for q in l) + ' };\n')
     print(len(places), 'tones')
+def more(out):
+    """new icons for a header that is there: what it has stays to the letter, and the new ones take their colours from its tones"""
+    import re
+    s = open(out).read(); t = re.findall(r'\{ 0x([0-9a-f]+), \d+ \}', s[s.index('icon_tones[TONES]'):s.index('};')]); T = np.array([hx(c) for c in t], float)
+    def tone(c): return 192 if c is None else 255 if np.isscalar(c) else 192 + int(np.argmin(((T-np.array(c, float))**2 * (.3, .59, .11)).sum(1)))
+    for nm, f in (('icon_big', lambda n: drawn(n, 0)), ('icon_small', lambda n: drawn(n, 1)), ('icon_mac', lambda n: apple(n)), ('icon_mac_small', lambda n: apple(n, 1)), ('icon_mid', lambda n: drawn(n, 2)), ('icon_mac_mid', lambda n: apple(n, 2))):
+        i = s.index(f'const u8 {nm}[NAPPS]'); j = s.index(' };\n', s.index('\n', i)) ; have = s[i:j].count('\n\t{')
+        s = s[:j] + ''.join(',\n\t{ ' + ', '.join('{ %d, %d, %d }' % (ch - 0x2580 if ch != 32 else 63, tone(a), tone(b)) for ch, a, b in f(n)) + ' }' for n in NAMES[have:]) + s[j:]
+    open(out, 'w').write(s)
 if __name__ == '__main__':
-    header(sys.argv[1])
+    (more if '--more' in sys.argv else header)(sys.argv[1]); sys.argv = [a for a in sys.argv if a != '--more']
     if len(sys.argv) > 2: sheet(sys.argv[2])

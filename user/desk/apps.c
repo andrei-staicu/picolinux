@@ -133,7 +133,7 @@ static void edraw(struct win *w, int x, int y, int cw, int ch)
 static void save(struct win *w)
 {
 	struct edit *e = E(w); char t[200]; int fd; u32 k = 0; long r = 0; if (!e->path[0] || !strncmp(e->path, "/usr/", 5)) { const char *q = e->path[0] ? last_(e->path) : ""; e->asking = 1; if (strlen(q) < 50) fmt(e->ask, "/root/%s", q); return; } if (e->n && e->b[e->n - 1] != '\n' && grow(e, 1)) e->b[e->n++] = '\n'; fmt(t, "%s~", e->path); { struct stat64 st; u32 mode = sys(NR_stat64, e->path, &st) >= 0 ? st.mode & 0777 : 0644; fd = sys(NR_open, t, 1 | 0100 | 01000, mode); }	/* written beside it first: an interrupted save loses nothing */
-	if (fd < 0) { say("This place cannot be written."); return; } while (k < e->n && (r = sys(NR_write, fd, e->b + k, e->n - k)) > 0) k += r; sys(NR_close, fd); if (k < e->n || sys(NR_rename, t, e->path) < 0) { sys(NR_unlink, t); say("Not saved: the disk is full or cannot be written."); return; } w->busy = 0; e->err = 0; say("Saved.");
+	if (fd < 0) { say("This place cannot be written."); return; } while (k < e->n && (r = sys(NR_write, fd, e->b + k, e->n - k)) > 0) k += r; sys(NR_close, fd); if (k < e->n || sys(NR_rename, t, e->path) < 0) { sys(NR_unlink, t); say("Not saved: the disk is full or cannot be written."); return; } w->busy = 0; e->err = 0; if (w->app != APP_NOTES) say("Saved.");
 }
 static int how(char *c, const char *p) { if (strlen(p) > 48) { say("The path is too long to run it from here."); return 0; } fmt(c, ends(p, ".sh") ? "sh %s" : ends(p, ".c") ? "cc %s -o /tmp/run && /tmp/run" : "picolyne %s", p); return 1; }
 static void erun(struct win *w) { struct edit *e = E(w); char c[80]; if (w->busy) save(w); if (w->busy || !e->path[0]) return; if (!how(c, e->path)) return; term_run(c, last_(e->path)); }
@@ -274,7 +274,7 @@ static int program(const char *n) { return ends(n, ".lyne") || ends(n, ".c") || 
 static void cscan(struct code *t) { int d; char n[NAMELEN]; t->n = 0; for (d = 1; d >= 0; d--) { n[0] = 0; while (nextname(ldir[d], NULL, n, n) == 1) if (program(n) && t->n < 60 && strlen(n) < 31) { t->p[t->n].home = d; memcpy(t->p[t->n++].name, n, strlen(n) + 1); } } if (t->sel >= t->n) t->sel = 0; }
 struct win *code_out(struct win *w) { return C(w)->panel ? &C(w)->out : NULL; }
 struct win *code_focus(struct win *w) { struct code *t = C(w); return t->list ? NULL : t->panel == 2 ? &t->out : w; }
-int unsaved(struct win *w) { int i; if (w->busy) return 1; if (w->app == APP_CODE) for (i = 0; i < C(w)->ntab; i++) if (i != C(w)->cur && C(w)->tab[i].mod) return 1; return 0; }
+int unsaved(struct win *w) { int i; if (w->app == APP_NOTES) return 0; if (w->busy) return 1; if (w->app == APP_CODE) for (i = 0; i < C(w)->ntab; i++) if (i != C(w)->cur && C(w)->tab[i].mod) return 1; return 0; }
 static void ctitle(struct win *w) { struct code *t = C(w); int i; char b[60], n[36]; for (i = 0; i < t->n; i++) if (!strcmp(last_(t->e.path), t->p[i].name) && t->p[i].home == !strncmp(t->e.path, "/root", 5)) { t->sel = i; break; } { const char *q = C(w)->e.path[0] ? last_(C(w)->e.path) : "new"; u32 l = strlen(q); if (l > 22) l = 22; memcpy(n, q, l); n[l] = 0; retitle(w, fmt(b, "%s - " CODE_NAME, n)); } }
 static void cgo(struct win *w, int i) { struct code *t = C(w); t->e.mod = w->busy; t->tab[t->cur] = t->e; t->e = t->tab[t->cur = i]; fresh(&t->e); w->busy = t->e.mod; ctitle(w); redraw(w); }
 static void cload(struct win *w, const char *path)
@@ -341,3 +341,4 @@ static void sdo(int h) { if (h >= 8 && h <= 10) { static int found = -1; if (!bl
 static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 3); else if (k == 's') sdo(7); else nokey(w, k); }
 static void smouse(struct win *w, int what, int x, int y) { if (what == DOWN) sdo(probe(w, x, y)); }
 const struct app app_set = { "Settings", 58, 19, NULL, sdraw, skey, smouse, redraw, NULL };
+#include "small.h"
