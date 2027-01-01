@@ -1,0 +1,8 @@
+version 1.0
+text Questions to a language model: Ollama on a computer of yours, or a service in the internet with your key
+kind ai
+start ask
+about The model runs elsewhere; this asks it and prints the answer while it comes. ask setup wants an address, a model and a key. It can also send what a command says: think about what you send to others.
+system 1.15
+bin ask.sh
+bin askio.c as askio

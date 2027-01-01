@@ -1,0 +1,7 @@
+version 1.0
+text Talks on IRC: a channel, messages, looking back
+kind web
+start echo "irc SERVER NAME #CHANNEL, for example: irc irc.libera.chat picouser #test"
+about A small client for the oldest chat of the internet that is still in use. It takes another name when yours is taken, and calls again when the line breaks. The line is not encrypted, so type no passwords.
+system 1.15
+bin irc.c

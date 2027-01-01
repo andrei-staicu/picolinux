@@ -1,0 +1,149 @@
+#!/bin/picolyne
+# telegram: the board in a chat of Telegram. It does only what stands in ~/.telegram/commands, and only for you.
+#   telegram setup      the token from @BotFather, then a code that you send to the bot: so it learns who you are
+#   telegram            waits for messages (Ctrl-C ends it)          telegram &    the same in the background
+#   telegram say TEXT   sends you a message, for scripts             telegram list    what it can do
+# The text of a message is only compared with the names in the list. It is never a part of a command.
+home = output("echo $HOME/.telegram")
+if not exists(home):
+    run("umask 077; mkdir -p " + home)
+server = "https://api.telegram.org"
+if exists(home + "/server"): server = read(home + "/server").strip()
+owner = ""
+if exists(home + "/owner"): owner = read(home + "/owner").strip()
+
+def ask(how, body, patience):           # one call; the address has the token in it, so it stands in a file
+    write(home + "/body", body)
+    return output("curl -s -y {patience} -K {home}/{how} -d @{home}/body | head -c 16000")
+
+def text(t):                            # as JSON wants it
+    t = t.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "")
+    for i in range(1, 32):
+        if chr(i) in t: t = t.replace(chr(i), "")
+    return "\"" + t + "\""
+
+def say(chat, t):
+    if t.strip() == "": t = "(it printed nothing)"
+    a = ask("send", "{chr(123)}\"chat_id\":{chat},\"text\":" + text(t) + "{chr(125)}", 30)
+    return json(a, "ok", "") == "true"
+
+def addresses(token):
+    for c in token:
+        if not (c.isdigit() or c == ":" or c == "_" or c == "-" or (c.lower() >= "a" and c.lower() <= "z")): raise "this is no token"
+    if token.find(":") < 1 or len(token) < 20: raise "this is no token"
+    for p in ["getUpdates get", "sendMessage send", "getMe me"]:
+        w = p.split(" ")
+        f = home + "/" + w[1]
+        write(f, "")
+        run("chmod 600 " + f)
+        write(f, "url = \"{server}/bot{token}/{w[0]}\"\nheader = \"Content-Type: application/json\"\n")
+
+def updates(after, patience):           # one message at a time, so that a long one needs no more memory
+    return ask("get", "{chr(123)}\"offset\":{after},\"limit\":1,\"timeout\":{patience},\"allowed_updates\":[\"message\"]{chr(125)}", patience + 15)
+
+def newest():                           # where to begin: what was said while the board was off is not done now
+    a = updates("-1", 0)
+    u = json(a, "result.0.update_id", "")
+    if json(a, "ok", "") != "true": raise "Telegram does not answer: " + json(a, "description", "no network?")
+    return onward(u) if u != "" else "0"
+
+def onward(u):                          # u + 1, for numbers of any length
+    digits = ""
+    carry = 1
+    for i in range(len(u) - 1, -1, -1):
+        d = ord(u[i]) - 48 + carry
+        carry = 1 if d > 9 else 0
+        digits = chr(48 + d % 10) + digits
+    return "1" + digits if carry else digits
+
+def number(t): return t.isdigit() and len(t) < 20
+
+def lines():
+    l = []
+    if not exists(home + "/commands"): raise "there is no list yet: telegram setup"
+    for z in read(home + "/commands").splitlines():
+        if z.strip() == "" or z[0] == "#" or z.find("=") < 1: continue
+        l.append(z)
+    return l
+
+def what(name):                         # the command that stands beside this name, "" when there is none
+    for z in lines():
+        w = z.split("=", 1)
+        if w[0].strip().lower() == name: return w[1].strip()
+    return ""
+
+def names():
+    t = "I know: help"
+    for z in lines(): t += ", " + z.split("=", 1)[0].strip()
+    return t
+
+def setup():
+    token = input("Token from @BotFather: ").strip()
+    addresses(token)
+    a = ask("me", "{chr(123)}{chr(125)}", 15)
+    if json(a, "ok", "") != "true": raise "Telegram does not know this token, or there is no network"
+    if not exists(home + "/commands"): write(home + "/commands", "# name = command. Only these names work, and nothing that is typed gets into the command.\ntemp = temp\nmemory = free\ndisk = df -h /data\nuptime = uptime\nlight on = led on\nlight off = led off\n")
+    code = str(random(100000, 999999))
+    after = newest()
+    print "Send this number to @" + json(a, "result.username", "your bot") + ": " + code
+    tries = 0
+    until = millis() + 300000
+    while millis() - until < 0 and tries < 5:
+        a = updates(after, 20)
+        u = json(a, "result.0.update_id", "")
+        if u == "":
+            if json(a, "ok", "") != "true": wait 3 s
+            continue
+        after = onward(u)
+        who = json(a, "result.0.message.from.id", "")
+        if json(a, "result.0.message.chat.type", "") != "private" or not number(who): continue
+        if json(a, "result.0.message.text", "").strip() == code:
+            write(home + "/owner", who + "\n")
+            run("chmod 600 " + home + "/owner")
+            say(who, "Hello. " + "I listen to you only.")
+            print "It listens to you only, number " + who + ". Commands: " + home + "/commands. Now: telegram"
+            return
+        tries += 1
+        print "another number came; wait"
+    raise "the number did not come"
+
+def serve():
+    if owner == "": raise "not set up yet: telegram setup"
+    after = newest()
+    strangers = 0
+    print names()
+    while true:
+        a = updates(after, 25)
+        u = json(a, "result.0.update_id", "")
+        if u == "":
+            if json(a, "ok", "") != "true": wait 10 s
+            continue
+        after = onward(u)
+        who = json(a, "result.0.message.from.id", "")
+        if who != owner or json(a, "result.0.message.chat.id", "") != owner:
+            strangers += 1
+            print time("%H:%M") + " somebody else, number " + (who if number(who) else "?") + ", {strangers} so far: no answer"
+            continue
+        t = json(a, "result.0.message.text", "").strip().lower()
+        if len(t) and t[0] == "/": t = t[1:]
+        c = "" if t == "help" or t == "start" else what(t)
+        if c == "": say(owner, names())
+        else:
+            print time("%H:%M") + " " + t
+            write(home + "/run", c + "\n")
+            if not say(owner, output("timeout 30 sh {home}/run 2>&1 < /dev/null | head -c 3000")): say(owner, "(what it printed is no text)")
+
+run("umask 077; chmod 700 " + home)
+try:
+    if arg(1) == "setup": setup()
+    elif arg(1) == "list": print names()
+    elif arg(1) == "say" and args() > 1:
+        if owner == "": raise "not set up yet: telegram setup"
+        t = arg(2)
+        for i in range(3, args() + 1): t += " " + arg(i)
+        if not say(owner, t): raise "it did not get through"
+    elif args() == 0: serve()
+    else: print "usage: telegram [setup | list | say TEXT]"
+except e:
+    print "telegram: " + e
+    stop 1

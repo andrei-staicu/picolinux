@@ -117,11 +117,13 @@ int kill_main(int c, char **v)
 	return ret;
 }
 struct match { char **names; int n, sig, part, print, hits, list; };
+static int __attribute__((noinline)) called(int pid, char *b, u32 n)	/* how it was called, without the folders: programs in PicoLyne and C that are run from their text have another name for the kernel */
+{ char *s; if (procfile(pid, "cmdline", b, n) <= 0) return 0; for (s = b; *s; s++) if (*s == '/') memmove(b, s + 1, strlen(s + 1) + 1), s = b - 1; return b[0]; }
 static int match1(struct proc *p, void *a)
 {
 	struct match *m = a; int i; if (p->pid == sys(NR_getpid)) return 0;
-	for (i = 0; i < m->n; i++) if (m->part ? strstr(p->name, m->names[i]) != NULL : !strcmp(p->name, m->names[i])) {
-		if (m->print) { pf(m->part ? "%d" : m->hits ? " %d" : "%d", p->pid); if (m->list) pf(" %s", p->name); if (m->part) pc('\n'); } else sys(NR_kill, p->pid, m->sig);
+	char b[80]; const char *w = called(p->pid, b, sizeof b) ? b : p->name; for (i = 0; i < m->n; i++) if (m->part ? strstr(p->name, m->names[i]) || strstr(w, m->names[i]) : !strcmp(p->name, m->names[i]) || !strcmp(w, m->names[i])) {
+		if (m->print) { pf(m->part ? "%d" : m->hits ? " %d" : "%d", p->pid); if (m->list) pf(" %s", w); if (m->part) pc('\n'); } else sys(NR_kill, p->pid, m->sig);
 		m->hits++; break;
 	}
 	return 0;
@@ -273,10 +275,11 @@ int sleep_main(int c, char **v)
 }
 int timeout_main(int c, char **v)
 {
-	const char *e; u32 ms, t; int pid, st = 0; struct ts a, b; volatile long err = 0; const char *n; if (c < 3) return usage();
+	const char *e; u32 ms, t; int pid, st = 0; struct ts a, b; volatile long err = 0; const char *n; struct termios tt; int all; if (c < 3) return usage();
+	all = !term(0, &tt);	/* what the command has started ends with it; not when it talks to a terminal, where only one group may read the keys */
 	n = whereis(v[2], FB); ms = num(v[1], &e); ms = *e == 'm' ? ms * 60000 : *e == 'h' ? ms * 3600000 : ms * 1000; if (*e == '.') ms += (e[1] - '0') * 100;
-	flush(); sys(NR_clock_gettime, 1, &a); if (!(pid = vfork())) { err = sys(NR_execve, n, v + 2, environ); sys(NR_exit, 127); } if (err) return fail(v[2], err) + 126;
-	while (!sys(NR_wait4, pid, &st, 1, 0)) { sys(NR_clock_gettime, 1, &b); t = (u32)(b.s - a.s) * 1000 + ((int)b.ns - (int)a.ns) / 1000000; if (t >= ms) { sys(NR_kill, pid, t > ms + 2000 ? 9 : 15); if (t > ms + 2100) { sys(NR_wait4, pid, &st, 0, 0); return 124; } } nap(t < 200 ? 10 : 50); }
+	flush(); sys(NR_clock_gettime, 1, &a); if (!(pid = vfork())) { if (all) sys(57, 0, 0), sys(172, 1, 15); err = sys(NR_execve, n, v + 2, environ); sys(NR_exit, 127); } if (err) return fail(v[2], err) + 126;
+	while (!sys(NR_wait4, pid, &st, 1, 0)) { sys(NR_clock_gettime, 1, &b); t = (u32)(b.s - a.s) * 1000 + ((int)b.ns - (int)a.ns) / 1000000; if (t >= ms) { sys(NR_kill, all ? -pid : pid, t > ms + 2000 ? 9 : 15); if (t > ms + 2100) { sys(NR_wait4, pid, &st, 0, 0); return 124; } } nap(t < 200 ? 10 : 50); }
 	return st & 127 ? 124 : st >> 8 & 255;
 }
 static int readtime(const char *s, const char *rule, u32 *t)	/* @N, YYYY-MM-DD[ HH:MM[:SS]], HH:MM[:SS] */

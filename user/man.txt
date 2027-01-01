@@ -258,7 +258,8 @@ ping -c N  N times     -i SECONDS  between two
 wget -O FILE  another name, - for the screen      -q  no words      -k  does not check who the server is
 curl prints what it gets.   -o FILE, -O  into a file     -d TEXT  sends a form; -d @FILE a file     -X METHOD
 -H 'Name: value'  a line for the header     -u NAME:PASSWORD     -i  shows the header     -I  only the header
--f  an error is an error     -L  follows     -s  no words     -k  as above
+-f  an error is an error     -L  follows     -s  no words     -k  as above     -y 60  waits longer for news than 15 seconds
+-K FILE  lines  url = ".."  and  header = "Authorization: Bearer .."  from a file, so that a key is not in the command
 Example: curl -H 'Content-Type: application/json' -d '{"t": 21}' http://192.168.1.5/api
 Eight connections fit at the same time: people over SSH (six at most), web pages, and calls such as this one.
 = mqtt mosquitto_pub mosquitto_sub

@@ -1,0 +1,7 @@
+version 1.0
+text The weather for your city: now and the next six days
+kind home
+start weather
+about Tell it a city once, weather Cluj-Napoca, and then only weather. The data are from Open-Meteo.com, without a key and without an account; the board asks only when you do.
+system 1.15
+bin weather.lyne

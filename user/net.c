@@ -208,6 +208,12 @@ static int say1(int fd, const char *b, u32 n) { return tls_on() ? tls_say(b, n) 
 static void hang(int fd) { tls_close(); sys(NR_close, fd); }
 enum { W_q = 1, W_O = 2 };				/* wget -q -O FILE */
 enum { K_s = 1, K_S = 2, K_f = 4, K_L = 8, K_i = 16, K_I = 32, K_O = 64, K_o = 128, K_X = 256, K_d = 512, K_H = 1024, K_k = 2048, K_v = 4096 };
+/* curl -K FILE: lines  url = ".."  and  header = ".."  as in the real one. What is secret stands there and not in the command, which everybody can see in ps. */
+static char *setting_(char *p, const char *what, char **rest)	/* the next one of them, without its quotes; *rest: where to go on, with the line put together again by then */
+{
+	u32 n = strlen(what); char *e, *q; for (; p && *p; p = *e ? e + 1 : e) { while (*p == ' ' || *p == '\t') p++; for (e = p; *e && *e != '\n'; e++) ; if (strncmp(p, what, n)) continue; q = p + n; while (*q == ' ' || *q == '=') q++; if (*q != '"') continue; p = ++q; while (q < e && *q != '"') q++; *rest = q; return p; } return NULL;
+}
+static u32 quoted_(const char *s) { u32 n = 0; while (s[n] && s[n] != '"' && s[n] != '\n') n++; return n; }
 static char *add(char *p, const char *s) { u32 n = strlen(s); if (p && p + n < scratch + 1000) { memcpy(p, s, n); return p + n; } return NULL; }
 static u32 seconds10(void) { struct ts t; sys(NR_clock_gettime, 1, &t); return (u32)t.s * 10 + (u32)t.ns / 100000000; }
 static void progress(const char *name, u32 got, u32 want, u32 t0)
@@ -219,15 +225,15 @@ static void progress(const char *name, u32 got, u32 want, u32 t0)
 static long body(int fd, const char *p, long n) { static signed char f = -1; long r; if (f < 0) f = isfile(fd); if (f) return tofile(fd, p, n); return !p || (r = sys(NR_write, fd, p, n)) == n ? 0 : r < 0 ? r : -28; }
 int wget_main(int c, char **v)
 {
-	char *const url = scratch + 1024, *b = scratch, *big = NULL, line[8], *h, *p, *q, *path, **args = v + 1; const char *port, *a[5] = { NULL, NULL, NULL, NULL, NULL }, *file = NULL, *name, *method, *data = NULL;
-	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet, typed = 0; long r, n; u32 got, want, t0, last, f;
+	char *const url = scratch + 1024, *b = scratch, *big = NULL, line[8], *h, *p, *q, *path, **args = v + 1; char *conf = NULL, *c1; const char *port, *a[7] = { NULL }, *file = NULL, *name, *method, *data = NULL;
+	int tls, fd, out = 1, hops = 0, code, idle, curl = me[0] == 'c', bar, quiet, typed = 0, patient; long r, n; u32 got, want, t0, last, f;
 	if (c > 2 && v[1][0] != '-') { char *u = v[1]; memmove(v + 1, v + 2, (c - 2) * sizeof *v); v[c - 1] = u; }	/* the address may come first */
-	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kvu:", a) : opts(&c, &v, "qO:k", a);
-	if (c != 1) return usage();
-	if (strlen(v[0]) > 500) return fail(v[0], 36);
-	memcpy(url, v[0], strlen(v[0]) + 1); if (curl) file = a[0], data = a[2]; else file = a[0];
+	f = curl ? opts(&c, &v, "sSfLiIOo:X:d:H:kvu:K:y:", a) : opts(&c, &v, "qO:k", a);
+	if (curl && a[5]) { u32 k; if ((fd = sys(NR_open, a[5], 0, 0)) < 0) return fail(a[5], fd); conf = readall(fd, &k, NULL); sys(NR_close, fd); if (!conf) return fail(a[5], 12); }
+	if (c != 1 && !(conf && !c)) return usage(); { u32 k; const char *u = c ? v[0] : setting_(conf, "url", &c1); if (!u) return bad("the file has no line  url = \"..\""); k = c ? strlen(u) : quoted_(u); if (k > 500) return fail(c ? u : a[5], 36); memcpy(url, u, k); url[k] = 0; }
+	if (curl) file = a[0], data = a[2]; else file = a[0];
 	if (data && *data == '@') { u32 k; fd = data[1] == '-' && !data[2] ? 0 : sys(NR_open, data + 1, 0, 0); if (fd < 0) return fail(data + 1, fd); if (!(data = readall(fd, &k, NULL))) return fail("-d", 12); if (fd) sys(NR_close, fd); }
-	method = curl && a[1] ? a[1] : curl && f & K_I ? "HEAD" : data ? "POST" : "GET"; quiet = curl ? f & K_s : f & W_q;
+	method = curl && a[1] ? a[1] : curl && f & K_I ? "HEAD" : data ? "POST" : "GET"; quiet = curl ? f & K_s : f & W_q; patient = curl && a[6] ? (int)num(a[6], NULL) * 5 : 75;	/* so many looks of 0.2 s without news */
 again:
 	b = scratch; h = url; port = "80"; got = want = 0;
 	if ((tls = !strncmp(h, "https://", 8))) h += 8, port = "443";
@@ -237,6 +243,7 @@ again:
 	p = add(add(b, method), " /"); if (path) { if ((q = strchr(path + 1, '#'))) *q = 0; p = add(p, path + 1); }
 	p = add(add(add(p, " HTTP/1.0\r\nHost: "), h), curl ? "\r\nUser-Agent: curl/8 (PicoLinux)\r\nAccept: */*\r\nConnection: close\r\n" : "\r\nUser-Agent: Wget (PicoLinux)\r\nAccept: */*\r\nConnection: close\r\n");
 	for (char **x = args; curl && x < v; x++) if (!strcmp(x[0], "-H")) { p = add(add(p, x[1]), "\r\n"); if (strstr(x[1], "ontent-")) typed = 1; }
+	for (c1 = conf; p && (c1 = setting_(c1, "header", &q)); c1 = q) { u32 k = quoted_(c1); if (p + k + 3 > scratch + 1000) { p = NULL; break; } if (k > 7 && (!strncmp(c1, "Content-", 8) || !strncmp(c1, "content-", 8))) typed = 1; memcpy(p, c1, k); p = add(p + k, "\r\n"); }	/* a[4] and conf: for the first server only */
 	if (a[4]) { char o[140]; u32 l = strlen(a[4]); if (l > 100) return usage(); to64(o, (const u8 *)a[4], l); p = add(add(add(p, "Authorization: Basic "), o), "\r\n"); }
 	if (data) { char d[12], *e = d + 11; u32 x = strlen(data); *e = 0; do *--e = '0' + x % 10; while (x /= 10); p = add(add(add(p, typed ? "Content-Length: " : "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: "), e), "\r\n"); }
 	if (!(p = add(p, "\r\n"))) return bad("the request is too long");
@@ -245,7 +252,7 @@ again:
 	  if ((fd = dial(host, port, line)) < 0) return fail(host, fd) + 3;
 	  if (tls && tls_open(fd, line, host, !(f & (curl ? K_k : 4)))) { sys(NR_close, fd); bad(tls_why()); return curl ? 60 : 5; }
 	  if (say1(fd, b, n) || (data && say1(fd, data, strlen(data)))) return fail(host, 32); }
-	for (n = 0, idle = 0, q = NULL; !q && idle < 75; ) {
+	for (n = 0, idle = 0, q = NULL; !q && idle < patient; ) {
 		if (n == 1000) { if (!big) big = (char *)sys(NR_mmap2, 0, 12288, 3, 0x22, -1, 0); if (BADPTR(big)) break; memcpy(b = big, scratch, n); }	/* some servers have a lot to say before the page */
 		if ((r = hear1(fd, b + n, (b == scratch ? 1000 : 12000) - n, line)) < 0 || n == 12000) break;
 		idle = r ? 0 : idle + 1; n += r; b[n] = 0; q = strstr(n - r > 3 ? b + n - r - 3 : b, "\r\n\r\n");
@@ -258,20 +265,20 @@ again:
 		if (code / 100 == 3 && hops < 5 && (!curl || f & K_L) && !strncmp(p + 1, "ocation: ", 9)) {
 			char *e = p + 10; for (r = 0; e[r] && e[r] != '\r' && r < 500; r++) ;
 			hang(fd); hops++; e[r] = 0;
-			{ u32 k = path ? path - url : strlen(url); if (e[0] != '/' && (strncmp(e, url, k) || (e[k] && e[k] != '/'))) a[4] = NULL; }	/* -u is for the first server only */
+			{ u32 k = path ? path - url : strlen(url); if (e[0] != '/' && (strncmp(e, url, k) || (e[k] && e[k] != '/'))) a[4] = NULL, conf = NULL; }	/* -u is for the first server only */
 			if (e[0] == '/') { n = path ? path - url : (long)strlen(url); if (n + r > 500) return fail(e, 36); memcpy(url + n, e, r + 1); } else memcpy(url, e, r + 1);
 			if (!quiet && !curl) { flush(); ofd = 2; pf("Location: %s\n", url); flush(); ofd = 1; }
 			goto again;
 		}
 	}
 	name = file; if (!name && (!curl || f & K_O)) { char *e;	/* the name comes from the address that was asked for, not from where the server sent us */
-		memcpy(url, v[0], strlen(v[0]) + 1); e = strstr(url, "://"); e = e ? e + 3 : url; path = strchr(e, '/'); e = path ? path + 1 : e; if ((p = strchr(e, '?'))) *p = 0; for (name = p = e; path && *p; p++) if (*p == '/') name = p + 1; if (!path || !*name) name = "index.html"; }
+		if (c) memcpy(url, v[0], strlen(v[0]) + 1); e = strstr(url, "://"); e = e ? e + 3 : url; path = strchr(e, '/'); e = path ? path + 1 : e; if ((p = strchr(e, '?'))) *p = 0; for (name = p = e; path && *p; p++) if (*p == '/') name = p + 1; if (!path || !*name) name = "index.html"; }
 	if (curl ? code >= 400 && f & K_f : code != 200 && code != 206) { if ((p = strchr(b, '\r'))) *p = 0; hang(fd); flush(); ofd = 2; pf("%s: the server answered %s\n", me, b + 9); flush(); ofd = 1; return curl ? 22 : 8; }
 	if (curl && f & (K_i | K_I)) { ps(b); ps("\r\n\r\n"); flush(); if (f & K_I) { hang(fd); return 0; } }
 	if (name && !(name[0] == '-' && !name[1]) && (out = sys(NR_open, name, 01101, 0644)) < 0) { hang(fd); return fail(name, out); }
 	bar = !quiet && out != 1 && term(2, NULL);
 	t0 = last = seconds10();
-	for (p = q, r = b + n - q, idle = 0, b = scratch; r >= 0 && idle < 75 && !(want && got >= want); p = b, r = hear1(fd, b, 1000, line)) {
+	for (p = q, r = b + n - q, idle = 0, b = scratch; r >= 0 && idle < patient && !(want && got >= want); p = b, r = hear1(fd, b, 1000, line)) {
 		idle = r ? 0 : idle + 1; got += r; if (r && (n = body(out, p, r))) { fail(out == 1 ? "standard output" : name, n); hang(fd); return 3; }
 		if (bar && seconds10() - last >= 5) last = seconds10(), progress(name, got, want, t0);
 	}

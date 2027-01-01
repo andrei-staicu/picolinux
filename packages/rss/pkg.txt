@@ -1,0 +1,8 @@
+version 1.0
+text Headlines from the pages that you like: RSS and Atom in the terminal
+kind web
+start rss list
+about rss add NAME ADDRESS keeps a feed, rss shows what is new in all of them, rss NAME 3 tells more about the third. Feeds may be long: only one entry is in memory at a time.
+system 1.15
+bin rss.sh
+bin rssio.c as rssio
