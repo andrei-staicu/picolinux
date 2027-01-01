@@ -5,6 +5,10 @@
 #   name = menu.ask("Your name")                                         a line of text, "" for nothing
 # Arrows move, Enter takes, a letter goes to the next line that begins with it. A list may be longer than the screen.
 
+def gone(i):                    # the screen as it was before
+    leave()
+    return i
+
 def choose(title, lines):
     at = 0
     top = 0
@@ -14,13 +18,13 @@ def choose(title, lines):
         if at >= top + room: top = at - room + 1
         clear()
         draw(1, 0, title[:max(width() - 2, 0)], "bold")
-        for k in range(top, min(top + room, len(lines))):
-            t = (" " + lines[k] + " ")[:max(width() - 2, 0)]
-            draw(1, 2 + k - top, t, "reverse" if k == at else "")
+        for i in range(top, min(top + room, len(lines))):
+            t = (" " + lines[i] + " ")[:max(width() - 2, 0)]
+            draw(1, 2 + i - top, t, "reverse" if i == at else "")
         if len(lines) > room: draw(1, height() - 1, "{at + 1} of {len(lines)}", "grey")
         k = key(-1)
-        if k == "esc" or k == "q" or len(lines) == 0: return -1
-        if k == "enter": return at
+        if k == "esc" or k == "q" or len(lines) == 0: return gone(-1)
+        if k == "enter": return gone(at)
         if k == "up": at = (at - 1) % len(lines)
         elif k == "down": at = (at + 1) % len(lines)
         elif k == "pageup": at = max(at - room, 0)
@@ -38,7 +42,5 @@ def yes(question):
     return choose(question, ["no", "yes"]) == 1
 
 def ask(question):
-    clear()
-    draw(1, 0, question, "bold")
-    draw(1, 2, "")
+    print question
     return input("> ").strip()
