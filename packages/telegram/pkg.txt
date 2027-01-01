@@ -1,7 +1,7 @@
-version 1.0
+version 1.1
 text The board in a chat of Telegram: it does what stands in your list, and only for you
 kind home
-start telegram list
+start telegram
 about Ask the board for its temperature or switch its light from your telephone. telegram setup wants the token of a bot and learns who you are. Everybody else gets no answer, and what is typed never becomes part of a command.
 system 1.15
 bin telegram.lyne

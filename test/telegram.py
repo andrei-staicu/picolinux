@@ -20,7 +20,7 @@ def answer(q):
         if r or time.time() > end: return 200, 'application/json', json.dumps({'ok': True, 'result': r})
         time.sleep(.1)
 serve(8099, answer); on('rm -rf ~/.telegram; killall telegram 2> /dev/null'); install('telegram')
-ok('not set up', (on('telegram').strip(), on('telegram list').strip()), ('telegram: not set up yet: telegram setup', 'telegram: there is no list yet: telegram setup')); on(f'mkdir -p ~/.telegram; echo http://{HOST}:8099 > ~/.telegram/server')
+ok('not set up', ('@BotFather' in on('telegram'), on('telegram list').strip()), (True, 'telegram: there is no list yet: telegram setup')); on(f'mkdir -p ~/.telegram; echo http://{HOST}:8099 > ~/.telegram/server')
 ok('a text that is no token', [on('telegram setup', t + '\n').strip().endswith('this is no token') for t in ('hello', '123:abc"; reboot #xxxxxxxx', '')], [True] * 3); ok('a token that Telegram does not know', 'does not know this token' in on('telegram setup', TOKEN[:-1] + 'X\n'))
 # the code: only the right one, only in a private chat
 import subprocess; r = subprocess.Popen(SH + ['telegram setup'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0); message(YOU, 'an old message'); r.stdin.write((TOKEN + '\n').encode()); out = ''

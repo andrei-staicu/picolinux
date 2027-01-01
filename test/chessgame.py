@@ -24,10 +24,24 @@ ok('longest over the time, ms', slowest, lambda x: x < (60 if B else 40))
 for fen, ms, best in (('6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1', 400, ('a1a8',)), ('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 400, ('h5f7',)), ('kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1', 3000, ('a1a6',)), ('3k4/8/3K4/8/8/8/8/5R2 w - - 0 1', 400, ('f1f8',)), ('4k3/8/8/3q4/8/4N3/8/4K3 w - - 0 1', 400, ('e3d5',))): ok(f'finds {best[0]}', out(f'play {ms} 1 "{fen}"')[0].split()[0], lambda m: m in best)
 q = 1.2 if B else .25; screen = lambda p, i=-1: p.at[i]; w = .6 if B else .15
 p = Play(cmd('1'), [DOWN * 0 + LEFT * 0 + '\r', UP * 2 + '\r', 1.5, 'x', w, 'u', 't', 'q'], 60, 20, quiet=w, limit=90); s = p.at
-glyphs = lambda l: [c for c in l if c in '♟♞♝♜♛♚']
+glyphs = lambda l: [c for c in l if c in 'PNBRQK']
 ok('the screen at the start', (len(glyphs(s[0][1])), s[0][1].split()[0], s[0][9].split(), 'White moves' in s[0][11]), (8, '8', list('abcdefgh'), True))
-ok('e2e4 is there, and an answer', (s[2][5][3 + 4 * 3 + 1], ' deep, ' in s[2][12], 'White moves' in s[2][11]), ('♟', True, True)); ok('u takes both back', (glyphs(s[3][7]), glyphs(s[3][5]), glyphs(s[3][2])), (['♟'] * 8, [], ['♟'] * 8)); ok('t turns it, q leaves', (s[4][9].split(), p.code), (list('hgfedcba'), 0))
+ok('e2e4 is there, and an answer', (s[2][5][3 + 4 * 3 + 1], ' deep, ' in s[2][12], 'White moves' in s[2][11]), ('P', True, True)); ok('u takes both back', (glyphs(s[3][7]), glyphs(s[3][5]), glyphs(s[3][2])), (['P'] * 8, [], ['P'] * 8)); ok('t turns it, q leaves', (s[4][9].split(), p.code), (list('hgfedcba'), 0))
 p = Play(cmd('1'), ['\r', UP * 3 + '\r', 'q'], 60, 20, quiet=w); ok('e2e5 is not allowed', (glyphs(p.at[1][4]), 'White moves' in p.at[1][11]), ([], True))
 p = Play(cmd('1 black'), [1, 'x', 'q'], 60, 20, quiet=1); ok('black: the board begins', 'Black moves' in p.at[0][11] and ' deep, ' in p.at[0][12] and p.at[0][9].split()[0] == 'h'); ok('a wrong word', out('king'), ['usage: chess [1 to 6] [black]'])
+import re; ART = {p: [int(x, 16) for x in l.split(', ')] for p, l in zip('.PNBRQK', re.findall(r'\{ ((?:0x\w+(?:, )?){6}|0) \}', open(D + '/packages/chess/chess.c').read().split('art[][6]')[1].split(';')[0])) if p != '.'}; Q = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█'
+def pictures(p):       # what stands on the large board, read back from its points; upper case is white
+    o = ''
+    for r in range(8):
+        for f in range(8):
+            v = [0] * 6
+            for y in range(3):
+                for x in range(6): k = Q.index(p.term.buffer[r * 3 + y][3 + f * 6 + x].data); v[2 * y] |= (k & 3) << 2 * x; v[2 * y + 1] |= (k >> 2) << 2 * x
+            n = next((a for a in ART if ART[a] == v), '.' if not any(v) else '?'); o += n if p.term.buffer[r * 3 + 2][5 + f * 6].fg == 'ffffff' or n == '.' else n.lower()
+        o += '/'
+    return o
+p = Play(cmd('1'), ['x'], 80, 30, quiet=w, first=20, end=.3); ok('a large window: pictures', (pictures(p), 'White moves' in p.lines()[25]), ('rnbqkbnr/pppppppp/' + '......../' * 4 + 'PPPPPPPP/RNBQKBNR/', True))
+p = Play(cmd('1'), [(54, 28), (53, 28), 'q'], 60, 20, quiet=w); ok('from letters to pictures and back with the size of the window: nothing is broken', p.code, 0)
+ok('only letters and blocks, no chess signs, which many fonts do not have', any(0x2654 <= ord(c) <= 0x265f for c in p.raw.decode()), False)
 p = Play(cmd('1'), ['\x03'], 60, 20); ok('Ctrl-C', p.raw.endswith(b'\x1b[?1049l') and p.code in (0, -2, 130, 2))
 done(*(['/tmp/chess'] if B else []))

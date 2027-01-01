@@ -78,6 +78,9 @@ def names():
     return t
 
 def setup():
+    print "The board gets a bot of its own in Telegram. Once:"
+    print " 1. In Telegram, write /newbot to @BotFather and answer its two questions: a name, and a name that ends in bot."
+    print " 2. It gives you a token, like 123456:ABC-def. Put it here. It stays on this board."
     token = input("Token from @BotFather: ").strip()
     addresses(token)
     a = ask("me", "{chr(123)}{chr(125)}", 15)
@@ -101,14 +104,13 @@ def setup():
             write(home + "/owner", who + "\n")
             run("chmod 600 " + home + "/owner")
             say(who, "Hello. " + "I listen to you only.")
-            print "It listens to you only, number " + who + ". Commands: " + home + "/commands. Now: telegram"
+            print "It listens to you only, number " + who + ". Commands: " + home + "/commands. Now type: telegram"
             return
         tries += 1
         print "another number came; wait"
     raise "the number did not come"
 
 def serve():
-    if owner == "": raise "not set up yet: telegram setup"
     after = newest()
     strangers = 0
     print names()
@@ -142,6 +144,7 @@ try:
         t = arg(2)
         for i in range(3, args() + 1): t += " " + arg(i)
         if not say(owner, t): raise "it did not get through"
+    elif args() == 0 and owner == "": setup()
     elif args() == 0: serve()
     else: print "usage: telegram [setup | list | say TEXT]"
 except e:
