@@ -18,17 +18,15 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
 
-## New in 1.14
+## New in 1.15
 
-**A store.** Type `store`, or open it on the desktop: Enter installs a package and then opens it. [See all packages](https://andrei-staicu.github.io/picolinux/store.html).
+**One command for a new version.** `update` looks for one, tells what it brings, asks, and installs it. The board never looks by itself.
 
-![The store](docs/store.png)
+**Games and chats in the [store](https://andrei-staicu.github.io/picolinux/store.html).** `tetris`, `2048`, `mines`, `chess`, `chip8` with ten games, and `adventure`, which plays text adventures; `ask` for questions to an AI model, `telegram` to reach the board from the phone, `weather`, `rss`, `irc`.
 
-**Pictures in the terminal.** In the browser WebLyne every ▣ is a picture that Enter shows; `view` does it for files. Both were recorded on the real board.
+![Four of the games](docs/games.png)
 
-![Pictures in the terminal](docs/pictures.png)
-
-**A language model on the board**, small enough to tell simple stories without a network: the package [`story`](packages/story). **Large PicoLyne programs** compile, up to some 960 lines. **`news`** tells what an update brought, and **`logbook`** writes down how the board is, when you turn it on. [Everything about 1.14](https://github.com/andrei-staicu/picolinux/releases/tag/v1.14).
+**Calendar, Calculator and Notes** on the desktop. **PicoLyne fills the terminal**: `draw`, `box` and `key`, and modules from the store. **Packages of your own** begin with `pkg new` ([step by step](docs/your-app.md)). [What every version brought](https://andrei-staicu.github.io/picolinux/news.html).
 
 ## What it looks like
 
@@ -254,6 +252,14 @@ The store is an application of the desktop, too. [All packages on one page](http
 
 The packages come from this project's own list. The list is signed with an Ed25519 key, and holds the SHA-256 of every package, so neither the server nor the network has to be trusted. A power cut during an installation leaves the package either complete or not there. For packages of your own, `tools/mkrepo.py` makes such a list, out of programs in C, C++, Rust, PicoLyne or shell: a folder of files for any web server. Two lines in `/etc/pkg.conf` then name its address and its key instead.
 
+### Questions to a language model, and a chat with the board
+    pkg install ask telegram
+    ask setup                             # the address, the model and, when it needs one, your key
+    ask what is a fuse for; dmesg | ask "what is wrong?"
+    telegram setup                        # wants the token of a bot of yours, and learns who you are
+
+`ask` talks to Ollama, LM Studio or llama.cpp on a computer of yours, or to a service in the internet. The model runs there, not on the board, so think about what you send. The Telegram bot does only what stands in your list, and only for you. Key and token stay on the board, in files that only you can read.
+
 ### A new version of the system
     update                                                # looks for a new version, tells what it brings, asks, and installs it
     update -n                                             # only looks; `update -y` does not ask
@@ -305,7 +311,7 @@ In the image `picolinux-desktop.uf2`; the plain one needs 80 KB less. Type `desk
 
 It is dark; `F9`, Settings or `desktop -l` make it [light](docs/desktop-light.png), and `-d` dark again. The choice stays, for each user in `~/.desktop`, together with the wallpaper. The raspberry is drawn by `tools/raspberry.py`; it needs 80 x 24 characters, and is left out in a smaller terminal.
 
-There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne, plots, the store and the news. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
+There are a terminal, files, an editor, a monitor, the pins, pictures (PGM, PPM), CodeLyne, settings, WebLyne, plots, the store, the news, a calendar (or a click on the clock), a calculator and notes. At most eight windows and four terminals are open at the same time. Some terminal programs keep the mouse for themselves with Shift or Option: that is how text is selected and copied. Shift-PageUp shows the older lines of a terminal. The mouse marks text in a terminal and copies it at once, for the editors and for other terminals of the desktop.
 
 **CodeLyne** is for programming in PicoLyne, C and shell: files and examples at the left, up to four files open. `F5` saves, compiles and runs; the output is below, takes input and stays there until `Esc`. When the compiler complains, the line is marked.
 
@@ -431,6 +437,9 @@ Tests need [rp2350js](https://github.com/c1570/rp2350js) with `test/rp2350js.pat
     test/update-cut.sh OLD.uf2 NEW.up NEW.bin            # power cuts while the system is renewed; mtd-utils
     test/update.py [build/picolinux-desktop] [OLD.uf2]    # `update` from the question to the new system: wrong lists, a bad network, little room
     test/pkg-new.sh test/dev/dev ssh; test/your-app.sh   # `pkg new` and `pkg make`; the steps of docs/your-app.md, on a board from `dev boot`
+    test/games.py; test/chessgame.py; test/chip8.py; test/adventure.py; test/modules.py; test/desk.py    # the packages and the windows; `board` behind it: on a board from `dev boot`
+    test/ask.py; test/telegram.py; test/news.py          # the packages that talk to servers, with servers made up here, on a board from `dev boot`
+    test/newspage.py                                    # the page with the news, in a browser
     test/command-names.sh                               # commands whose function has an underscore in its name, in a copy of the sources
     test/update-sign.sh OLD.uf2 NEW.up NEW.bin           # which files a board with a key takes; mtd-utils
     test/own-net.sh build/picolinux.uf2                  # the board as an access point, with a guest

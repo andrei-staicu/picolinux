@@ -219,7 +219,7 @@ update              fetches the list of packages and checks its signature
 search [TEXT]       what there is          install NAME..   with what it needs; also a FILE.tgz
 remove NAME..       list                   upgrade [-y]     newer versions of what is installed, then of the system itself
 files NAME          what belongs to it     --force          replaces files of others
-new NAME [c | sh]   a folder to begin a package of your own in; the program is in PicoLyne, C or shell
+new NAME [c|sh|lib] a folder to begin a package of your own in: a program in PicoLyne, C or shell, or a module for import
 make NAME           packs that folder: NAME-1.0.tgz, for pkg install. pkg.txt in it says what belongs to the package
 `store` shows the same on the whole screen. Files go to /usr/local. When the power fails in the middle, the next pkg
 finishes the work. The packages come from the project's list; a line "repo ADDRESS" and a line "key .." in /etc/pkg.conf
@@ -374,6 +374,7 @@ C99 without 64-bit integers and bit fields; <pico.h> has the pins. /usr/share/ex
 = picolyne
 picolyne FILE.lyne    runs it     -o NAME  makes a command of it, to keep in /usr/local/bin
 A script with #!/bin/picolyne in its first line and chmod +x is a command too.
+Modules for import come from the store: pkg search module
 = update
 update               looks for a new version, tells what it brings, asks, fetches it and puts it in place of this one
 update -n            only looks           update -y            does not ask

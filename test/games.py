@@ -6,7 +6,7 @@ D = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); B = sys.argv[1]
 for g in ('tetris', '2048', 'mines'):
     if B: subprocess.run([x for x in BOARD if x != '-tt'] + [f'cat > /tmp/{g}'], stdin=open(f'{D}/packages/{g}/{g}.lyne'), check=True); subprocess.run([x for x in BOARD if x != '-tt'] + [f'chmod 755 /tmp/{g}'], check=True)
     else: shutil.copy(f'{D}/packages/{g}/{g}.lyne', f'{sys.argv[2]}/tmp/{g}'); os.chmod(f'{sys.argv[2]}/tmp/{g}', 0o755)
-def play(cmd, keys, W=80, H=24, **k): return Play(BOARD + ['/tmp/' + cmd] if B else [sys.argv[1], '-c', 'picolyne /tmp/' + cmd], keys, W, H, slow, limit=400, **k)
+def play(cmd, keys, W=80, H=24, **k): return Play(BOARD + ['/tmp/' + cmd] if B else [sys.argv[1], '-c', 'picolyne /tmp/' + cmd], keys, W, H, slow, first=30, limit=400, **k)
 class Random:       # rand() of the library
     def __init__(r, n): r.s = 2 if n == 1 else n
     def __call__(r, a, b): r.s = (r.s * 1103515245 + 12345) & 0xffffffff; return a + (((r.s >> 1) ^ (r.s >> 16)) & 0x7fffffff) % (b - a + 1)

@@ -1,0 +1,44 @@
+# menu: lets people choose, in the terminal. For your own programs: pkg install menu
+#   import menu
+#   i = menu.choose("What do you like?", ["tea", "coffee", "water"])     the number of the line, -1 for Esc or q
+#   if menu.yes("Delete it?"): ..
+#   name = menu.ask("Your name")                                         a line of text, "" for nothing
+# Arrows move, Enter takes, a letter goes to the next line that begins with it. A list may be longer than the screen.
+
+def choose(title, lines):
+    at = 0
+    top = 0
+    while true:
+        room = max(height() - 4, 1)
+        if at < top: top = at
+        if at >= top + room: top = at - room + 1
+        clear()
+        draw(1, 0, title[:max(width() - 2, 0)], "bold")
+        for k in range(top, min(top + room, len(lines))):
+            t = (" " + lines[k] + " ")[:max(width() - 2, 0)]
+            draw(1, 2 + k - top, t, "reverse" if k == at else "")
+        if len(lines) > room: draw(1, height() - 1, "{at + 1} of {len(lines)}", "grey")
+        k = key(-1)
+        if k == "esc" or k == "q" or len(lines) == 0: return -1
+        if k == "enter": return at
+        if k == "up": at = (at - 1) % len(lines)
+        elif k == "down": at = (at + 1) % len(lines)
+        elif k == "pageup": at = max(at - room, 0)
+        elif k == "pagedown": at = min(at + room, len(lines) - 1)
+        elif k == "home": at = 0
+        elif k == "end": at = len(lines) - 1
+        elif len(k) == 1:
+            for n in range(1, len(lines) + 1):
+                i = (at + n) % len(lines)
+                if lines[i].lower().startswith(k.lower()):
+                    at = i
+                    break
+
+def yes(question):
+    return choose(question, ["no", "yes"]) == 1
+
+def ask(question):
+    clear()
+    draw(1, 0, question, "bold")
+    draw(1, 2, "")
+    return input("> ").strip()

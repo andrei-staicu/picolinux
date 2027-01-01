@@ -16,6 +16,14 @@ pkg.txt"
 	ok "$k: removed" "$(run "pkg remove my-$k; ls /usr/local/bin | grep -c my-")" "my-$k removed
 0"
 done
+ok "a module: begun, packed, installed, imported, removed" "$(run 'pkg new good_day lib > /dev/null; pkg make good_day | sed "s/: [0-9]* bytes//"; pkg install good_day-1.0.tgz | cut -d";" -f1; printf "import good_day\nprint good_day.hello(\"Ana\")\n" > m.lyne; picolyne m.lyne; pkg remove good_day; picolyne m.lyne 2>&1 | head -1 | grep -o "there is no good_day.lyne\|pkg install good_day"')" "good_day-1.0.tgz. pkg install good_day-1.0.tgz
+good_day 1.0 installed
+Hello, Ana, from good_day!
+good_day removed
+there is no good_day.lyne
+pkg install good_day"
+ok "a module that cannot be imported, or does not compile" "$(run 'pkg new my-mod lib; pkg new mod2 lib > /dev/null; echo "def (" > mod2/mod2.lyne; pkg make mod2 2>&1 > /dev/null | tail -1; rm -rf mod2')" "pkg: my-mod: import needs a name of letters, digits and _
+pkg: mod2.lyne does not compile"
 python3 "$D/tools/mkrepo.py" key $W/key > /dev/null; ok "the same folders make a repository on a computer" "$(python3 "$D/tools/mkrepo.py" build $W/in $W/out $W/key | grep -c 'tgz: ')" 3
 ok "a new version over the old" "$(run "pkg make my-sh > /dev/null; pkg install my-sh-1.0.tgz > /dev/null; sed -i 's/Hello/Bye/' my-sh/my-sh.sh; sed -i 's/^version.*/version 1.1/' my-sh/pkg.txt; pkg make my-sh > /dev/null; pkg install my-sh-1.1.tgz | cut -d';' -f1; my-sh; pkg remove my-sh")" "my-sh 1.1 installed
 Bye, you, from my-sh!
@@ -31,7 +39,7 @@ ok "from inside the folder" "$(run 'cd full && pkg make . | cut -d: -f1')" "full
 for x in "" ../up a/b -x .hidden 'a b' 'a;id' '$(id)' "$(printf 'x%.0s' $(seq 32))" picolinux-x ls; do ok "the name '$x' is refused" "$(run "pkg new '$x' > /dev/null 2>&1; echo \$?; ls -d /root/up x* pico* 2>/dev/null")" 1; done
 ok "31 letters are a name" "$(run "pkg new $(printf 'y%.0s' $(seq 31)) > /dev/null; echo \$?")" 0
 ok "nothing is written over" "$(run 'pkg new full')" "pkg: full is here already"
-ok "another language" "$(run 'pkg new z rust; ls -d z' | head -1)" "pkg: rust: lyne, c or sh"
+ok "another language" "$(run 'pkg new z rust; ls -d z' | head -1)" "pkg: rust: lyne, c, sh or lib"
 ok "sh -n reads and does not run" "$(run 'printf "touch ran\necho \$(touch ran)\nf() { touch ran; }\nfor i in 1 2; do touch ran; done\ncat <<X\n\$(touch ran)\nX\ntouch ran &\n" > s; sh -n s; echo $?; ls ran 2> /dev/null; sh -nc "if"; echo $?; sh -n -c "touch ran | cat"; echo $?; ls ran 2> /dev/null; echo end')" "0
 sh: syntax error near ''
 2

@@ -1,0 +1,6 @@
+version 1.0
+text A PicoLyne module: tables in the terminal, and files with commas (CSV)
+kind tool
+about For your own programs: import table, then table.show(rows), table.parse(text) and table.csv(rows). Quotes, commas inside of them and letters with accents are all right.
+system 1.15
+file table.lyne share/lyne/table.lyne

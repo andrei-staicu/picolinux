@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>News of PicoLinux</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="The versions of PicoLinux and what each one brought."><link rel="icon" href="logo/icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Jersey;src:url(site/jersey.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Figtree;src:url(site/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+@font-face{font-family:Mono;src:url(site/mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+:root{color-scheme:light;--berry:#c4004f;--deep:#8f0040;--plum:#3a0d24;--blush:#ffdbe7;--leaf:#0a7f52;--mint:#7df0b3;--beak:#ffb12b}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:#fff;color:var(--plum);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Jersey,system-ui,sans-serif;font-weight:400;line-height:.95;margin:0;text-wrap:balance}
+h2{font-size:clamp(42px,5.6vw,66px)}h3{font-size:20px;line-height:1.3;margin:0}p{margin:0;max-width:62ch}a{color:inherit}
+img,video{display:block;max-width:100%;height:auto}code,pre{font-family:Mono,ui-monospace,monospace;font-size:.88em}
+.in{max-width:1180px;margin:auto;padding-inline:24px}section{padding-block:clamp(64px,9vw,112px)}
+:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>
+header{background:var(--berry);color:#fff}nav{display:flex;align-items:center;gap:8px 28px;padding-block:20px;flex-wrap:wrap}nav a{text-decoration:none;font-weight:600;padding-block:10px}nav a:hover{text-decoration:underline;text-underline-offset:5px}
+nav .brand{display:flex;align-items:center;gap:12px;font:400 38px/1 Jersey;margin-right:auto}nav .brand img{width:44px}
+h1{font-size:clamp(56px,8vw,100px)}.lead{padding-block:clamp(20px,4vw,48px) clamp(40px,5vw,64px)}.lead p{margin-top:20px;font-size:20px}.lead code{background:var(--plum);padding:4px 10px;border-radius:4px}
+main{padding-block:clamp(40px,6vw,72px)}article{display:grid;grid-template-columns:220px 1fr;gap:12px 40px;padding-block:36px;border-top:2px solid var(--blush)}article:first-of-type{border:0;padding-top:0}
+article h2{font-size:clamp(36px,4vw,48px);color:var(--berry)}article time{display:block;margin-top:8px;font-size:15px}article ul{margin:0;padding-left:20px;max-width:68ch}article li+li{margin-top:10px}article li::marker{color:var(--berry)}
+article code{background:var(--blush);padding:2px 7px;border-radius:4px;overflow-wrap:anywhere}article .more{margin-top:18px}article .new{display:inline-block;margin-top:12px;background:var(--mint);padding:2px 10px;border-radius:5px;font-weight:600;font-size:15px}
+#say{font-size:18px}#say:empty{display:none}#say+article{margin-top:28px}footer{background:var(--plum);color:var(--blush);padding-block:36px;font-size:15px}
+@media(max-width:700px){article{grid-template-columns:1fr}}
+</style></head><body>
+<header><div class="in"><nav><a class="brand" href="./"><img src="logo/symbol.svg" alt="">PicoLinux</a><a href="./#install">Install</a><a href="store.html">Store</a><a href="https://github.com/andrei-staicu/picolinux#readme">Manual</a><a href="https://github.com/andrei-staicu/picolinux">Code</a></nav>
+<div class="lead"><h1>News</h1><p>Every version, and what it brought. On the board, <code>news</code> shows the same list, and from 1.15 on <code>update</code> brings the next version.</p></div></div></header>
+<main class="in" id="list"><p id="say" role="status">Asking GitHub for the versions.</p><noscript><p>The list comes from GitHub with JavaScript. <a href="https://github.com/andrei-staicu/picolinux/releases">All versions on GitHub</a></p></noscript></main>
+<footer><div class="in"><p>This page reads the <a href="https://github.com/andrei-staicu/picolinux/releases">versions published on GitHub</a> and the <a href="https://github.com/andrei-staicu/picolinux/blob/main/user/share/news.txt">list of news</a> in the sources each time it is opened.</p></div></footer>
+<script>
+// Nothing here has to be changed for a new version: the release on GitHub gives the date, user/share/news.txt of main gives the text.
+const REPO = 'andrei-staicu/picolinux', WEB = 'https://github.com/' + REPO + '/releases', list = document.getElementById('list'), say = document.getElementById('say');
+const el = (tag, text, to) => { const e = document.createElement(tag); if (text) e.textContent = text; if (to) to.append(e); return e; };
+const get = async (url, how) => { const r = await fetch(url); if (!r.ok) throw r.status; return r[how](); };
+function news(text) {           // "= VERSION", then a line with "- " for each thing
+  const all = new Map(); let now;
+  for (const l of text.split(/\r?\n/)) if (l.startsWith('= ')) all.set(l.slice(2).trim(), now = []); else if (now && l.startsWith('- ')) now.push(l.slice(2)); else if (now && now.length && l.trim()) now[now.length - 1] += ' ' + l.trim();
+  return all;
+}
+function show(version, date, lines, url, first) {
+  const a = el('article', '', list), h = el('div', '', a), b = el('div', '', a); a.id = 'v' + version; el('h2', version, h);
+  if (date) { const t = el('time', new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), h); t.dateTime = date.slice(0, 10); }
+  if (first) el('span', 'Newest', h).className = 'new';
+  if (lines && lines.length) { const u = el('ul', '', b); for (const l of lines) { const i = el('li', '', u); l.split('`').forEach((t, n, p) => n % 2 && n < p.length - 1 ? el('code', t, i) : i.append((n % 2 ? '`' : '') + t)); } }
+  const m = el('p', '', b); m.className = 'more'; el('a', lines && lines.length ? 'Files and details' : 'What it brings, on GitHub', m).href = url;
+}
+(async () => {
+  const [r, t] = await Promise.allSettled([get('https://api.github.com/repos/' + REPO + '/releases?per_page=100', 'json'), get('https://raw.githubusercontent.com/' + REPO + '/main/user/share/news.txt', 'text')]);
+  const text = t.status == 'fulfilled' ? news(t.value) : new Map(), out = r.status == 'fulfilled' && Array.isArray(r.value) ? r.value.filter(v => !v.draft && !v.prerelease) : null;
+  say.textContent = '';
+  if (out) out.sort((a, b) => b.published_at < a.published_at ? -1 : 1).forEach((v, i) => { const n = v.tag_name.replace(/^v/, ''); show(n, v.published_at, text.get(n), WEB + '/tag/' + encodeURIComponent(v.tag_name), !i); });
+  else if (text.size) { say.textContent = 'GitHub did not give the dates this time; the list itself is complete.'; for (const [n, l] of text) show(n, '', l, WEB, false); }
+  else { say.textContent = 'GitHub does not answer now. '; el('a', 'All versions on GitHub', say).href = WEB; }
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+})();
+</script></body></html>

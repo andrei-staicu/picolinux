@@ -1,0 +1,6 @@
+version 1.0
+text A PicoLyne module: lists to choose from, yes or no, and a question
+kind tool
+about For your own programs: import menu, then menu.choose("What?", ["tea", "coffee"]). With arrows, letters and lists longer than the screen.
+system 1.15
+file menu.lyne share/lyne/menu.lyne

@@ -1,0 +1,86 @@
+# table: lines in columns, and files with commas. For your own programs: pkg install table
+#   import table
+#   table.show([["name", "km"], ["Ana", "12"], ["Bogdan", "7.5"]])       columns as wide as they need; numbers stand at the right
+#   rows = table.parse(read("/data/list.csv"))                           CSV, also with "quotes, and commas"
+#   write("/data/list.csv", table.csv(rows))                             the other way
+
+def letters(t):                 # how wide it is: letters of more than one byte count once
+    n = 0
+    for c in t:
+        if ord(c) < 128 or ord(c) > 191: n += 1
+    return n
+
+def lines(rows):                # the same as a list of texts
+    wide = [0]
+    for row in rows:
+        for i in range(len(row)):
+            if i == len(wide): wide.append(0)
+            wide[i] = max(wide[i], letters(row[i]))
+    out = [""]
+    out.clear()
+    for r in range(len(rows)):
+        t = ""
+        for i in range(len(rows[r])):
+            c = rows[r][i]
+            space = " " * (wide[i] - letters(c))
+            if i > 0: t += "  "
+            t += space + c if c.isnumber() else c + space
+        out.append(t.rstrip())
+    return out
+
+def show(rows):
+    first = true
+    for l in lines(rows):
+        print l
+        if first: print "-" * letters(l)
+        first = false
+
+def parse(text):
+    rows = [[""]]
+    rows.clear()
+    row = [""]
+    row.clear()
+    cell = ""
+    inside = false
+    any = false
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if inside:
+            if c == "\"":
+                if i + 1 < n and text[i + 1] == "\"":
+                    cell += c
+                    i += 1
+                else: inside = false
+            else: cell += c
+        elif c == "\"":
+            inside = true
+            any = true
+        elif c == ",":
+            row.append(cell)
+            cell = ""
+            any = true
+        elif c == "\n":
+            if any or cell != "":
+                row.append(cell)
+                rows.append(row)
+            row.clear()
+            cell = ""
+            any = false
+        elif c != "\r": cell += c
+        i += 1
+    if any or cell != "":
+        row.append(cell)
+        rows.append(row)
+    return rows
+
+def csv(rows):
+    out = ""
+    for row in rows:
+        for i in range(len(row)):
+            c = row[i]
+            if "," in c or "\"" in c or "\n" in c: c = "\"" + c.replace("\"", "\"\"") + "\""
+            out += ("," if i > 0 else "") + c
+        out += "\n"
+    return out
