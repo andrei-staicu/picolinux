@@ -30,7 +30,7 @@ article code{background:var(--blush);padding:2px 7px;border-radius:4px;overflow-
 <main class="in" id="list"><p id="say" role="status">Asking GitHub for the versions.</p><noscript><p>The list comes from GitHub with JavaScript. <a href="https://github.com/andrei-staicu/picolinux/releases">All versions on GitHub</a></p></noscript></main>
 <footer><div class="in"><p>This page reads the <a href="https://github.com/andrei-staicu/picolinux/releases">versions published on GitHub</a> and the <a href="https://github.com/andrei-staicu/picolinux/blob/main/user/share/news.txt">list of news</a> in the sources each time it is opened.</p></div></footer>
 <script>
-// Nothing here has to be changed for a new version: the release on GitHub gives the date, user/share/news.txt of main gives the text.
+// In beta the versions are pre-releases on GitHub, so those count. Nothing here has to be changed for a new version: the release on GitHub gives the date, user/share/news.txt of main gives the text.
 const REPO = 'andrei-staicu/picolinux', WEB = 'https://github.com/' + REPO + '/releases', list = document.getElementById('list'), say = document.getElementById('say');
 const el = (tag, text, to) => { const e = document.createElement(tag); if (text) e.textContent = text; if (to) to.append(e); return e; };
 const get = async (url, how) => { const r = await fetch(url); if (!r.ok) throw r.status; return r[how](); };
@@ -48,7 +48,7 @@ function show(version, date, lines, url, first) {
 }
 (async () => {
   const [r, t] = await Promise.allSettled([get('https://api.github.com/repos/' + REPO + '/releases?per_page=100', 'json'), get('https://raw.githubusercontent.com/' + REPO + '/main/user/share/news.txt', 'text')]);
-  const text = t.status == 'fulfilled' ? news(t.value) : new Map(), out = r.status == 'fulfilled' && Array.isArray(r.value) ? r.value.filter(v => !v.draft && !v.prerelease) : null;
+  const text = t.status == 'fulfilled' ? news(t.value) : new Map(), out = r.status == 'fulfilled' && Array.isArray(r.value) ? r.value.filter(v => !v.draft) : null;
   say.textContent = '';
   if (out) out.sort((a, b) => b.published_at < a.published_at ? -1 : 1).forEach((v, i) => { const n = v.tag_name.replace(/^v/, ''); show(n, v.published_at, text.get(n), WEB + '/tag/' + encodeURIComponent(v.tag_name), !i); });
   else if (text.size) { say.textContent = 'GitHub did not give the dates this time; the list itself is complete.'; for (const [n, l] of text) show(n, '', l, WEB, false); }
