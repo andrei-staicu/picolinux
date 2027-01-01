@@ -1,0 +1,7 @@
+version 1.0
+text Push the numbers together until one is 2048
+kind game
+start 2048
+about The arrows push all numbers to one side, and two that are the same become one. Small, quick to learn, and hard to leave. The best result is kept.
+system 1.15
+bin 2048.lyne

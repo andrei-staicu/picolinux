@@ -1,0 +1,7 @@
+version 1.0
+text Chess against the board
+kind game
+start chess
+about The board plays chess, with six levels from a moment to half a minute for a move. Arrows and Enter move the pieces, u takes back. It knows all the rules: castling, taking in passing, three times the same position.
+system 1.15
+bin chess.c

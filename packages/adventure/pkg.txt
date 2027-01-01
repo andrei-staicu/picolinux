@@ -1,0 +1,9 @@
+version 1.0
+text Adventures in which you type what to do, as in the eighties: a short one is here, and it plays others
+kind game
+start adventure
+about A light has gone out, and a ship is in the fog: The Lamp at Needle Rock, a short story written for PicoLinux. adventure FILE.z3 plays any other story for version 3 of the Z-machine. save and restore keep your place.
+system 1.15
+bin adventure.c
+file story.z3 share/adventure/story.z3
+file LICENSE share/adventure/LICENSE

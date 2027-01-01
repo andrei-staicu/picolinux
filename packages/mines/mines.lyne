@@ -1,0 +1,145 @@
+#!/bin/picolyne
+# mines: open every field that has no mine under it. A number says how many mines lie around it.
+# Arrows move, space or Enter opens, f puts a flag, n begins again, q leaves. On a number whose flags are all there, space opens the rest.
+#   mines [easy | middle | hard [NUMBER]]     the same number gives the same mines
+W = 9
+H = 9
+N = 10
+level = arg(1)
+if level == "middle":
+    W = 16
+    H = 14
+    N = 34
+elif level == "hard":
+    W = 30
+    H = 16
+    N = 90
+if args() > 1: seed(int(arg(2)))
+mine = list(W * H, 0)
+open_ = list(W * H, 0)          # 0 closed, 1 open, 2 a flag
+near = list(W * H, 0)
+x = W // 2
+y = H // 2
+left = 0
+first = true
+state = 0                       # 1 lost, 2 won
+since = 0
+paint = [239, 75, 114, 203, 141, 173, 80, 250, 245]
+
+def small(): return width() < max(2 * W + 3, 36) or height() < H + 4
+
+def cell(i):
+    cx = 2 + i % W * 2
+    cy = 1 + i // W
+    here = " on 238" if i == y * W + x else ""
+    t = "."
+    c = "245"
+    if state and mine[i]:
+        t = "*"
+        c = "bold 203"
+    elif open_[i] == 2:
+        t = "!"
+        c = "bold 221"
+    elif open_[i] == 1:
+        t = str(near[i]) if near[i] else " "
+        c = "bold {paint[near[i]]}"
+    draw(cx - 1, cy, " " + t + (" " if here else ""), c + here)
+    if here and x < W - 1: draw(cx + 1, cy, " ", "")
+
+def line():
+    flags = N - open_.count(2)
+    if state == 1: t = "that was a mine. n: again, q: enough"
+    elif state == 2: t = "all clear, in {since} s! n: again"
+    else: t = "{flags} mines  space open f flag q quit"
+    draw(0, H + 2, t.ljust(39)[:width()], "bold pink" if state else "grey")
+
+def page():
+    clear()
+    if small():
+        draw(0, 0, "mines needs a window\nof {max(2 * W + 3, 36)} x {H + 4}")
+        return
+    colour("grey")
+    box(0, 0, 2 * W + 3, H + 2)
+    colour("")
+    for i in range(W * H): cell(i)
+    line()
+
+def around(i):
+    l = []
+    for dy in range(-1, 2):
+        for dx in range(-1, 2):
+            cx = i % W + dx
+            cy = i // W + dy
+            if (dx or dy) and cx >= 0 and cx < W and cy >= 0 and cy < H: l.append(cy * W + cx)
+    return l
+
+def lay(safe):                  # not under the first field that is opened, and not beside it
+    keep = around(safe)
+    k = 0
+    while k < N:
+        i = random(0, W * H - 1)
+        if mine[i] or i == safe or i in keep: continue
+        mine[i] = 1
+        k += 1
+        for j in around(i): near[j] += 1
+
+def uncover(i):
+    global left, state
+    todo = [i]
+    while len(todo):
+        i = todo.pop()
+        if open_[i]: continue
+        open_[i] = 1
+        if mine[i]:
+            state = 1
+            return
+        left -= 1
+        cell(i)
+        if near[i] == 0:
+            for j in around(i):
+                if open_[j] == 0: todo.append(j)
+    if left == 0: state = 2
+
+def begin():
+    global first, left, state
+    for i in range(W * H):
+        mine[i] = 0
+        open_[i] = 0
+        near[i] = 0
+    first = true
+    left = W * H - N
+    state = 0
+    page()
+
+begin()
+while true:
+    k = key(-1)
+    i = y * W + x
+    if k == "q" or k == "esc": stop
+    if k == "resize": page()
+    elif k == "n": begin()
+    if state or small(): continue
+    if k == "left" and x > 0: x -= 1
+    elif k == "right" and x < W - 1: x += 1
+    elif k == "up" and y > 0: y -= 1
+    elif k == "down" and y < H - 1: y += 1
+    elif k == "f" and open_[i] != 1: open_[i] = 2 - open_[i]
+    elif k == " " or k == "enter":
+        if first:
+            lay(i)
+            since = millis()
+            first = false
+        if open_[i] == 0: uncover(i)
+        elif open_[i] == 1 and near[i]:
+            n = 0
+            for j in around(i):
+                if open_[j] == 2: n += 1
+            if n == near[i]:
+                for j in around(i):
+                    if open_[j] == 0 and not state: uncover(j)
+        if state:
+            since = (millis() - since) // 1000
+            page()
+    cell(i)
+    cell(y * W + x)
+    line()

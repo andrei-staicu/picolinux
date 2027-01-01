@@ -1,0 +1,10 @@
+br8kout|7|a wall of bricks and a ball, by SharpenedSpoon
+caveexplorer|20|a way through a dark cave, by John Earnest
+danm8ku|1000|eight waves of bullets to stay out of, by buffi
+down8|15|a fall that does not end, by tinaun
+flightrunner|15|fly and do not touch, by TodPunk
+fuse|15|pipes before the fire comes, by John Earnest
+glitchGhost|200|a ghost who looks for friends, by Jackie Kircher
+mini-lights-out|7|all lights have to go out, by Tobias V. Langhoff
+mastermind|20|guess the hidden pattern, by William Donnelly
+snek|1000|a snake in 65 bytes, by John Earnest

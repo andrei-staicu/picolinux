@@ -1,0 +1,60 @@
+! The Lamp at Needle Rock: a short story for the package adventure of PicoLinux, by Andrei-Alexandru Staicu. GPL-2.0.
+! inform +include_path=PunyInform/lib -v3 story.inf story.z3       (Inform 6.44 or later, PunyInform: MIT License)
+Constant Story "The Lamp at Needle Rock";
+Constant Headline "^A short story about a light that has gone out.^";
+Constant INITIAL_LOCATION_VALUE = Landing;
+Constant MAX_SCORE = 5;
+Constant STATUSLINE_SCORE; Statusline score;
+Constant OPTIONAL_PROVIDE_UNDO = 0;
+Constant OPTIONAL_EXTENDED_VERBSET;
+Include "globals.h";
+Include "puny.h";
+
+[ gain; score++; ];
+
+Object Landing "Landing"
+	with description "Waves slap against a small stone landing. Your boat is tied up here, and it is getting dark. A path climbs north to the lighthouse. Its lamp is out, and there is a ship somewhere in the fog.",
+		n_to Door_Step, in_to "The boat can wait. The ship cannot.", u_to Door_Step, has light;
+Object -> boat "boat" with name 'boat' 'my' 'small', description "Yours. It smells of tar. An oar and a boat hook should be in it; only the hook is.", before [; Enter: "The boat can wait. The ship cannot."; ], has static scenery;
+Object -> hook "boat hook" with name 'hook' 'boat' 'pole', description "A long pole with a brass hook at its end.", initial "A boat hook lies across the seats.";
+Object -> fog "fog" with name 'fog' 'ship' 'sea' 'horn', description "Somewhere out there a horn sounds, closer than before.", has scenery;
+
+Object Door_Step "In front of the lighthouse"
+	with description [; print "The lighthouse stands on the top of Needle Rock. "; if (IronDoor has open) "Its door, to the north, is open. The path goes down to the south, and a gutter runs along the wall."; "Its door, to the north, is shut. The path goes down to the south, and a gutter runs along the wall."; ],
+		s_to Landing, d_to Landing, n_to IronDoor, in_to IronDoor, has light;
+Object -> IronDoor "iron door"
+	with name 'door' 'iron', description "Iron, with a lock as large as your hand.", with_key key,
+		door_to [; if (location == Door_Step) return Hall; return Door_Step; ], door_dir [; if (location == Door_Step) return n_to; return s_to; ], found_in Door_Step Hall,
+		after [; Unlock: gain(); "The key turns with a groan. Nobody has done this for a while."; ],
+	has static scenery door openable lockable locked;
+Object -> gutter "gutter" with name 'gutter' 'wall' 'nest',
+		description [; if (key in nowhere_) "High up, something in the gutter glitters in the last light. It is too high for your hands; with something long you could take it."; "An ordinary gutter, with a nest in it that is empty now."; ],
+		before [; Take, Search, Pull, Touch, Climb: if (key notin nowhere_) "There is nothing else in it."; if (hook notin player) "You jump. Your fingers miss it by the length of an arm."; move key to location; remove glitter; gain(); "You fish with the boat hook. Something falls and rings on the stone: a key."; ],
+	has scenery;
+Object -> glitter "something that glitters" with name 'glitter' 'something' 'thing', description "It is small, and it shines.", before [; Examine: rfalse; default: <<Take gutter>>; ], has scenery;
+Object nowhere_ "nowhere";
+Object -> key "large key" with name 'key' 'large', description "As long as your hand. A magpie must have liked it.";
+
+Object Hall "Hall"
+	with description "A round room with the keeper's table and his coat. Stairs wind up into the tower, and a hatch leads down to the cellar. The door is to the south.",
+		s_to IronDoor, out_to IronDoor, u_to Lamp_Room, d_to Cellar, has light;
+Object -> table "table" with name 'table' 'keepers', description "A letter lies there, beside a dry cup." , has scenery supporter;
+Object -> letter "letter" with name 'letter' 'note' 'paper', description "~Gone to the village for a doctor, my hand is burned. The fuse of the lamp has blown. There are new ones in the cellar. Do not touch the lamp before the main switch is off! Afterwards on again. Thank you, whoever you are. T., keeper~", initial "On the table there is a letter.";
+Object -> coat "coat" with name 'coat' 'pocket' 'pockets', description "Oilcloth. The pockets have been turned out, except for one.", before [; Search, Open: if (torch in nowhere_) { move torch to player; gain(); "In the last pocket there is a torch. You take it."; } "The pockets are empty."; Take, Wear: "It is two sizes too large, and it is his."; ], has scenery;
+Object torch "torch" nowhere_ with name 'torch' 'flashlight' 'lamp', description [; if (self has on) "Its light is yellow, but it will do."; "A small torch with a switch."; ], after [; SwitchOn: give self light; "A yellow circle jumps across the wall."; SwitchOff: give self ~light; "It is off."; ], has switchable;
+
+Object Cellar "Cellar"
+	with description "Low and damp. Barrels stand along the wall, and there is a grey box with the main switch. The ladder goes up.", u_to Hall, out_to Hall;
+Object -> box "main switch" with name 'switch' 'main' 'box' 'lever', description [; print "A heavy lever. It is "; if (self has on) "on."; "off."; ], before [; Pull, Push, Turn: if (self has on) <<SwitchOff self>>; <<SwitchOn self>>; ], after [; SwitchOn: if (fuse in socket) { score = score + 1; deadflag = 2; "The lever falls into place. For a moment nothing happens. Then, high above you, something begins to hum, and a white beam goes out over the sea.^^The horn sounds again. It is farther away now, and it sounds like a thank-you."; } "The lever falls into place. Somewhere above you something clicks, and stays dark."; SwitchOff: "The lever goes up. The hum in the walls stops."; ], has scenery switchable on;
+Object -> fuse "new fuse" with name 'fuse' 'new' 'glass', description "A glass tube with a wire in it that is whole.", initial "On one of the barrels there is a new fuse.";
+Object -> barrels "barrels" with name 'barrel' 'barrels', description "Oil, from the time before electricity.", has scenery;
+
+Object Lamp_Room "Lamp room"
+	with description "Glass on all sides, and behind it nothing but fog. In the middle stands the lamp, taller than you, with a socket for its fuse. The stairs go down.", d_to Hall, has light;
+Object -> lamp "great lamp" with name 'lamp' 'great' 'glass' 'lens', description "Rings of glass, one inside of the other. It is cold.", before [; SwitchOn: "It has no switch of its own. The main switch is in the cellar."; ], has scenery;
+Object -> socket "socket" with name 'socket' 'holder', capacity 1, description [; if (fuse in self) "The new fuse sits in it."; if (oldfuse in self) "A black fuse is in it. There was a small fire inside of it once."; "It is empty."; ],
+		before [; Receive: if (noun ~= fuse) "That does not fit."; if (box has on) { deadflag = 1; "You remember the letter a moment too late. There is a blue flash, and then nothing at all."; } if (oldfuse in self) "The old fuse is still in it."; ], after [; Receive: if (noun == fuse) { gain(); "It snaps in. Now it needs only the current."; } ],
+	has scenery container open;
+Object -> -> oldfuse "black fuse" with name 'fuse' 'black' 'old' 'burned', description "Burned through.", before [; Take, Remove, Touch: if (self in socket && box has on) { deadflag = 1; "You remember the letter a moment too late. There is a blue flash, and then nothing at all."; } ];
+
+[ Initialise; print "^^^The fog came in with the evening. You were rowing home when you saw it, or rather when you did not: the light of Needle Rock was out.^^"; ];

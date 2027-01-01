@@ -1,0 +1,18 @@
+version 1.0
+text Games for CHIP-8, the little machine of 1977, and an emulator that plays them
+kind game
+start chip8
+about CHIP-8 was made so that hobbyists could write games in a few hundred bytes. Ten small ones are here, given to everybody by their authors (CC0), and chip8 FILE plays any other.
+system 1.15
+bin chip8.c
+file games/games.txt share/chip8/games.txt
+file games/br8kout.ch8 share/chip8/br8kout.ch8
+file games/caveexplorer.ch8 share/chip8/caveexplorer.ch8
+file games/danm8ku.ch8 share/chip8/danm8ku.ch8
+file games/down8.ch8 share/chip8/down8.ch8
+file games/flightrunner.ch8 share/chip8/flightrunner.ch8
+file games/fuse.ch8 share/chip8/fuse.ch8
+file games/glitchGhost.ch8 share/chip8/glitchGhost.ch8
+file games/mastermind.ch8 share/chip8/mastermind.ch8
+file games/mini-lights-out.ch8 share/chip8/mini-lights-out.ch8
+file games/snek.ch8 share/chip8/snek.ch8

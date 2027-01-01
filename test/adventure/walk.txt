@@ -1,0 +1,25 @@
+x gutter
+take hook
+u
+x gutter
+take something
+take key
+n
+unlock door with key
+open door
+n
+read letter
+search coat
+turn on torch
+d
+take fuse
+x switch
+switch off switch
+u
+u
+take black fuse
+put new fuse in socket
+x socket
+d
+d
+pull lever

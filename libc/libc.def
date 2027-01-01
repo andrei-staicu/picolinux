@@ -342,3 +342,11 @@ pl_there pl_there
 pl_hear pl_hear
 pl_peek pl_peek
 pl_poke pl_poke
+pl_draw pl_draw
+pl_box pl_box
+pl_colour pl_colour
+pl_clear_ pl_clear_
+pl_key pl_key
+pl_width pl_width
+pl_height pl_height
+pl_seed pl_seed

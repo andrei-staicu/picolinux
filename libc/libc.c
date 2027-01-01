@@ -7,7 +7,7 @@ typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; 
 struct file { int fd; u8 used, wr, eof, err, line, heap; short unget; u32 r, n, size; char *buf; };
 struct block { u32 size; struct block *next; };		/* size with bit 0 set: in use; bit 1: pages of its own */
 struct temp; struct list;
-struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, high, fell, rose; int busy; struct list *queue; struct temp *late; char *file; u32 pages[8]; struct call *calls; struct port *ports; struct list *clients; int ncalls, leaves; };
+struct state { struct file f[3], *open; struct block *heap; char **env; char *tok; void (*fin[8])(void); int nfin, err; u32 seed; char out[256], small[64]; struct temp *temps; int rest, eof, argc; char **argv; int failed, catch, line_; char *why; int web, conn, taken, tty; char *path, *query, *heard; u32 nheard, uart, watch, high, fell, rose; int busy; struct list *queue; struct temp *late; char *file; u32 pages[8]; struct call *calls; struct port *ports; struct list *clients; int ncalls, leaves; struct scr *scr; };
 _Static_assert(offsetof(struct state, failed) == 484, "FAILED in gen.c");
 _Static_assert(sizeof(struct state) <= 640, "programs leave 640 bytes for it");
 register struct state *S __asm__("r9");

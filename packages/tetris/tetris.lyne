@@ -1,0 +1,170 @@
+#!/bin/picolyne
+# tetris: full rows go away. Left and right move, up turns, down lets it fall faster, space drops it; p waits, q leaves.
+#   tetris [NUMBER [still]]     the same number gives the same pieces; still: nothing falls by itself
+W = 10
+H = 20
+shapes = ["....####........", "####", ".#.###...", ".####....", "##..##...", "#..###...", "..####..."]
+sizes = [4, 2, 3, 3, 3, 3, 3]
+paint = [80, 221, 134, 114, 203, 75, 215]
+
+field = list(W * H, 0)
+piece = 0
+turn = 0
+px = 0
+py = 0
+coming = 0
+rows = 0
+score = 0
+best = 0
+over = false
+fixed = args() > 0
+still = args() > 1
+if fixed: seed(int(arg(1)))
+try: best = int(read("/data/tetris"))
+except e: best = 0
+
+def part(p, r, x, y):           # is there a piece of it at x, y of its square?
+    n = sizes[p]
+    if r == 1: x, y = y, n - 1 - x
+    elif r == 2: x, y = n - 1 - x, n - 1 - y
+    elif r == 3: x, y = n - 1 - y, x
+    return shapes[p][y * n + x] == "#"
+
+def fits(r, x, y):
+    n = sizes[piece]
+    for j in range(n):
+        for i in range(n):
+            if part(piece, r, i, j):
+                if x + i < 0 or x + i >= W or y + j >= H: return false
+                if y + j >= 0 and field[(y + j) * W + x + i] > 0: return false
+    return true
+
+def cell(x, y, c):
+    if y >= 0: draw(1 + 2 * x, 1 + y, "  ", "on {c}" if c else "")
+
+def show(c):
+    n = sizes[piece]
+    for j in range(n):
+        for i in range(n):
+            if part(piece, turn, i, j): cell(px + i, py + j, c)
+
+def numbers():
+    draw(25, 2, "{score}", "bold")
+    draw(25, 5, "{rows}", "bold")
+    draw(25, 8, "{best}", "bold")
+    for j in range(2):
+        for i in range(4):
+            on = i < sizes[coming] and j < sizes[coming] and part(coming, 0, i, j)
+            draw(25 + 2 * i, 11 + j, "  ", "on {paint[coming]}" if on else "")
+
+def page():
+    clear()
+    if width() < 44 or height() < 22:
+        draw(0, 0, "tetris needs a window\nof 44 x 22")
+        return
+    colour("grey")
+    box(0, 0, 2 * W + 2, H + 2)
+    draw(25, 1, "points")
+    draw(25, 4, "rows")
+    draw(25, 7, "best")
+    draw(25, 10, "next")
+    draw(25, 15, "arrows   move, turn\nspace    drop\np wait   q leave")
+    colour("")
+    for y in range(H):
+        for x in range(W):
+            c = field[y * W + x]
+            if c: cell(x, y, c)
+    numbers()
+    if over: draw(1, 9, " {score} points      \n Enter: again      \n q: enough         ", "bold white on 125")
+    else: show(paint[piece])
+
+def deal():
+    global piece, coming, turn, px, py, over
+    piece = coming
+    coming = random(0, 6)
+    turn = 0
+    px = (W - sizes[piece]) // 2
+    py = 0 - (1 if piece == 0 else 0)
+    if not fits(turn, px, py): over = true
+
+def settle():                   # it lies: full rows go, the next piece comes
+    global rows, score, best
+    n = sizes[piece]
+    for j in range(n):
+        for i in range(n):
+            if part(piece, turn, i, j) and py + j >= 0: field[(py + j) * W + px + i] = paint[piece]
+    gone = 0
+    y = H - 1
+    while y >= 0:
+        filled = 0
+        for x in range(W):
+            if field[y * W + x]: filled += 1
+        if filled == W:
+            gone += 1
+            for k in range(y * W + W - 1, W - 1, -1): field[k] = field[k - W]
+            for x in range(W): field[x] = 0
+        else: y -= 1
+    score += [0, 40, 100, 300, 1200][gone] * (rows // 10 + 1)
+    rows += gone
+    if score > best:
+        best = score
+    deal()
+    if over and not fixed and score > 0 and score == best:
+        try: write("/data/tetris", "{best}\n")
+        except e: pass
+    if gone or over: page()
+    else:
+        numbers()
+        show(paint[piece])
+
+def move(r, x, y):
+    global turn, px, py
+    if not fits(r, x, y): return false
+    show(0)
+    turn = r
+    px = x
+    py = y
+    show(paint[piece])
+    return true
+
+def begin():
+    global rows, score, over, coming
+    for i in range(W * H): field[i] = 0
+    rows = 0
+    score = 0
+    over = false
+    coming = random(0, 6)
+    deal()
+    page()
+
+begin()
+last = millis()
+while true:
+    pause = 800 - 70 * min(rows // 10, 10)
+    left = -1 if still or over else max(0, pause - (millis() - last))
+    k = key(left)
+    if k == "q" or k == "esc": stop
+    if k == "resize":
+        page()
+        continue
+    if over:
+        if k == "enter": begin()
+        last = millis()
+        continue
+    if k == "left" or k == "a": move(turn, px - 1, py)
+    elif k == "right" or k == "d": move(turn, px + 1, py)
+    elif k == "up" or k == "w":
+        r = (turn + 1) % 4
+        if not move(r, px, py) and not move(r, px - 1, py): move(r, px + 1, py)
+    elif k == "p":
+        draw(5, 9, "  waiting  ", "reverse")
+        key(-1)
+        page()
+        last = millis()
+    elif k == " ":
+        while move(turn, px, py + 1): score += 2
+        settle()
+        last = millis()
+    elif k == "down" or k == "s" or (k == "" and not still):
+        if not move(turn, px, py + 1): settle()
+        last = millis()

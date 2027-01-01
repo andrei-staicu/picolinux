@@ -1,0 +1,7 @@
+version 1.0
+text Tetris in the terminal
+kind game
+start tetris
+about Seven pieces fall, full rows go away, and it gets faster every ten rows. Arrows move and turn, space drops, p waits, q leaves. The best result is kept.
+system 1.15
+bin tetris.lyne

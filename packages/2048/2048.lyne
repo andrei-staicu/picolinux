@@ -1,0 +1,98 @@
+#!/bin/picolyne
+# 2048: the arrows push all numbers to one side; two that are the same become one. q leaves.
+#   2048 [NUMBER]      the same number gives the same game
+g = list(16, 0)
+score = 0
+best = 0
+won = false
+over = false
+paint = [237, 250, 223, 215, 209, 203, 196, 221, 220, 214, 208, 205, 141]
+fixed = args() > 0
+if fixed: seed(int(arg(1)))
+try: best = int(read("/data/2048"))
+except e: best = 0
+
+def page():
+    clear()
+    if width() < 34 or height() < 17:
+        draw(0, 0, "2048 needs a window\nof 34 x 17")
+        return
+    draw(1, 0, "{score}", "bold")
+    draw(12, 0, "best {best}", "grey")
+    for i in range(16):
+        x = 1 + i % 4 * 8
+        y = 2 + i // 4 * 3
+        n = 0
+        v = g[i]
+        while v > 1:
+            v = v // 2
+            n += 1
+        how = ("bold 16" if n else "239") + " on {paint[min(n, 12)]}"
+        draw(x, y, "       ", how)
+        draw(x, y + 1, (str(g[i]) if n else ".").center(7), how)
+    draw(1, 15, "no move is left. Enter: again, q: enough" if over else "2048! Go on, or q" if won else "arrows push, q leaves", "bold pink" if over or won else "grey")
+
+def put():
+    free = [i for i in range(16) if g[i] == 0]
+    if len(free): g[free[random(0, len(free) - 1)]] = 4 if random(1, 10) == 1 else 2
+
+def push(from_, step, to):      # a row: from_ is the place at the wall, step leads away from it
+    global score, won
+    line = []
+    for k in range(4):
+        v = g[from_ + k * step]
+        if v: line.append(v)
+    out = []
+    k = 0
+    while k < len(line):
+        v = line[k]
+        if k + 1 < len(line) and line[k + 1] == v:
+            v = v * 2
+            k += 1
+            if to:
+                score += v
+                if v == 2048: won = true
+        out.append(v)
+        k += 1
+    while len(out) < 4: out.append(0)
+    moved = false
+    for k in range(4):
+        if g[from_ + k * step] != out[k]:
+            moved = true
+            if to: g[from_ + k * step] = out[k]
+    return moved
+
+def all_rows(way, to):
+    moved = false
+    for r in range(4):
+        if way == 0: m = push(r * 4, 1, to)
+        elif way == 1: m = push(r * 4 + 3, -1, to)
+        elif way == 2: m = push(r, 4, to)
+        else: m = push(r + 12, -4, to)
+        if m: moved = true
+    return moved
+
+def begin():
+    global score, over, won
+    for i in range(16): g[i] = 0
+    score = 0
+    over = false
+    won = false
+    put()
+    put()
+    page()
+
+begin()
+while true:
+    k = key(-1)
+    if k == "q" or k == "esc": break
+    if k == "enter" and over: begin()
+    way = 0 if k == "left" or k == "a" else 1 if k == "right" or k == "d" else 2 if k == "up" or k == "w" else 3 if k == "down" or k == "s" else -1
+    if way >= 0 and all_rows(way, true):
+        put()
+        if score > best: best = score
+        over = not (all_rows(0, false) or all_rows(1, false) or all_rows(2, false) or all_rows(3, false))
+    page()
+if not fixed and score > 0 and score == best:
+    try: write("/data/2048", "{best}\n")
+    except e: pass

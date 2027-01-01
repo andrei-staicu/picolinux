@@ -1,0 +1,7 @@
+version 1.0
+text Find the mines without stepping on one
+kind game
+start mines
+about A number says how many mines lie around a field. Arrows move, space opens, f puts a flag. The first step is always safe. mines middle and mines hard are larger.
+system 1.15
+bin mines.lyne
