@@ -575,10 +575,19 @@ index 35f765610..939590475 100644
  	if (IS_ERR(anon_inode_mnt))
  		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(anon_inode_mnt));
 diff --git a/fs/binfmt_flat.c b/fs/binfmt_flat.c
-index b5b5ca1a4..fa47ce91f 100644
+index b5b5ca1a4..b39776f8a 100644
 --- a/fs/binfmt_flat.c
 +++ b/fs/binfmt_flat.c
-@@ -35,6 +35,9 @@
+@@ -27,6 +27,8 @@
+ #include <linux/signal.h>
+ #include <linux/string.h>
+ #include <linux/fs.h>
++#include <linux/pagemap.h>
++#include <linux/swap.h>
+ #include <linux/file.h>
+ #include <linux/ptrace.h>
+ #include <linux/user.h>
+@@ -35,6 +37,9 @@
  #include <linux/personality.h>
  #include <linux/init.h>
  #include <linux/flat.h>
@@ -588,7 +597,7 @@ index b5b5ca1a4..fa47ce91f 100644
  #include <linux/uaccess.h>
  #include <linux/vmalloc.h>
  
-@@ -878,8 +881,12 @@ static int load_flat_binary(struct linux_binprm *bprm)
+@@ -878,8 +883,12 @@ static int load_flat_binary(struct linux_binprm *bprm)
  	stack_len = ALIGN(stack_len, FLAT_STACK_ALIGN);
  
  	res = load_flat_file(bprm, &libinfo, &stack_len);
@@ -602,11 +611,14 @@ index b5b5ca1a4..fa47ce91f 100644
  
  	/* Update data segment pointers for all libraries */
  	for (i = 0; i < MAX_SHARED_LIBS_UPDATE; i++) {
-@@ -927,6 +934,12 @@ static int load_flat_binary(struct linux_binprm *bprm)
+@@ -927,6 +936,15 @@ static int load_flat_binary(struct linux_binprm *bprm)
  #endif
  
  	finalize_exec(bprm);
 +#ifdef CONFIG_PICOLINUX_RP2350
++	/* the copy of the file that loading it has left: it is not needed any more, and the file stays open as long as the program runs */
++	lru_add_drain();
++	invalidate_mapping_pages(bprm->file->f_mapping, 0, -1);
 +	/* apply the new stack limit now, not at the next context switch */
 +	preempt_disable();
 +	thread_notify(THREAD_NOTIFY_SWITCH, current_thread_info());
@@ -710,7 +722,7 @@ index 13c18ccc1..1b6f1a879 100644
  	.open =		generic_file_open,
   	.read_iter =	generic_file_read_iter,
 diff --git a/fs/libfs.c b/fs/libfs.c
-index b4664a864..9178b88a0 100644
+index b4664a864..f9d03c6b1 100644
 --- a/fs/libfs.c
 +++ b/fs/libfs.c
 @@ -902,6 +902,11 @@ int simple_write_begin(struct file *file, struct address_space *mapping,
@@ -719,7 +731,7 @@ index b4664a864..9178b88a0 100644
  
 +	/* PicoLinux: files in /tmp may not eat the RAM programs need. */
 +	if (IS_ENABLED(CONFIG_PICOLINUX_RP2350) &&
-+	    global_zone_page_state(NR_FREE_PAGES) < 12)
++	    global_zone_page_state(NR_FREE_PAGES) + global_node_page_state(NR_INACTIVE_FILE) + global_node_page_state(NR_ACTIVE_FILE) < 12)
 +		return -ENOSPC;
 +
  	folio = __filemap_get_folio(mapping, pos / PAGE_SIZE, FGP_WRITEBEGIN,

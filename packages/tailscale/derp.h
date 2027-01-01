@@ -32,7 +32,7 @@ static void derp_read(int i)
 	while (at < n) {
 		if (c->web) { c->b[c->n++] = b[at++]; if (c->n >= 4 && !memcmp(c->b + c->n - 4, "\r\n\r\n", 4)) { c->b[c->n] = 0; if (!strstr((char *)c->b, " 101 ")) { note("relay %d: %.60s", c->region, c->b); derp_end(i); return; } c->web = 0; c->n = 0; } else if (c->n > 1200) { derp_end(i); return; } continue; }	/* the web server's answer comes first */
 		if (c->skip) { k = c->skip < (u32)(n - at) ? c->skip : (u32)(n - at); c->skip -= k; at += k; continue; }
-		want = c->n < 5 ? 5 : 5 + getbe(c->b + 1); if (want > sizeof c->b) { c->skip = want - c->n; c->n = 0; continue; } k = want - c->n; if (k > (u32)(n - at)) k = n - at; memcpy(c->b + c->n, b + at, k); c->n += k; at += k;
+		want = c->n < 5 ? 5 : 5 + getbe(c->b + 1); if (want > 1700) { c->skip = want - c->n; c->n = 0; continue; } k = want - c->n; if (k > (u32)(n - at)) k = n - at; memcpy(c->b + c->n, b + at, k); c->n += k; at += k;
 		if (c->n >= 5 && c->n == 5 + getbe(c->b + 1)) { u32 l = c->n - 5; c->n = 0; derp_got(c, c->b[0], c->b + 5, l); if (c->in < 0) return; }
 	}
 }
