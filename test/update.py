@@ -41,10 +41,14 @@ def system(version):       # the image that was built, with another number: the 
     for i in range(0, len(w), B): z = zlib.compressobj(9, zlib.DEFLATED, -15); p.append(z.compress(w[i:i + B]) + z.flush())
     r = struct.pack(f'<{len(p)}I', *map(len, p)) + b''.join(p); return struct.pack('<8s16sIIII', b'PICOUP01', version.encode(), len(w), len(p), zlib.crc32(w), 0) + hashlib.sha256(r).digest() + r
 def tool(*a): return subprocess.run([sys.executable, *a], check=True, capture_output=True, text=True, env={**os.environ, 'NEWS': W + '/news.txt'}).stdout
-def catalog(up, key='secret', serial=None):       # as it is made for the real one: the list without a key, then signed
+def later(v): return v[:-1] + chr(ord(v[-1]) + 1) if v[-1] < '9' else v[:-2] + chr(ord(v[-2]) + 1) + '0'
+def small(a, b):        # the small update from one of these systems to another
+    for n, d in (('a', a), ('b', b)): open(f'{W}/{n}.up', 'wb').write(d)
+    f = f'{W}/{NAME}.upd'; tool(D + '/tools/mkdelta.py', W + '/a.up', W + '/b.up', f); return f
+def catalog(up, key='secret', serial=None, *less):       # as it is made for the real one: the list without a key, then signed
     R = W + '/repo'; subprocess.run(['rm', '-rf', R]); os.makedirs(R); s = []
     if up: s = [f'{W}/{NAME}.up', f'{W}/{"picolinux" if NAME != "picolinux" else "picolinux-desktop"}.up']; open(s[0], 'wb').write(up); open(s[1], 'wb').write(OTHER)
-    tool(D + '/tools/mkrepo.py', 'build', W + '/in', R, '-', *s); i = open(R + '/index.unsigned').read()
+    tool(D + '/tools/mkrepo.py', 'build', W + '/in', R, '-', *s, *less); i = open(R + '/index.unsigned').read()
     if serial: i = re.sub(r'#serial \d+', f'#serial {serial}', i); open(R + '/index.unsigned', 'w').write(i)
     tool(D + '/tools/sign.py', 'index', R + '/index.unsigned', R + '/index', f'{W}/{key}'); asked.clear(); how.update(cut=0)
 class Server(http.server.BaseHTTPRequestHandler):
@@ -58,7 +62,7 @@ class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 def serve():
     http.server.ThreadingHTTPServer.allow_reuse_address = True; s = http.server.ThreadingHTTPServer(('10.7.0.1', 8088), Server); threading.Thread(target=s.serve_forever, daemon=True).start(); return s
-def fetched(): return [x for x in asked if x.endswith('.up')]
+def fetched(): return [x for x in asked if x.endswith(('.up', '.upd'))]
 def back(limit=300):
     end = time.time() + limit
     while time.time() < end:
@@ -123,5 +127,12 @@ try:
     asked.clear(); t = time.time(); o = typed('update', 'y\n', 'Do not cut the power'); ok(f'y, with {left} KB free: fetched and checked', 'and it is the one in the signed list' in o and 'Do not cut the power' in o or o); ok('one file', fetched(), [f'/repo/{NAME}-{NEXT}.up'])
     ok('the board is back', back()); print(f'      {time.time() - t:.0f} s on this computer'); ok('the new version', on('. /etc/os-release; echo $VERSION_ID; update -n').split('\n')[:2], [NEXT, f'This is PicoLinux {NEXT}, the newest version.'])
     ok('files, packages and passwords stay', on(KEEP), 'keep me\na small package\n1\n'); ok('the file is gone', on('ls -A /data | grep -c update').strip(), '0'); ok('selftest', 'everything works' in on('selftest'))
+    # from here with a small update. First a list whose small one begins elsewhere
+    third = later(NEXT); last = system(third); catalog(last, 'secret', None, small(system(HERE), last)); o = on('update -n'); ok('a small one from another version: the whole one is offered', 'It is ' in o and 'Only what' not in o or o)
+    f = small(system(HERE), last); r = subprocess.run(SSH + ['root@' + IP, 'update - '], stdin=open(f, 'rb'), capture_output=True, text=True); ok('given by hand: refused', 'this small update is for another version' in r.stderr + r.stdout or r.stderr + r.stdout)
+    f = small(new, last); size = os.path.getsize(f); catalog(last, 'secret', None, f); o = on('update -n'); ok(f'a small one from this version, {size} bytes', 'Only what is different' in o or o); want = int(re.search(r'needs (\d+) KB', o)[1])
+    g = [x for x in os.listdir(W + '/repo') if x.endswith('.upd')][0]; b = bytearray(open(f, 'rb').read()); b[size // 2] ^= 1; open(f'{W}/repo/{g}', 'wb').write(b); o = on('update -y'); ok('one bit is another', o.strip().split('\n')[-1], 'update: the new version is not what the list says; nothing was changed'); open(f'{W}/repo/{g}', 'wb').write(open(f, 'rb').read())
+    left = fill(want, want + 60); ok(f'{left} KB free are enough', left < 400); asked.clear(); t = time.time(); o = typed('update', 'y\n', 'Do not cut the power'); ok('y: fetched and checked', 'Do not cut the power' in o or o); ok('only the small file', fetched(), ['/repo/' + g])
+    ok('the board is back', back()); print(f'      {time.time() - t:.0f} s on this computer'); ok('the third version', on('. /etc/os-release; echo $VERSION_ID').strip(), third); ok('files and packages stay', on(KEEP), 'keep me\na small package\n1\n'); ok('the file is gone', on('ls -A /data | grep -c update').strip(), '0'); ok('selftest', 'everything works' in on('selftest'))
 finally: subprocess.run([D + '/test/dev/dev', 'stop']); subprocess.run(['rm', '-rf', W])
 print('all good' if not bad else 'SOMETHING FAILED'); sys.exit(bad)

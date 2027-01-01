@@ -7,9 +7,11 @@
  *
  * The file: "PICOUP01", version[16], length and blocks of the image, its CRC-32, 0, SHA-256 of all that follows; the packed
  * length of every block; the blocks, 32 KB each, packed with deflate.
+ * Or a small one, "PICODL01": its blocks say what is different (small(), and tools/mkdelta.py, which makes it).
  */
 #include <string.h>
 #include "pico/stdlib.h"
+#include "pico/bootrom.h"
 #include "hardware/flash.h"
 #include "hardware/sync.h"
 #include "hardware/structs/watchdog.h"
@@ -101,20 +103,60 @@ static bool right(struct head *h)	/* nothing is written before this is true */
 {
 	struct in s; uint32_t c = ~0u, n; uint8_t *const b = ROOM; if (rec->n > PIECES || crc32(~0u, (const uint8_t *)&rec->n, 16 + rec->n * 4) != rec->crc) return false;
 	seek(&s, 0); for (n = rec->len; n && !s.end; ) { uint32_t k = MIN(MIN(s.left, n), 4095u); if (k) c = crc32(c, s.p, k), s.left -= k, s.p += k, n -= k; if (!s.left && n) next_piece(&s); }
-	if (n || c != rec->file) return false; seek(&s, 0); copy(&s, h, sizeof *h); if (memcmp(h->magic, "PICOUP01", 8) || h->blocks > 64 || h->blocks * BLOCK < SELF || h->len != h->blocks * BLOCK || h->len > 0x200000) return false;
+	if (n || c != rec->file) return false; seek(&s, 0); copy(&s, h, sizeof *h); bool all = !memcmp(h->magic, "PICOUP01", 8); if ((!all && memcmp(h->magic, "PICODL01", 8)) || h->blocks > 64) return false; if (all && ( h->blocks * BLOCK < SELF || h->len != h->blocks * BLOCK || h->len > 0x200000)) return false; if (h->len > 0x200000 || h->len < SELF || h->len % 4096) return false;
 	for (c = ~0u, n = 0; n < h->blocks; n++) { uint32_t at = sizeof *h + 4 * h->blocks, l, i; seek(&s, sizeof *h); for (i = 0; i < n; i++) copy(&s, &l, 4), at += l; seek(&s, at); if (!unpack(&s, b, BLOCK)) return false; c = crc32(c, b, BLOCK); }
-	return ~c == h->crc;
+	return !all || ~c == h->crc;	/* the sum of a small one is that of the image it makes, and is looked at when that is there */
+}
+/* ---- a small update, on the spot ----
+ * Every step makes one sector out of what lies in flash and what the file has. The new content goes to JOURNAL first and then to its
+ * place. So whenever the power goes, the next start finds out where it was, without any notes: a sector that has its sum is done; when
+ * JOURNAL has that sum, it only has to be copied; and else what the step reads is still there as it was. */
+#define OPS ((uint8_t *)SRAM_BASE)	/* a block of the file; the stack is above, just below ROOM */
+#define SECTOR (OPS + BLOCK)
+struct ops { uint32_t n, at, pos, blocks; bool end; };
+static void more(struct ops *o)
+{
+	struct in s; uint32_t l; if (o->n >= o->blocks) { o->end = true; o->pos = 0; return; }
+	seek(&s, sizeof(struct head) + 4 * o->n++); copy(&s, &l, 4); seek(&s, o->at); o->at += l; if (!unpack(&s, OPS, BLOCK)) o->end = true; o->pos = 0;
+}
+static uint32_t op(struct ops *o) { if (o->pos == BLOCK) more(o); return OPS[o->pos++]; }
+static uint32_t op2(struct ops *o) { uint32_t v = op(o); return v | op(o) << 8; }
+static uint32_t op4(struct ops *o) { uint32_t v = op2(o); return v | op2(o) << 16; }
+static uint32_t sum(const uint8_t *p, uint32_t n) { return ~crc32(~0u, p, n); }
+static bool write_(uint32_t off, const uint8_t *d) { for (int i = 0; i < 3; i++) { put(off, d); if (!memcmp(FLASH(off), d, 4096)) return true; } return false; }
+static bool small(const struct head *h)	/* false: nothing was changed. The new boot stage is in ROOM then */
+{
+	struct ops o = { 0, sizeof *h + 4 * h->blocks, BLOCK, h->blocks, false }; bool begun = false; uint32_t s, want, n, k, from, i;
+	memcpy(ROOM, FLASH(0), SELF);
+	while ((s = op2(&o)) != 0xffff) {
+		want = op4(&o); if (o.end || s >= 512 || (s >= STAGE / 4096 && s <= JOURNAL / 4096)) goto bad;
+		for (n = 0; n < 4096; ) {
+			k = op2(&o); from = op4(&o); if (o.end || n + k > 4096 || from > 0x200000 - k) goto bad; for (i = 0; i < k; i++) SECTOR[n++] = FLASH(from)[i] + op(&o);
+			k = op2(&o); if (o.end || n + k > 4096) goto bad; for (i = 0; i < k; i++) SECTOR[n++] = op(&o);
+		}
+		bool good = sum(SECTOR, 4096) == want;
+		if (s < SELF / 4096) { if (!good) goto bad; memcpy(ROOM + s * 4096, SECTOR, 4096); continue; }
+		if (sum(FLASH(s * 4096), 4096) == want) { begun = true; continue; }
+		if (sum(FLASH(JOURNAL), 4096) == want) memcpy(SECTOR, FLASH(JOURNAL), 4096); else if (!good) goto bad;
+		begun = true; if (!write_(JOURNAL, SECTOR) || !write_(s * 4096, SECTOR)) goto bad;
+	}
+	memset(SECTOR, 0xff, 4096); if (!write_(JOURNAL, SECTOR)) goto bad;
+	for (want = crc32(~0u, ROOM, SELF), i = SELF; i < h->len; i += 4096) want = crc32(want, i >= STAGE && i < STAGE + sizeof(struct stage) ? SECTOR : FLASH(i), 4096);	/* the record lies where the image has 0xff */
+	if (~want == h->crc) return true;
+bad:	if (begun) reset_usb_boot(0, 0);	/* half a system must not start: the chip shows its USB drive, and /data is still there */
+	return false;
 }
 void renew(void)
 {
-	struct head h; struct in s; uint32_t n, i, at, l; if (rec->magic != STAGE_MAGIC) return;
-	if (!right(&h)) { uint32_t irq = save_and_disable_interrupts(); flash_range_erase(STAGE, sizeof(struct stage)); restore_interrupts(irq); return; }
+	struct head h; struct in s; uint32_t n, i, at, l; bool part; if (rec->magic != STAGE_MAGIC) return;
+	if (!right(&h) || ((part = h.magic[4] == 'D') && !small(&h))) { uint32_t irq = save_and_disable_interrupts(); flash_range_erase(STAGE, sizeof(struct stage)); restore_interrupts(irq); return; }
+	if (part) goto boot;
 	for (at = sizeof h + 4 * h.blocks, n = 0; n < h.blocks; n++, at += l) {
 		seek(&s, sizeof h + 4 * n); copy(&s, &l, 4); if (n * BLOCK < SELF) continue;
 		seek(&s, at); unpack(&s, ROOM, BLOCK);
 		for (i = 0; i < BLOCK; i += 4096) if (n * BLOCK + i < STAGE || n * BLOCK + i >= STAGE + sizeof(struct stage)) put(n * BLOCK + i, ROOM + i);
 	}
 	for (at = sizeof h + 4 * h.blocks, n = 0; n * BLOCK < SELF; n++, at += l) { seek(&s, sizeof h + 4 * n); copy(&s, &l, 4); seek(&s, at); unpack(&s, ROOM + n * BLOCK, BLOCK); }
-	memcpy((void *)COPY, (const void *)((uintptr_t)last & ~1u), 1024); __dsb(); __isb();
+boot:	memcpy((void *)COPY, (const void *)((uintptr_t)last & ~1u), 1024); __dsb(); __isb();
 	((void (*)(const uint8_t *, erase_ *, program_ *))(COPY | 1))(ROOM, flash_range_erase, flash_range_program);
 }

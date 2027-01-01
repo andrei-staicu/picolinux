@@ -120,7 +120,7 @@ static char *entries(char *p, char **f, int k)	/* the first k fields of the next
 static char *entry(char *p, char **f) { return entries(p, f, 7); }
 static void lists(void) { if (!idx && !(idx = whole(DIR "index"))) quit("no list of packages yet: pkg update"); }
 static int unpack(const char *file, const char *name, int force);
-#define ROOM 1400			/* KB for a new version of the system */
+#define ROOM 300			/* KB for a small update; a whole new version needs 1400 */
 static u32 space(void)			/* KB that are free in /data */
 { struct { u32 type, bs; u64 blocks, bfree, bavail, files, ffree; u32 x[12]; } s; return sys(NR_statfs64, "/data", 88, &s) < 0 ? ~0u : (u32)s.bavail * (s.bs / 1024); }
 static int install(const char *name, int force, int quiet)
@@ -163,7 +163,7 @@ static int unpack(const char *file, const char *name, int force)
 	if (moves(n)) return 1;
 	pf("%s %s installed", n, w);
 	{	/* a new version of the system waits in /data until it is written: that room should stay */
-		u32 left = space(); if (left < ROOM) pf("; %u KB are left, a new version of the system needs %u for a while", left, ROOM);
+		u32 left = space(); if (left < ROOM) pf("; %u KB are left, an update needs about %u for a while, and 1400 when it skips versions", left, ROOM);
 	}
 	pc('\n'); flush(); return 0;
 }
@@ -216,21 +216,32 @@ static void brings(const char *to)	/* the news of all versions after this one, u
 		news_item(t - 1, e, cols);	/* it leaves out two characters in front */
 	}
 }
+static u32 seal(u32 *len);	/* update.c */
+static int lesser(const char *name, const char *to, char *file, char *sum, u32 *size)	/* is there a small update from exactly this system? "#small NAME SEAL TO SIZE SHA256" in the list */
+{
+	const char *p = idx, *w; char have[9]; u32 n, i, c = seal(&i); if (!c) return 0; for (i = 0; i < 8; i++) have[i] = "0123456789abcdef"[c >> (28 - 4 * i) & 15]; have[8] = 0;
+	while ((p = strstr(p, "\n#small "))) {
+		p += 8; n = word(&p, &w); if (n != strlen(name) || strncmp(w, name, n)) continue; n = word(&p, &w); if (n != 8 || strncmp(w, have, 8)) continue; n = word(&p, &w); if (n != strlen(to) || strncmp(w, to, n)) continue;
+		word(&p, &w); *size = num(w, NULL); if (word(&p, &w) != 64) continue; memcpy(sum, w, 64); sum[64] = 0;
+		n = strlen(name); memcpy(file, name, n); file[n++] = '-'; memcpy(file + n, have, 8); n += 8; file[n++] = '-'; i = strlen(to); memcpy(file + n, to, i); memcpy(file + n + i, ".upd", 5); return 1;
+	}
+	return 0;
+}
 static int __attribute__((noinline)) system_(int yes, int loud, int look)	/* the system itself, when the list has a newer one. loud: say so when there is none; look: only tell */
 {
-	static const char to[] = "/data/.update"; char *f[7], *p, a[4], sum[65], ver[24]; const char *me_ = edition(); struct stat64 st; u32 n, l, size, left, want;
+	static const char to[] = "/data/.update"; char *f[7], *p, a[4], sum[65], ver[24], file[64]; int small; const char *me_ = edition(); struct stat64 st; u32 n, l, size, left, want;
 	for (p = idx; (p = entry(p, f)); ) if (!strcmp(f[0], me_)) break;
 	if (!p) return loud ? bad("the list has no system in it, only packages") : 0;
 	if (strlen(f[1]) > 23 || strlen(f[3]) != 64) return bad("damaged list");
 	if (!newer(f[1], VERSION)) { if (loud) pf(newer(VERSION, f[1]) ? "This is PicoLinux %s, later than the newest one in the list, %s.\n" : "This is PicoLinux %s, the newest version.\n", VERSION, f[1]); return 0; }
-	memcpy(ver, f[1], strlen(f[1]) + 1); memcpy(sum, f[3], 65); size = num(f[2], NULL);
+	memcpy(ver, f[1], strlen(f[1]) + 1); memcpy(sum, f[3], 65); size = num(f[2], NULL); small = lesser(me_, ver, file, sum, &size);
 	pf("PicoLinux %s is out, this is %s.\n", ver, VERSION); brings(ver);
 	sys(NR_unlink, to); left = space(); want = size / 1024 + size / 15360 + 16;	/* a block of 64 KB takes 15 pieces of 4 KB, since each has a head */
-	pf("It is %u KB, needs %u KB in /data for a while, and there are %u.\n", size / 1024, want, left); flush();
+	pf(small ? "Only what is different: %u KB. That needs %u KB in /data for a while, and there are %u.\n" : "It is %u KB, needs %u KB in /data for a while, and there are %u.\n", size / 1024, want, left); flush();
 	if (left < want) return bad("there is not enough room on /data; nothing was changed.\n`pkg list` shows what could be removed, `du -a /data | sort -rn | head` what is large.");
 	if (look) { ps("`update` installs it; files, settings and packages stay.\n"); return 0; }
 	if (!yes) { struct termios t; if (!term(0, &t)) { ps("`update -y` installs it without a question.\n"); return 0; } ps("Files, settings and packages stay. The board restarts. "); ask("Install it now? [y/N] ", a, 4, 0); if ((a[0] | 32) != 'y') { ps("Nothing was changed.\n"); return 0; } }
-	if (!source("repo", URL, 200)) return bad("no repository in /etc/pkg.conf"); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; l = strlen(me_); memcpy(URL + n, me_, l); n += l; URL[n++] = '-'; l = strlen(ver); memcpy(URL + n, ver, l); memcpy(URL + n + l, ".up", 4);
+	if (!source("repo", URL, 200)) return bad("no repository in /etc/pkg.conf"); n = strlen(URL); if (n && URL[n - 1] == '/') n--; URL[n++] = '/'; if (small) memcpy(URL + n, file, strlen(file) + 1); else { l = strlen(me_); memcpy(URL + n, me_, l); n += l; URL[n++] = '-'; l = strlen(ver); memcpy(URL + n, ver, l); memcpy(URL + n + l, ".up", 4); }
 	if (call("wget", "-O", to, URL, NULL)) { sys(NR_unlink, to); return bad("the new version could not be fetched; nothing was changed"); }
 	if (sys(NR_stat64, to, &st) < 0 || (u32)st.size != size || !hashed(to, sum)) { sys(NR_unlink, to); return bad("the new version is not what the list says; nothing was changed"); }
 	return take(to, 0, 1);	/* the list, which is signed, has its sum */

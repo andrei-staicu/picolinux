@@ -1,6 +1,7 @@
 #!/bin/bash
 # Cuts the power at random moments while `update` renews the system, then lets the board start again until it is done.
 #   test/update-cut.sh OLD.uf2 NEW.up NEW.bin [ROUNDS]      needs mkfs.jffs2 (mtd-utils)
+# NEW.up may be a small update from OLD (tools/mkdelta.py): that one is through much faster, SPAN=2500 covers it.
 # The board reads all of the file before it writes the first byte, for about ten seconds; SPAN is how many ms the cuts are spread over.
 # KEY=64HEXDIGITS puts a key into /etc/pkg.conf: OLD then takes only a NEW.up that is signed with it.
 # After every cut the board must end with exactly the new system and with /data as it was. The one exception, by design: a
@@ -28,6 +29,8 @@ for i in $(seq ${4:-8}); do
 	FLASHIN=$F FLASHOUT=$T/g "$D/run.sh" "$1" $T/look 400 > $T/log2 2>&1; end=$(state $T/g "$3")
 	if [ "$end" = new ] && grep -aq "^keep me" $T/log2; then echo "ok   $i: $how: $mid, then $end"; else echo "FAIL $i: $how: $mid, then $end"; bad=1; cp $T/log2 /tmp/updcut.$i; cp $F /tmp/updcut.f$i; fi
 done
+# a small update is for one system only, so nothing of that can be changed here: without a new boot stage there are no last seconds
+[ "$(head -c 8 "$2")" = PICODL01 ] && python3 -c 'import sys; sys.exit(open(sys.argv[1],"rb").read(0x60000) != open(sys.argv[2],"rb").read(0x60000))' $T/start "$3" && { rm -r $T; exit $bad; }
 # when both have the same boot stage, nothing of it would be written: then the old one gets a byte of its own behind it
 python3 - $T/start "$3" <<'P'
 import sys

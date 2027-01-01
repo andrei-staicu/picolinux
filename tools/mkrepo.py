@@ -4,13 +4,15 @@
   mkrepo.py key SECRETFILE                     makes a key pair; prints the public half for /etc/pkg.conf
   mkrepo.py sign SECRETFILE FILE.up ..         signs systems that are given by hand: a board with this key in /etc/pkg.conf
                                                takes only signed ones (`build` signs them, too)
-  mkrepo.py build RECIPES OUT SECRETFILE [SYSTEM.up ..]        with - for SECRETFILE the list stays without a signature, for
+  mkrepo.py build RECIPES OUT SECRETFILE [SYSTEM.up SMALL.upd ..]   with - for SECRETFILE the list stays without a signature, for
                                                tools/sign.py index on the computer that has the key
                                                packs every recipe and signs the list; build/picolinux.up is the system
                                                itself, which `pkg upgrade` then offers (with "desktop" in its name: to
                                                boards that have the desktop). With - it goes in as it is: the
                                                signed list has its sum. The list also gets the news of the last
-                                               three versions, from user/share/news.txt, for `update` to show
+                                               three versions, from user/share/news.txt, for `update` to show.
+                                               A small update (tools/mkdelta.py) is taken by a board that has
+                                               exactly the version it begins from
 
 RECIPES has one folder per package, named like it, with a file `pkg.txt`:
 
@@ -48,7 +50,7 @@ def program(path):
     return d if ext not in START or d[:2] == b'#!' else START[ext] + d
 
 def whole(d, name):
-    if d[:8] != b'PICOUP01' or hashlib.sha256(d[72:]).digest() != d[40:72]: stop(name + ' is no system for `update`')
+    if d[:8] not in (b'PICOUP01', b'PICODL01') or hashlib.sha256(d[72:]).digest() != d[40:72]: stop(name + ' is no system for `update`')
 def signed(d, key, name):   # see user/update.c: a tail with a signature for the head without its sum, and for the sum of the rest
     whole(d, name)
     body = d[72:-72] if d[-72:-64] == b'PICOSIG1' else d[72:]
@@ -92,11 +94,13 @@ def build(recipes, out, keyfile, *systems):
         open(f'{out}/{f}', 'wb').write(d); lines.append((r, len(d), hashlib.sha256(d).hexdigest())); print(f'  {f}: {len(d)} bytes')
     for r, _, _ in lines:
         for x in r['needs'].split(): x in known or stop(f'{r["name"]} needs {x}, which is not here')
+    small = []
     for s in systems:
         d = open(s, 'rb').read(); whole(d, s); d = signed(d, key, s) if key else d; v = d[8:24].rstrip(b'\0').decode(); n = 'picolinux-desktop' if 'desktop' in os.path.basename(s) else 'picolinux'
+        if d[:8] == b'PICODL01': f = f'{n}-{d[36:40][::-1].hex()}-{v}.upd'; open(f'{out}/{f}', 'wb').write(d); print(f'  {f}: {len(d)} bytes'); small.append(f'#small {n} {d[36:40][::-1].hex()} {v} {len(d)} {hashlib.sha256(d).hexdigest()}\n'); continue
         open(f'{out}/{n}-{v}.up', 'wb').write(d); print(f'  {n}-{v}.up: {len(d)} bytes')
         lines.append(({'name': n, 'version': v, 'system': '1.12.1', 'needs': '', 'text': 'The system itself: pkg upgrade'}, len(d), hashlib.sha256(d).hexdigest()))
-    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + (news() if systems else []) + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text'], r.get('kind', ''), r.get('start', ''), r.get('about', '')]) + '\n' for r, n, h in lines]).encode()
+    b = ''.join([f'#picolinux packages\n#serial {int(time.time())}\n'] + (news() if systems else []) + small + ['|'.join([r['name'], r['version'], str(n), h, r['system'], r['needs'], r['text'], r.get('kind', ''), r.get('start', ''), r.get('about', '')]) + '\n' for r, n, h in lines]).encode()
     for l in b.split(b'\n'): len(l) < 511 or stop('too long for a board, shorten its `about`: ' + l.decode())
     if not key: open(out + '/index.unsigned', 'wb').write(b); print(f'{len(lines)} packages in {out}; sign the list: tools/sign.py index {out}/index.unsigned {out}/index'); return
     open(out + '/index.new', 'wb').write(b + b'signature ' + key.sign(b).hex().encode() + b'\n'); os.replace(out + '/index.new', out + '/index')

@@ -28,7 +28,7 @@ def sign(seed, m):
     a, pre = parts(seed); r = int.from_bytes(h(pre + m), 'little') % L; R = pack(mul(r, B))
     return R + ((r + int.from_bytes(h(R + public(seed) + m), 'little') * a) % L).to_bytes(32, 'little')
 def signed(d, seed):   # as in mkrepo.py
-    if d[:8] != b'PICOUP01' or hashlib.sha256(d[72:]).digest() != d[40:72]: sys.exit('sign: this is no system for `update`, or it is damaged')
+    if d[:8] not in (b'PICOUP01', b'PICODL01') or hashlib.sha256(d[72:]).digest() != d[40:72]: sys.exit('sign: this is no system for `update`, or it is damaged')
     body = d[72:-72] if d[-72:-64] == b'PICOSIG1' else d[72:]
     body += b'PICOSIG1' + sign(seed, d[:40] + hashlib.sha256(body).digest()); return d[:40] + hashlib.sha256(body).digest() + body
 if __name__ == '__main__':

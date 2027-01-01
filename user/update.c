@@ -63,6 +63,13 @@ static int whole_(int fd, const struct stage *s, u32 size, const u8 *key)	/* 0: 
 	final(h, b, len, sum); if (len != size - sizeof g || memcmp(sum, g.sha, 32)) return 0;
 	return key && !memcmp(tail, "PICOSIG1", 8) && !crypto_ed25519_check(tail + 8, key, msg, 72) ? 2 : 1;
 }
+static u32 seal(u32 *len) { const u32 *p = (const u32 *)FLASHED(SEAL); *len = p[1]; return p[0] == 0x4f434950 && p[1] <= 0x200000 ? p[2] : 0; }	/* what this system says of itself (tools/mkimage.py); 0: nothing */
+static int for_this(u32 want)	/* is the system in flash, byte for byte, the one that a small update is for? */
+{
+	u32 t[16], i, c, len, m; const u8 *f = FLASHED(0); static const u8 none[16] = { 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255 }; if (!want || seal(&len) != want || len <= SEAL + 16) return 0;
+	for (i = 0; i < 16; i++) { for (c = i, m = 0; m < 4; m++) c = c >> 1 ^ (c & 1 ? 0xedb88320 : 0); t[i] = c; }
+	c = crc_(~0u, f, SEAL, t); c = crc_(c, none, 16, t); return ~crc_(c, f + SEAL + 16, len - SEAL - 16, t) == want;
+}
 static int said(const char *f, const char *why) { flush(); ofd = 2; pf("update: %s: %s\n", f, why); flush(); ofd = 1; return 1; }
 static int __attribute__((noinline)) take(const char *f, u32 f_, int listed)	/* listed: its sum was in the signed list already */
 {
@@ -77,8 +84,9 @@ static int __attribute__((noinline)) take(const char *f, u32 f_, int listed)	/* 
 	else if (strstr(f, "://")) { if (call("wget", "-O", UP, f, NULL)) { sys(NR_unlink, UP); return said(f, "could not be fetched"); } f = UP; }
 	if ((fd = sys(NR_open, f, 0, 0)) < 0) return fail(f, fd);
 	sys(NR_stat64, f, &st); size = st.size; x = sys(NR_read, fd, h, sizeof *h);
-	if (x != sizeof *h || memcmp(h->magic, "PICOUP01", 8) || h->version[15]) { sys(NR_close, fd); r = said(f, "this is no new version of PicoLinux; the file is called picolinux.up"); goto out; }
+	if (x != sizeof *h || (memcmp(h->magic, "PICOUP01", 8) && memcmp(h->magic, "PICODL01", 8)) || h->version[15]) { sys(NR_close, fd); r = said(f, "this is no new version of PicoLinux; the file is called picolinux.up"); goto out; }
 	sys(NR_lseek, fd, 0, 0); keyed = !listed && setting("key", URL, 200); key = keyed && !unhex(k, URL, 32) ? k : NULL; i = whole_(fd, NULL, size, key); sys(NR_close, fd); r = !i; if (r) { said(f, "damaged on the way; nothing was changed"); goto out; }
+	if (h->magic[4] == 'D' && !for_this(h->zero)) { r = said(f, "this small update is for another version than the one that is here; take the whole one, picolinux.up"); goto out; }
 	pf("this is %s, the file has %s, %s\n", VERSION, h->version, listed ? "and it is the one in the signed list" : i == 2 ? "signed with the key in /etc/pkg.conf" : keyed ? "not signed with the key in /etc/pkg.conf" : "and there is no key in /etc/pkg.conf to check who made it"); flush(); if (only) goto out;
 	if (keyed && i != 2 && !(f_ & 2)) { r = said(f, "nothing was changed; -f installs it in spite of that"); goto out; }
 	sys(NR_sync);
