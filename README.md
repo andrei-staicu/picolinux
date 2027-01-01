@@ -22,7 +22,9 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 **One command for a new version.** `update` looks for one, tells what it brings, asks, and installs it. The board never looks by itself.
 
-**Games and chats in the [store](https://andrei-staicu.github.io/picolinux/store.html).** `tetris`, `2048`, `mines`, `chess`, `chip8` with ten games, and `adventure`, which plays text adventures; `ask` for questions to an AI model, `telegram` to reach the board from the phone, `weather`, `rss`, `irc`.
+**The board answers in Telegram.** With the package `telegram` it gets a bot of its own: write `temp` from the phone and the temperature comes back, `light on` switches its light. It does only what stands in your list, and only for you.
+
+**Games and more in the [store](https://andrei-staicu.github.io/picolinux/store.html).** `tetris`, `2048`, `mines`, `chess`, `chip8` with ten games, and `adventure`, which plays text adventures; `ask` for questions to an AI model, `weather`, `rss`, `irc`.
 
 ![Four of the games](docs/games.png)
 

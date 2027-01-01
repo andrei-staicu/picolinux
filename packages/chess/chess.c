@@ -138,27 +138,40 @@ static const char *ended(void)	/* NULL: it goes on */
 static int play(move m) { seen[ply] = position(); played[ply] = m; if (ply > 290) return 0; return make(m); }
 
 static int cursor = 100, held = -1, turned, last_ = -1, last2 = -1; static const char *say; static char note[60];
-/* Letters that every terminal has. Chess signs are in Unicode, but many fonts do not have them and show squares. A window of 54 x 28 gets
- * pictures, 12 x 6 points made of quarter blocks; the lowest bit is at the left. */
-static const unsigned short art[][6] = { { 0 }, { 0x000, 0x060, 0x0f0, 0x060, 0x0f0, 0x1f8 }, { 0x060, 0x1f8, 0x3fc, 0x3ec, 0x3f0, 0x7f8 }, { 0x060, 0x0d0, 0x0f0, 0x060, 0x0f0, 0x1f8 }, { 0x000, 0x36c, 0x3fc, 0x1f8, 0x1f8, 0x3fc }, { 0x462, 0x6f6, 0x3fc, 0x1f8, 0x0f0, 0x3fc }, { 0x060, 0x1f8, 0x060, 0x7fe, 0x3fc, 0x3fc } };
-static void quarter(int q) { static const char *const c[] = { " ", "\xe2\x96\x98", "\xe2\x96\x9d", "\xe2\x96\x80", "\xe2\x96\x96", "\xe2\x96\x8c", "\xe2\x96\x9e", "\xe2\x96\x9b", "\xe2\x96\x97", "\xe2\x96\x9a", "\xe2\x96\x90", "\xe2\x96\x9c", "\xe2\x96\x84", "\xe2\x96\x99", "\xe2\x96\x9f", "\xe2\x96\x88" }; fputs(c[q], stdout); }
+/* Chess signs are in Unicode, but many fonts do not have them and show squares. So the pieces are pictures, 6 characters by 3, made only of
+ * the five blocks that the fonts of Windows, macOS and Linux all have since the days of DOS: # full, ^ upper half, _ lower half, [ left, ] right.
+ * They need a window of 80 x 24, or of 54 x 28; a smaller one gets letters, and so does who presses l. */
+static const char art[][19] = { "                  ", "        __   ]##[ ", "  _#_  #^##   _##_", "  ][   ]##[  _##_ ", " #__#   ##   _##_ ", "[ ][ ]]####[ _##_ ", " _##_   ##   #### " };
+static void block(int c) { fputs(c == '#' ? "\xe2\x96\x88" : c == '^' ? "\xe2\x96\x80" : c == '_' ? "\xe2\x96\x84" : c == '[' ? "\xe2\x96\x8c" : c == ']' ? "\xe2\x96\x90" : " ", stdout); }
+static int letters_;
+static int row_, left_, right_;	/* where the lines beside or below the board go */
+static void line(const char *t, const char *how)	/* broken between words */
+{
+	int room = right_ - left_, x = 0; const char *e; printf("\033[%d;%dH\033[0m\033[K%s", ++row_, left_ + 1, how);
+	while (*t) { for (e = t; *e == ' '; e++) ; while (*e && *e != ' ') e++; if (x && x + (e - t) > room) { while (*t == ' ') t++; printf("\033[%d;%dH\033[0m\033[K%s", ++row_, left_ + 1, how); x = 0; } for (; t < e; t++, x++) putchar(*t == '~' ? ' ' : *t); }	/* ~ is a blank where no line ends */
+}
 static void show(void)
 {
-	int i, j, n = legal(list), k, x, y, tall, wide, large; static int was = -1; unsigned short z[4] = { 24, 80, 0, 0 }; ioctl(1, 0x5413, z); large = z[0] >= 28 && z[1] >= 54; tall = large ? 3 : 1; wide = large ? 6 : 3;
-	if (was != large) { printf("\033[0m\033[2J"); was = large; } printf("\033[H%s", large ? "" : "\r\n");
+	int i, j, n = legal(list), k, x, y, tall, wide, large, beside; static int was = -1; unsigned short z[4] = { 24, 80, 0, 0 }; ioctl(1, 0x5413, z); if (!z[0] || !z[1]) z[0] = 24, z[1] = 80;
+	beside = !letters_ && z[0] >= 24 && z[1] >= 76; large = beside || (!letters_ && z[0] >= 28 && z[1] >= 54); tall = large ? 3 : 1; wide = large ? 6 : 3; k = z[0] * 1000 + z[1] + letters_ * 1000000; if (was != k) { printf("\033[0m\033[2J"); was = k; }
 	for (i = 0; i < 8; i++) for (y = 0; y < tall; y++) {
-		int r = turned ? 7 - i : i; if (y == tall / 2) printf(" \033[38;5;245m%d\033[0m ", 8 - r); else printf("   ");
+		int r = turned ? 7 - i : i; printf("\033[%d;1H\033[0m", i * tall + y + 1 + !large); if (y == tall / 2) printf(" \033[38;5;245m%d\033[0m ", 8 - r); else printf("   ");
 		for (j = 0; j < 8; j++) {
 			int s = r * 16 + (turned ? 7 - j : j), c = (r + s) & 1 ? 66 : 109, can = 0, p = b[s] & 7; if (held >= 0) for (k = 0; k < n; k++) can |= list[k].from == held && list[k].to == s;
 			if (s == last_ || s == last2) c = 143; if (can && p) c = 172; if (s == held) c = 215; if (s == cursor) c = 204;
 			printf("\033[48;5;%d;38;5;%dm", c, can && !p ? 222 : b[s] & BLACK ? 232 : 231);
-			if (can && !p) printf(large ? y == 1 ? "  \xe2\x96\x97\xe2\x96\x96  " : "      " : " \xc2\xb7 "); else if (!large) printf("\033[1m %c \033[22m", " PNBRQK"[p]);
-			else for (x = 0; x < 6; x++) quarter((art[p][y * 2] >> 2 * x & 3) | (art[p][y * 2 + 1] >> 2 * x & 3) << 2);
+			if (!large) { if (can && !p) printf(" \xc2\xb7 "); else printf("\033[1m %c \033[22m", " PNBRQK"[p]); continue; }
+			for (x = 0; x < 6; x++) {
+				if (!x && y == 2 && i == 7) printf("\033[38;5;236m%c\033[38;5;%dm", 'a' + (s & 7), b[s] & BLACK ? 232 : 231);	/* no piece reaches into this corner */
+				else if (can && !p) block(y == 1 && (x == 2 || x == 3) ? '_' : ' '); else block(art[p][y * 6 + x]);
+			}
 		}
-		printf("\033[0m\r\n");
 	}
-	printf("   \033[38;5;245m"); for (j = 0; j < 8; j++) printf("%*c%*s", (wide + 1) / 2, turned ? 'h' - j : 'a' + j, wide / 2, ""); printf("\033[0m\r\n%s \033[1m%s\033[0m\033[K\r\n \033[38;5;245m%s\033[0m\033[K\r\n \033[38;5;245marrows, Enter  u back  t turn  n new  q leave\033[0m", large ? "" : "\r\n", say ? say : attacked(king[side], !side) ? "Check!" : side ? "Black moves" : "White moves", note);
-	if (!large && z[0] > 16) printf("\r\n\r\n \033[38;5;245mP pawn  N knight  B bishop  R rook  Q queen  K king\r\n a window of 54 x 28 shows pictures\033[0m"); fflush(stdout);
+	if (!large) { printf("\033[10;1H\033[0m   \033[38;5;245m"); for (j = 0; j < 8; j++) printf(" %c ", turned ? 'h' - j : 'a' + j); }
+	row_ = beside ? 1 : large ? 24 : 11; left_ = beside ? 53 : 1; right_ = z[1] - 1;
+	line(say ? say : attacked(king[side], !side) ? "Check!" : side ? "Black moves" : "White moves", "\033[1m"); line(note, "\033[38;5;245m"); if (beside) line("", ""); line("arrows, Enter  u~back  t~turn  n~new  l~letters  q~leave", "\033[38;5;245m");
+	if (!large && z[0] > 16) { line("", ""); line("P pawn  N knight  B bishop  R rook  Q queen  K king", "\033[38;5;245m"); line(letters_ ? "l shows pictures" : "a window of 80 x 24 shows pictures", "\033[38;5;245m"); }
+	for (k = row_; beside && k < 12; ) line("", ""), k++; printf("\033[0m"); fflush(stdout);
 }
 static u32 tty_[15]; static void raw(int on) { u32 t[15]; if (!on) { ioctl(0, 0x5404, tty_); return; } if (ioctl(0, 0x5401, tty_)) return; memcpy(t, tty_, 60); t[0] &= ~0x500; t[3] &= ~11; ioctl(0, 0x5404, t); }	/* every key at once, without an echo */
 static int key(void) { char c, e[2]; struct pollfd p = { 0, POLLIN, 0 }; if (read(0, &c, 1) != 1 || c == 3) return 'q'; if (c != 27) return c; if (poll(&p, 1, 40) <= 0) return 'q'; if (read(0, e, 1) != 1 || read(0, e + 1, 1) != 1) return 'q'; return e[1] == 'A' ? 'U' : e[1] == 'B' ? 'D' : e[1] == 'C' ? 'R' : e[1] == 'D' ? 'L' : 0; }
@@ -181,7 +194,7 @@ int main(int argc, char **argv)
 		show(); c = key(); if (c == 'q') break;
 		if (turned && strchr("UDLR", c)) c = c == 'U' ? 'D' : c == 'D' ? 'U' : c == 'L' ? 'R' : c == 'R' ? 'L' : c;
 		if (c == 'U' && cursor > 15) cursor -= 16; if (c == 'D' && cursor < 112) cursor += 16; if (c == 'L' && cursor & 7) cursor--; if (c == 'R' && (cursor & 7) < 7) cursor++;
-		if (c == 't') turned = !turned; if (c == 'n') { setup(NULL); say = NULL; held = last_ = last2 = -1; }
+		if (c == 't') turned = !turned; if (c == 'l') letters_ = !letters_; if (c == 'n') { setup(NULL); say = NULL; held = last_ = last2 = -1; }
 		if (c == 'u' && ply > 1) { undo(played[ply - 1]); if (side != man) undo(played[ply - 1]); say = NULL; held = last_ = last2 = -1; }
 		if ((c == '\r' || c == '\n' || c == ' ') && !say) {
 			n = legal(list); if (held >= 0) { for (i = 0; i < n; i++) if (list[i].from == held && list[i].to == cursor) { move m = list[i]; if (m.kind > 3) { m.kind = becomes(); say = NULL; } step(m); break; } if (i < n) continue; }
