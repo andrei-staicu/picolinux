@@ -26,6 +26,7 @@
 #include "crypto/monocypher.h"
 #include "crypto/monocypher-ed25519.h"
 #include "ssh.h"
+#include "bt.h"
 #include "net.h"
 #include "shm.h"
 #define mbx ((struct shm *)SHM_ADDR)
@@ -57,7 +58,7 @@ struct conn {
 	uint32_t held;			/* input written to the ring but not shown to Linux yet */
 	struct ssh *s;			/* in the page; NULL without one */
 };
-enum { SSH, WEB, OUT };			/* OUT: a program here has called somebody */
+enum { SSH, WEB, OUT, TUN, HCI };		/* OUT: a program here has called somebody; TUN: one that carries the packets of a network of its own; HCI: Bluetooth */
 static struct conn conn[NSLOT];
 static bool idle(int i) { struct conn *c = &conn[i]; return !c->s && !c->pcb && !c->q && !mbx->sess[i].st && mbx->sess[i].lend == LEND_NONE; }
 static uint32_t poor;			/* when Linux last had no memory to lend */
@@ -264,7 +265,7 @@ static int header(struct pbuf *q, int end, const char *name, char *o, int max)	/
  * board's name (Origin says where it comes from), nor with a name of its own that leads to this address (Host). */
 static bool local_name(const char *h)
 {
-	static const char *const end[] = { ".local", ".lan", ".home", ".internal", ".arpa" }; size_t n = strcspn(h, ":"), k;
+	static const char *const end[] = { ".local", ".lan", ".home", ".internal", ".arpa", ".ts.net" }; size_t n = strcspn(h, ":"), k;
 	if (h[0] == '[' || strspn(h, "0123456789.") == n || !memchr(h, '.', n)) return true;
 	for (unsigned i = 0; i < count_of(end); i++) if ((k = strlen(end[i])) < n && !strncasecmp(h + n - k, end[i], k)) return true;
 	return false;
@@ -405,6 +406,86 @@ static void out_service(struct conn *c, struct port *p)
 		p->open = 0; p->in_r = p->in_w; c->kind = SSH; net_bell();
 	}
 }
+/* ---- tun: a second network interface whose packets a program here carries, and a UDP port for them: what WireGuard and the like need.
+ * "tun ADDRESS BITS MTU PORT [NET/BITS ..] [dns ADDRESS]": the other networks that lie behind it, 0.0.0.0/0 for everything that is not in
+ * this one, and who is asked for names meanwhile. Through the slot's terminal go frames: u16 length, u8 kind, u8 0, then that many bytes. Kind 0 is an IP
+ * packet, kind 1 a datagram: address (4), port (2, low byte first), data. What does not fit is lost, as on any network.
+ * Nothing comes before the program's first frame: until then its terminal is not in raw mode and would answer with an echo. Kind 2 is for that, it does nothing. */
+static struct netif tnif; static struct udp_pcb *tun_udp; static struct conn *tun; static struct { uint32_t net, mask; } behind[6]; static uint8_t nbehind; static uint32_t tun_dns, old_dns;
+struct netif *net_route(const void *to) { uint32_t ip = ip4_addr_get_u32((const ip4_addr_t *)to); if (tun) for (int i = 0; i < nbehind; i++) if (!((ip ^ behind[i].net) & behind[i].mask)) return &tnif; return NULL; }	/* lwIP asks when the address is in no network of ours */
+static void tun_frame(uint8_t kind, const void *head, uint32_t hn, struct pbuf *q)	/* to the program */
+{
+	uint32_t n = hn + q->tot_len; uint8_t h[4] = { n, n >> 8, kind, 0 }; struct port *p; if (!tun || !tun->s || !tun->ready || n + 4 > ch_room(tun->s)) return;
+	p = port_of(tun->s); ch_put(tun->s, h, 4); ch_put(tun->s, head, hn); for (; q; q = q->next) ch_put(tun->s, q->payload, q->len); __dmb(); p->in_w += tun->held; tun->held = 0; __dmb(); net_bell();
+}
+static err_t tun_out(struct netif *n, struct pbuf *p, const ip4_addr_t *ip) { tun_frame(0, NULL, 0, p); return ERR_OK; }
+static err_t tun_init(struct netif *n) { n->name[0] = 't'; n->name[1] = 'n'; n->output = tun_out; n->flags = NETIF_FLAG_LINK_UP; return ERR_OK; }
+static void tun_came(void *x, struct udp_pcb *u, struct pbuf *p, const ip_addr_t *a, u16_t port)
+{ uint8_t h[6]; uint32_t ip = ip4_addr_get_u32(ip_2_ip4(a)); memcpy(h, &ip, 4); h[4] = port; h[5] = port >> 8; tun_frame(1, h, 6, p); pbuf_free(p); }
+static int tun_open(const char *q, char *r)
+{
+	char a[16]; const char *s = strchr(q, ' '); char *e; ip4_addr_t ip, mask, none = { 0 }; uint32_t bits, mtu, port; struct conn *c; struct port *p; uint8_t *page;
+	if (!s || s - q > 15) return -22; memcpy(a, q, s - q); a[s - q] = 0; bits = strtoul(s, &e, 10); mtu = strtoul(e, &e, 10); port = strtoul(e, &e, 10);
+	if (!ip4addr_aton(a, &ip) || !bits || bits > 32 || mtu < 576 || mtu > 1500 || port > 65535) return -22;
+	if (!lwip_up) return -101;
+	if (tun) return -16;
+	for (nbehind = 0, tun_dns = 0; *e == ' '; ) {
+		bool name = !strncmp(e, " dns ", 5); uint32_t n; ip4_addr_t w; s = e + (name ? 5 : 1); n = strcspn(s, "/ "); if (n > 15) return -22; memcpy(a, s, n); a[n] = 0; if (!ip4addr_aton(a, &w)) return -22; e = (char *)s + n;
+		if (name) { tun_dns = ip4_addr_get_u32(&w); continue; } n = *e == '/' ? strtoul(e + 1, &e, 10) : 32; if (n > 32 || nbehind == count_of(behind)) return -22;
+		behind[nbehind].mask = n ? lwip_htonl(~0u << (32 - n)) : 0; behind[nbehind].net = ip4_addr_get_u32(&w) & behind[nbehind].mask; nbehind++;
+	}
+	poor = 0; if (!(c = take(TUN))) return poor ? -12 : -16;
+	p = port_of(c->s); page = (uint8_t *)c->s; p->out = page + 1024; p->osz = 1024; p->in = page + 2048; p->isz = 2048; c->left = ssh_ms();	/* more room for what comes in than the others have */
+	_Static_assert(LEAN <= 1024, "the fields that all kinds use lie in front of the rings");
+	if (!(tun_udp = udp_new()) || udp_bind(tun_udp, IP_ANY_TYPE, port) != ERR_OK) { if (tun_udp) udp_remove(tun_udp), tun_udp = NULL; c->kind = SSH; return -98; }
+	udp_bind_netif(tun_udp, nif); udp_recv(tun_udp, tun_came, NULL); old_dns = ip4_addr_get_u32(ip_2_ip4(dns_getserver(0))); ip4_addr_set_u32(&mask, lwip_htonl(~0u << (32 - bits))); netif_add(&tnif, &ip, &mask, &none, NULL, tun_init, ip4_input); tnif.mtu = mtu; netif_set_up(&tnif);
+	tun = c; p->open = 1; r[0] = '1' + c->s->slot; r[1] = 0; return 0;
+}
+static void tun_service(struct conn *c, struct port *p)
+{
+	uint8_t b[256], h[6]; uint32_t n; struct pbuf *q; struct ssh *s = c->s;	/* s->need: bytes still to come, rlen: bytes that are there, state: kind */
+	if (tun_dns && ip4_addr_get_u32(ip_2_ip4(dns_getserver(0))) != tun_dns) { ip_addr_t d; ip_addr_set_ip4_u32(&d, tun_dns); dns_setserver(0, &d); }	/* DHCP may have brought another one */
+	for (;;) {
+		if (!s->need) { if (p->out_w - p->out_r < 4) break; ch_get(s, h, 4); c->ready = true; s->need = h[0] | h[1] << 8; s->state = h[2]; s->rlen = 0; if (!s->need || s->need > 1520) { s->dead = true; break; } c->q = pbuf_alloc(PBUF_TRANSPORT, s->need, PBUF_POOL); }	/* without memory the packet is read and lost */
+		if (!(n = ch_get(s, b, MIN(s->need, sizeof b)))) break;
+		if (c->q) pbuf_take_at(c->q, b, n, s->rlen); s->rlen += n; s->need -= n; if (s->need || !(q = c->q)) continue;
+		c->q = NULL; if (!s->state) { if (ip4_input(q, &tnif) != ERR_OK) pbuf_free(q); }
+		else { if (s->state == 1) { ip_addr_t ip; uint32_t a; if (pbuf_copy_partial(q, h, 6, 0) == 6 && q->tot_len > 6) { memcpy(&a, h, 4); ip_addr_set_ip4_u32(&ip, a); pbuf_remove_header(q, 6); udp_sendto(tun_udp, q, &ip, h[4] | h[5] << 8); } } pbuf_free(q); }
+	}
+	if (p->used) s->chan = true;
+	if (s->dead || (s->chan ? !p->used : ssh_ms() - c->left > 10000)) { if (c->q) pbuf_free(c->q), c->q = NULL; if (tun_dns) { ip_addr_t d; ip_addr_set_ip4_u32(&d, old_dns); dns_setserver(0, &d); tun_dns = 0; } netif_remove(&tnif); udp_remove(tun_udp); tun_udp = NULL; tun = NULL; p->open = 0; p->gone = 1; p->in_r = p->in_w; p->out_r = p->out_w; c->kind = SSH; __dmb(); net_bell(); }
+}
+/* ---- hci: Bluetooth's packets, for one program: u16 length, u8 kind, u8 0, then that many bytes. Kind 1 is a command, 2 data, 4 an event.
+ * In its page lie the two rings and, between them, the packet under way. What does not fit in the ring waits in the chip.
+ * Here, too, the program speaks first. */
+#if !NETSIM
+static struct conn *hci; static int radio_on(void);
+#define HCI_PACKET(s) ((uint8_t *)(s) + 1536)
+_Static_assert(BT_MAX + 4 <= 512, "it lies between the rings");
+static int hci_open(char *r)
+{
+	struct conn *c; struct port *p; uint8_t *page; int e; if (hci) return -16;
+	if ((e = radio_on())) return -5;
+	poor = 0; if (!(c = take(HCI))) return poor ? -12 : -16;
+	if (!bt_on()) { c->kind = SSH; return -5; }
+	bt_skip();
+	p = port_of(c->s); page = (uint8_t *)c->s; p->out = page + 1024; p->osz = 512; p->in = page + 2048; p->isz = 2048; c->left = ssh_ms(); hci = c; p->open = 1; r[0] = '1' + c->s->slot; r[1] = 0; return 0;
+}
+static void hci_service(struct conn *c, struct port *p)	/* s->need: length of the packet that the program writes, rlen: bytes of it that are here */
+{
+	struct ssh *s = c->s; uint8_t *b = HCI_PACKET(s); int n; static const uint8_t reset[4] = { 3, 12 };
+	if (bt_lost()) s->dead = true;
+	while (!s->dead) {
+		if (!s->need) { if (p->out_w - p->out_r < 4) break; ch_get(s, b, 4); c->ready = true; s->need = b[0] | b[1] << 8; s->state = b[3] = b[2]; s->rlen = 0; if (!s->need || s->need > BT_MAX) { s->dead = true; break; } }
+		if (s->rlen < s->need && !(n = ch_get(s, b + 4 + s->rlen, s->need - s->rlen))) break;
+		else if (s->rlen < s->need && (s->rlen += n) < s->need) continue;
+		b[3] = s->state; if (!bt_put(b, s->need)) break; s->need = 0;
+	}
+	if (!s->dead && !s->need && c->ready) while ((n = bt_get(b, ch_room(s)))) { b[2] = b[3]; b[3] = 0; ch_put(s, b, n + 4); __dmb(); p->in_w += c->held; c->held = 0; __dmb(); net_bell(); }
+	if (p->used) s->chan = true;
+	if (s->dead || (s->chan ? !p->used : ssh_ms() - c->left > 10000)) { memcpy(b + 4, reset, 4); b[3] = 1; if (!bt_lost()) bt_put(b, 3); hci = NULL; p->open = 0; p->gone = 1; p->in_r = p->in_w; p->out_r = p->out_w; c->kind = SSH; __dmb(); net_bell(); }	/* reset: it stops whatever the program had begun */
+}
+#endif
 static int web_listen(bool on)
 {
 	struct tcp_pcb *l;
@@ -418,6 +499,10 @@ static void ssh_service(struct conn *c, int i)
 {
 	struct sess *e = &mbx->sess[i]; struct port *p = &mbx->port[1 + i];
 	if (!c->s) { if (e->lend == LEND_LENT) e->lend = LEND_BACK, __dmb(), net_bell(); else if (e->lend == LEND_REFUSED) e->lend = LEND_NONE; return; }	/* an answer that came too late */
+	if (c->kind == TUN) { tun_service(c, p); return; }
+#if !NETSIM
+	if (c->kind == HCI) { hci_service(c, p); return; }
+#endif
 	if (c->kind == OUT) { out_service(c, p); if (c->pcb) tcp_output(c->pcb); return; }
 	if (c->pcb || c->q || c->peer_gone) {	/* peer_gone alone: the other side has reset the connection */
 		if (c->kind == WEB) web_service(c);
@@ -749,6 +834,10 @@ int net_request(const char *q, char *r, unsigned max)
 	if (!strcmp(q, "udpend")) { if (udp_in) pbuf_free(udp_in), udp_in = NULL; if (udp_out) udp_remove(udp_out), udp_out = NULL; return 0; }
 	if (!strncmp(q, "dial ", 5)) return out_dial(q + 5, r);
 	if (!strncmp(q, "accept ", 7)) return in_accept(q + 7, r);
+	if (!strncmp(q, "tun ", 4)) return tun_open(q + 4, r);
+#if !NETSIM
+	if (!strcmp(q, "hci")) return hci_open(r);
+#endif
 	if (!strncmp(q, "line ", 5)) {		/* state of a call; the first question lets the data through */
 		int i = q[5] - '1'; if (i < 0 || i >= NSLOT || conn[i].kind != OUT || !conn[i].s) return -9;
 		struct conn *c = &conn[i]; struct port *p = &mbx->port[1 + i]; c->ready = true;

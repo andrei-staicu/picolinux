@@ -4,6 +4,7 @@ import { USBCDC } from '@EMU@/usb/cdc';
 import { ConsoleLogger, LogLevel } from '@EMU@/utils/logging';
 import { Cyw43 } from './cyw43.cjs';
 import fs from 'fs';
+import dgram from 'dgram';
 const [uf2, script, maxs, delay] = [process.argv[2], process.argv[3], +(process.argv[4] || 60), +(process.argv[5] || 0)];
 const mcu: any = new RP2350({ coreArch: 'arm', xipTiming: !!process.env.XIP, flashBusyTiming: !!process.env.XIP } as any);
 mcu.logger = new ConsoleLogger(+(process.env.LOG || LogLevel.Error));
@@ -119,6 +120,7 @@ const radio: Cyw43 | null = process.env.RADIO ? new Cyw43(mcu, [
   { ssid: 'Test Network', pass: 'secret123', rssi: -51, ch: 6, on: true }, { ssid: 'Cafe', pass: '', rssi: -70, ch: 1, on: true }, { ssid: 'Neighbour', pass: 'x', rssi: -84, ch: 11, on: true },
   { ssid: 'Modern', pass: 'secret123', rssi: -60, ch: 13, on: true, wpa3: true } ],
   process.env.RADIO === 'tap' ? tap((f) => radio!.receive(f)) : () => {}, (s) => process.stderr.write(`[radio ${simt()}: ${s}]\n`)) : null;
+if (radio && process.env.RADIO === 'tap') { const s = dgram.createSocket('udp4'); s.on('error', () => {}); s.on('message', (m) => radio.btReceive(m)); s.bind(7706, '127.0.0.1', () => s.unref()); radio.bt = (p) => s.send(p, 7707, '127.0.0.1', () => {}); } // Bluetooth: test/bluetooth.py is the chip
 for (const c of (process.env.AIR || '').split(';')) if (c) radio?.control(c); // AIR="loss 0.05;delay 5000;credit 2"
 let timed = 0;
 const PACED = !!process.env.NET || process.env.RADIO === 'tap';

@@ -8,7 +8,7 @@
 #define MEM_ALIGNMENT 4
 #define MEM_SIZE 9380
 #define MEMP_NUM_PBUF 8
-#define MEMP_NUM_UDP_PCB 5
+#define MEMP_NUM_UDP_PCB 6	/* DHCP, DNS, NTP, mDNS, one for programs and that of `tun` */
 #define MEMP_NUM_TCP_PCB 12
 #define MEMP_NUM_TCP_PCB_LISTEN 5	/* SSH, the page, and three servers of the user's */
 #define MEMP_NUM_TCP_SEG 48
@@ -55,6 +55,8 @@ void net_set_time(unsigned int sec);
 struct pbuf; struct netif;
 int net_ip4_input(struct pbuf *p, struct netif *n);
 #define LWIP_HOOK_IP4_INPUT(p, n) net_ip4_input(p, n)
+struct netif *net_route(const void *to);
+#define LWIP_HOOK_IP4_ROUTE_SRC(src, dest) net_route(dest)
 #define LWIP_RAND() ((u32_t)get_rand_32())
 #include "pico/rand.h"
 #endif

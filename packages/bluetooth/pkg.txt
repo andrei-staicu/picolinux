@@ -1,0 +1,7 @@
+version 1.0
+text Bluetooth: who is near, sensors, the board as a sensor, a line to your telephone
+kind tool
+start bluetooth scan
+about scan shows who is near; sensors prints a line for each reading of BTHome thermometers and contacts; send makes the board one, which Home Assistant finds. serial joins a program to an app on the telephone, terminal gives it the command line, both after six digits that the board shows. Low Energy only, no headphones.
+system 1.16
+bin bluetooth.c

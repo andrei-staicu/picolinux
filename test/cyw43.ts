@@ -8,6 +8,8 @@ const be = (v: number, n: number) => le(v, n).reverse();
 const rd = (b: ArrayLike<number>, o: number, n: number) => { let v = 0; for (let i = n; i--; ) v = v * 256 + (b[o + i] ?? 0); return v; };
 const swap = (b: number[]) => { const r: number[] = []; for (let i = 0; i < b.length; i += 2) r.push(b[i + 1] ?? 0, b[i]); return r; };
 
+const BT = 0x60000;	// where the shared memory lies in this one
+
 export class Cyw43 {
   aps: AP[]; led = false; joined: AP | null = null; log: (s: string) => void;
   stats = { fw: 0, ioctls: 0, tx: 0, rx: 0, errors: 0, resets: 0 };
@@ -18,6 +20,8 @@ export class Cyw43 {
   private out: number[] = []; private outBit = 0;
   private f0 = new Uint8Array(32); private f1 = new Uint8Array(0x20); private win = 0;
   private ram = new Uint8Array(512 * 1024); private core = new Map<number, number>();
+  /** Bluetooth: every packet of the board goes out here as [kind, ..bytes]; btReceive takes the answers */
+  bt: ((p: Buffer) => void) | null = null; private btWaits: number[][] = []; private btCode = 0; private btHost = 0; private btOn = false;
   private queue: number[][] = []; private later: { t: number; f: () => void }[] = [];
   private seq = 0; private hostSeq = 0; private pmk = ''; private sae = ''; private auth = 0; private mcast: number[] = []; private lastLine = false; private own = { ssid: '', wsec: 0, up: false };
   readonly mac = [0x28, 0xcd, 0xc1, 0x0a, 0x0b, 0x0c];
@@ -43,10 +47,12 @@ export class Cyw43 {
     this.on = v; this.stats.resets += v ? 1 : 0; this.log(v ? 'power on' : 'power off');
     this.f0.fill(0); this.f0.set([0xad, 0xbe, 0xed, 0xfe], 0x14); this.f1.fill(0); this.win = 0; this.ram.fill(0); this.core.clear();
     this.queue = []; this.later = []; this.seq = this.hostSeq = 0; this.joined = null; this.led = false; this.mcast = []; this.own.up = false;
+    this.btWaits = []; this.btCode = this.btHost = 0; this.btOn = false;
   }
   private get wide() { return (this.f0[0] & 1) !== 0; }
   private irq(force = false) {	// the line is shared with the data: set it again after every transfer
     if (this.sel || !this.on) return;
+    this.f0[5] = (this.f0[5] & ~0x20) | ((this.core.get(0x18002020) ?? 0) & (this.core.get(0x18002024) ?? 0) ? 0x20 : 0);	// the shared memory has news
     const v = ((rd(this.f0, 4, 2) & rd(this.f0, 6, 2)) !== 0) === ((this.f0[0] & 0x20) !== 0);
     if (force || v !== this.lastLine) { this.lastLine = v; this.mcu.gpio[24].setInputValue(v); }
   }
@@ -83,6 +89,7 @@ export class Cyw43 {
       if (addr >= 0x10000) return [...pad, this.f1[addr & 0x1f], 0, 0, 0];
       const a = this.backplane(addr);
       if (a < this.ram.length) return [...pad, ...this.ram.subarray(a, a + len)];
+      if (a === 0x18000d68) return [...pad, ...le(BT, 4)];
       return [...pad, ...le(this.core.get(a) ?? ((a & 0xfff) === 0x800 && a >= 0x18100000 ? 1 : 0), 4)];
     }
     const p = this.queue.shift(); if (!p) { this.stats.errors++; this.f0[4] |= 2; return []; }
@@ -105,10 +112,32 @@ export class Cyw43 {
       } else {
         const a = this.backplane(addr);
         if (a + b.length <= this.ram.length) { this.ram.set(b, a); this.stats.fw += b.length; }
-        else { this.core.set(a, rd(b, 0, Math.min(4, b.length))); if (a === 0x18103800 && !(b[0] & 1)) this.after(20000, () => { this.f1[0xe] |= 0xc0; this.log(`firmware started, ${this.stats.fw} bytes`); }); }
+        else if (a >= 0x19000000) { if (a % 4 || b.length % 4) { this.stats.errors++; this.log(`Bluetooth: crooked write at ${a.toString(16)}`); } this.btCode += b.length; if (!this.btOn && this.btCode > 6000) { this.btOn = true; this.after(100000, () => { this.core.set(0x18000c7c, 0x1000100); this.log(`Bluetooth started, ${this.btCode} bytes`); }); } }
+        else if (a === 0x18002020) this.core.set(a, (this.core.get(a) ?? 0) & ~rd(b, 0, 4));
+        else { if (a === 0x18000d6c) { const v = rd(b, 0, 4), t = v ^ this.btHost; this.btHost = v; if (t & 2) this.btRing(); }
+          this.core.set(a, rd(b, 0, Math.min(4, b.length))); if (a === 0x18103800 && !(b[0] & 1)) this.after(20000, () => { this.f1[0xe] |= 0xc0; this.log(`firmware started, ${this.stats.fw} bytes`); }); }
       }
     } else this.packet(b);
   }
+  /* ---- Bluetooth: two rings of 4 KB at BT, then the indexes to-in, to-out, from-in, from-out ---- */
+  private ix(i: number, v?: number) { const a = BT + 8192 + 4 * i; if (v !== undefined) this.ram.set(le(v & 4095, 4), a); return rd(this.ram, a, 4); }
+  private btRing() {
+    for (let r = this.ix(1), w = this.ix(0); r !== w; ) {
+      const g = (i: number) => this.ram[BT + ((r + i) & 4095)], n = g(0) | g(1) << 8, all = (n + 7) & ~3;
+      if (g(2) || all > ((w - r) & 4095)) { this.stats.errors++; this.log(`Bluetooth: bad packet, ${n} bytes of ${(w - r) & 4095}`); this.ix(1, w); break; }
+      const p = Buffer.from(Array.from({ length: n + 1 }, (_, i) => g(3 + i))); r = this.ix(1, r + all); this.after(200, () => this.bt?.(p));
+    }
+    this.btFill();
+  }
+  private btFill() {
+    let news = false;
+    while (this.btOn && this.btWaits.length) {
+      const p = this.btWaits[0], all = (p.length + 6) & ~3, w = this.ix(2); if (((this.ix(3) - w - 4) & 4095) < all) break;
+      [...le(p.length - 1, 3), ...p].forEach((x, i) => (this.ram[BT + 4096 + ((w + i) & 4095)] = x)); this.ix(2, w + all); this.btWaits.shift(); news = true;
+    }
+    if (news) { this.core.set(0x18002020, (this.core.get(0x18002020) ?? 0) | 0x20); this.irq(); }
+  }
+  btReceive(p: Buffer) { if (this.btOn && this.btWaits.length < 200) { this.btWaits.push([...p]); this.btFill(); } }
   /* ---- framing ---- */
   private push(ch: number, body: number[]) {
     const hl = ch === 0 ? 12 : 14, n = hl + body.length;

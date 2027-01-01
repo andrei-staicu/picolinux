@@ -1,0 +1,7 @@
+version 1.0
+text The board in your tailnet: SSH from anywhere, without an open port. An unofficial client
+kind tool
+start tailscale status
+about tailscale up shows an address to open once, as on every other device of yours; from then on ssh root@100.x.y.z works from all of them. It is a small client written for this board, not made by Tailscale Inc. What may come in is what the access rules of your tailnet allow.
+system 1.16
+bin tailscale.c

@@ -1,0 +1,7 @@
+version 1.0
+text A VPN: a tunnel to a VPN service, your router or a server of yours, with its .conf file
+kind tool
+start wireguard status
+about Bring the WireGuard file that the other side gives you: wireguard up home.conf. With AllowedIPs = 0.0.0.0/0 everything from the board goes through it, apart from its own network. IPv4, one tunnel at a time. It is no Tor: who runs the other end sees what you do.
+system 1.16
+bin wireguard.c
