@@ -169,3 +169,5 @@ printf '1\n2\n3\n' > f; exec 3<f; read a <&3; read b <&3; echo $a$b; exec 3<&-; 
 exec 5>&1; (echo err >&2) 2>&1 >/dev/null | sed s/e/E/; { echo out; echo bad >&2; } 3>&1 1>&2 2>&3 2>/dev/null; echo five >&5; exec 5>&-; echo gone 2>/dev/null >&5; echo $?
 echo hello > f; exec 6<>f; read a <&6; echo again >&6; exec 6>&-; cat f; echo both >&g; cat g; echo x3y 3>h; cat h; echo 3 >h; cat h; echo a 2>&1 | cat; date +%s 2>&- | wc -l
 f() { echo in; echo to3 >&3; }; f 3>t; cat t; for i in 1 2; do echo $i >&3; done 3>>t; cat t; exec 3>u 4<t; echo x >&3; cat <&4 | head -1; cat u; sh -c 'echo child >&3'; cat u
+f() { echo "$#:$1:$2"; }; f "$(echo a b)" c; f "x $(echo a  b) y" c; f $(echo a b) c; f "`echo a b`" c; f "$((1+2)) $(echo d e)"; v="$(echo a b)"; f "$v"
+for i in "$(echo a b)" c; do echo "<$i>"; done; for i in $(echo a b) c; do echo "<$i>"; done; set -- "$(printf 'p q\nr s')" t; echo $#; echo "$1"

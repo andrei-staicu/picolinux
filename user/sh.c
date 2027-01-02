@@ -321,7 +321,7 @@ static char *word(void)
 				if (*p) p++; else more = 1;
 				continue;
 			}
-			split = 0; dollar(q); sp |= split; }
+			split = 0; dollar(q); if (!q) sp |= split; }
 		else if (*p == '`' && q != '\'') { split = 0; p++; subst('`'); if (!q) sp |= split; }
 		else if (*p == '\\' && q == '"' && !strchr("$`\"\\\n", p[1])) { put(*p++); }
 		else if (*p == '\\' && q != '\'' && p[1]) { p++; if (*p != '\n') put(*p); p++; }

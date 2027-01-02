@@ -1271,3 +1271,21 @@ x
 x
 child
 rc 0
+=== 159
+2:a b:c
+2:x a b y:c
+3:a:b
+2:a b:c
+1:3 d e:
+1:a b:
+rc 0
+=== 160
+<a b>
+<c>
+<a>
+<b>
+<c>
+2
+p q
+r s
+rc 0

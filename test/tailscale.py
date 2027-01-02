@@ -79,7 +79,7 @@ ok('memory it takes, KB', before - free(), lambda k: k < 200); ok('the keys are 
 # only through the relay
 end(pc); time.sleep(2); pc = computer(TAILSCALE_NODIRECT='1'); ok('through the relay', wait(lambda: far('echo relay', t=20) == 'relay\n', 90)); time.sleep(20); ok('and the board knows it', [l.split()[-1] for l in state() if 'computer' in l], ['relay']); end(pc); pc = computer(); ok('directly again', wait(lambda: far('echo x', t=20) == 'x\n' and any('direct' in l for l in state()), 90))
 # the rules
-rules((['100.64.0.0/24'], [f'{board}:22'])); os.kill(srv.pid, signal.SIGHUP); ok('a rule for SSH only: SSH', wait(lambda: far('echo in', t=20) == 'in\n')); ok('not the page', wait(lambda: not reached(80, 4))); rules((['100.64.0.77'], [f'{board}:*'])); os.kill(srv.pid, signal.SIGHUP); ok('a rule for somebody else: nothing', wait(lambda: not reached(22, 4))); ok('the board still gets out', 'refused' in on(f'nc -z -w 3 {me} 9') or 'closed' in on(f'nc -z -w 3 {me} 9'))
+rules((['100.64.0.0/24'], [f'{board}:22'])); os.kill(srv.pid, signal.SIGHUP); ok('a rule for SSH only: SSH', wait(lambda: far('echo in', t=20) == 'in\n')); ok('not the page', wait(lambda: not reached(80, 4))); rules((['100.64.0.77'], [f'{board}:*']), ([board], ['*:*'])); os.kill(srv.pid, signal.SIGHUP); ok('a rule for somebody else: nothing', wait(lambda: not reached(22, 4))); ok('the board still gets out', 'refused' in on(f'nc -z -w 3 {me} 9') or 'closed' in on(f'nc -z -w 3 {me} 9'))
 rules((['*'], ['*:*'])); os.kill(srv.pid, signal.SIGHUP); ok('everything again', wait(lambda: reached(80, 4)))
 # an independent partner: WireGuard as the paper has it, written in Python; then packets that are wrong
 
