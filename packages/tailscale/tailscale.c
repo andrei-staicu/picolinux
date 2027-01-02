@@ -19,9 +19,15 @@ static void load_(void)
 	for (p = b; *p; p = e) { e = p + strcspn(p, "\n"); if (*e) *e++ = 0; if (!strncmp(p, "server ", 7)) snprintf(server, sizeof server, "%s", p + 7); if (!strncmp(p, "authkey ", 8)) snprintf(authkey, sizeof authkey, "%s", p + 8); if (!strncmp(p, "hostname ", 9)) snprintf(hostname, sizeof hostname, "%s", p + 9); }
 	if (!hostname[0]) own_name(hostname, sizeof hostname);
 }
+static void end_(void)	/* while it runs there may be too little memory for a shell, so this needs none: the script goes first, then the program with its helpers */
+{
+	char b[40]; int i, n, fd, k, found; unlink("/etc/init.d/tailscale"); for (k = 0; k < 30; k++) {
+		for (found = 0, i = 2; i < 4096; i++) { snprintf(b, sizeof b, "/proc/%d/stat", i); if ((fd = open(b, O_RDONLY, 0)) < 0) continue; n = read(fd, b, 39); close(fd); b[n > 0 ? n : 0] = 0; if (strstr(b, "(tailscaled)")) found = 1, syscall(37, k < 15 ? -i : i, k < 15 ? 15 : 9, 0, 0, 0, 0); }
+		if (!found) return; usleep(200000); }
+}
 static int service_up(void)
-{ int fd; mkdir("/etc/init.d", 0755); fd = open("/etc/init.d/tailscale", O_WRONLY | O_CREAT | O_TRUNC, 0755); if (fd < 0) { perror("/etc/init.d/tailscale"); return 1; } write(fd, "#!/bin/sh\n# made by `tailscale up`; `tailscale down` ends it\nexec tailscaled\n", 77); close(fd); return system("chmod 755 /etc/init.d/tailscale; service tailscale stop > /dev/null 2>&1; rm -f /tmp/.tailscale; service tailscale start") != 0; }
-static void service_down(void) { system("service tailscale stop > /dev/null 2>&1; rm -f /etc/init.d/tailscale"); }
+{ int fd; end_(); mkdir("/etc/init.d", 0755); fd = open("/etc/init.d/tailscale", O_WRONLY | O_CREAT | O_TRUNC, 0755); if (fd < 0) { perror("/etc/init.d/tailscale"); return 1; } write(fd, "#!/bin/sh\n# made by `tailscale up`; `tailscale down` ends it\nexec tailscaled\n", 77); close(fd); return system("chmod 755 /etc/init.d/tailscale; service tailscale stop > /dev/null 2>&1; rm -f /tmp/.tailscale; service tailscale start") != 0; }
+static void service_down(void) { end_(); system("service tailscale stop > /dev/null 2>&1; rm -f /etc/init.d/tailscale"); }
 static int shown(char *b, int n, char **l)	/* the status file in lines */
 { int fd = open(STATUS, O_RDONLY, 0), i; if (fd < 0) return -1; n = read(fd, b, n - 1); close(fd); if (n <= 0) return -1; b[n] = 0; for (i = 0; i < 4; i++) { l[i] = b; b += strcspn(b, "\n"); if (*b) *b++ = 0; } l[4] = b; return 0; }
 int main(int c, char **v)
