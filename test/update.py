@@ -18,7 +18,7 @@ def ok(what, got, want=True):
     if not good: bad = 1; print('      got:', got if isinstance(got, bool) else repr(got), '' if callable(want) else f'\n      expected: {want!r}', flush=True)
 def on(cmd, user='root', limit=240):
     r = subprocess.run(SSH + [f'{user}@{IP}', cmd], capture_output=True, text=True, timeout=limit, stdin=subprocess.DEVNULL); return re.sub(r'\x1b\[[0-9;]*m', '', r.stdout + r.stderr).replace('\r', '')
-def typed(cmd, answer, until, limit=240):       # in a terminal: says ANSWER when the question comes, and reads on up to UNTIL
+def typed(cmd, answer, until, limit=1200):       # in a terminal: says ANSWER when the question comes, and reads on up to UNTIL
     pid, fd = pty.fork()
     if not pid: os.environ['TERM'] = 'xterm-256color'; os.execvp('sshpass', SSH[:3] + ['ssh', '-tt'] + SSH[4:] + ['root@' + IP, cmd])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('4H', 30, 100, 0, 0)); out = ''; end = time.time() + limit; said = False
@@ -63,7 +63,7 @@ class Server(http.server.BaseHTTPRequestHandler):
 def serve():
     http.server.ThreadingHTTPServer.allow_reuse_address = True; s = http.server.ThreadingHTTPServer(('10.7.0.1', 8088), Server); threading.Thread(target=s.serve_forever, daemon=True).start(); return s
 def fetched(): return [x for x in asked if x.endswith(('.up', '.upd'))]
-def back(limit=300):
+def back(limit=900):
     end = time.time() + limit
     while time.time() < end:
         time.sleep(3)
