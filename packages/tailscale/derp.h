@@ -38,6 +38,6 @@ static void derp_read(int i)
 }
 static void derp_timer(void)
 {
-	u32 t = now(); struct derp *c = &derp[0]; if (home && c->in < 0 && t - c->since > 3) derp_call(0, home); if (c->in >= 0 && !c->up && t - c->used > 30 && t - c->since > 30) derp_end(0);
+	static int fails; u32 t = now(); struct derp *c = &derp[0]; if (c->up) fails = 0; if (home && c->in < 0 && t - c->since > 3) { if (++fails > 4 && nreg > 1) { int i; for (i = 0; i < nreg && reg[i].id != home; i++) ; home = reg[(i + 1) % nreg].id; fails = 1; approved &= ~2; note("relay: no way to the last one, now region %d", home); } derp_call(0, home); }	/* a relay that never answers is not a home */ if (c->in >= 0 && !c->up && t - c->used > 30 && t - c->since > 30) derp_end(0);
 	c = &derp[1]; if (c->in >= 0 && t - c->used > 90) derp_end(1);
 }

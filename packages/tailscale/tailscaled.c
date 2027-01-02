@@ -170,7 +170,7 @@ static void second(void)	/* once a second */
 	int i; u32 t = now(); for (i = 0; i < NPEER; i++) { struct peer *p = &peer[i]; if (!p->used || !p->w) continue; wg_timer(p, p->w, p->key);
 		if (t - p->last > 300) { crypto_wipe(p->w, sizeof *p->w); free(p->w); p->w = NULL; p->dip = 0; changed = 1; continue; } if (p->dip && t - p->ok_at >= 15) p->dip = 0, changed = 1;
 		if (t - p->last < 60) { if (p->dip) { if (t - p->ping_at >= 4) ping(p, p->dip, p->dport); } else if (t - p->ask_at >= 12) p->ask_at = t, call_me(p); } }
-	if (nreg && !home) { if (!stun_at) stun_ask(1); else if (want_home || t - stun_at > 2) { home = want_home ? want_home : reg[0].id; approved &= ~2; note("relay: region %d", home); derp_call(0, home); } } else if (home && t - stun_at > 24) stun_ask(0);
+	if (nreg && !home) { static int tries; if (!want_home && (!stun_at || t - stun_at > 2) && tries < 4) tries++, stun_ask(1); else if (want_home || t - stun_at > 2) { home = want_home ? want_home : reg[0].id; approved &= ~2; note("relay: region %d", home); derp_call(0, home); } } else if (home && t - stun_at > 24) stun_ask(0);
 	derp_timer(); control_timer(); status();
 }
 static int serve(void)

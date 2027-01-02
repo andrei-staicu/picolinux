@@ -31,7 +31,7 @@ static int tun_open(unsigned ip, int port)
 	snprintf(q, sizeof q, "ip addr add %u.%u.%u.%u/10 dev ts0; ip link set ts0 mtu 1280 up", ip & 255, ip >> 8 & 255, ip >> 16 & 255, ip >> 24); system(q); socketpair(AF_UNIX, SOCK_STREAM, 0, s);
 	if (!fork()) { static unsigned char b[2000], f[2000]; unsigned fn = 0; close(s[0]); for (;;) { struct pollfd p[3] = { { s[1], POLLIN, 0 }, { t, POLLIN, 0 }, { u, POLLIN, 0 } }; int n; poll(p, 3, -1);
 		if (p[1].revents && (n = read(t, b + 4, 1500)) > 0) b[0] = n, b[1] = n >> 8, b[2] = b[3] = 0, write(s[1], b, n + 4);
-		if (p[2].revents) { struct sockaddr_in w; socklen_t l = sizeof w; if ((n = recvfrom(u, b + 10, 1500, 0, (void *)&w, &l)) > 0 && !getenv("TAILSCALE_NODIRECT")) { memcpy(b + 4, &w.sin_addr, 4); b[8] = ntohs(w.sin_port); b[9] = ntohs(w.sin_port) >> 8; n += 6; b[0] = n; b[1] = n >> 8; b[2] = 1; b[3] = 0; write(s[1], b, n + 4); } }
+		if (p[2].revents) { struct sockaddr_in w; socklen_t l = sizeof w; if ((n = recvfrom(u, b + 10, 1500, 0, (void *)&w, &l)) > 0 && (!getenv("TAILSCALE_NODIRECT") || w.sin_port == htons(3478))) { memcpy(b + 4, &w.sin_addr, 4); b[8] = ntohs(w.sin_port); b[9] = ntohs(w.sin_port) >> 8; n += 6; b[0] = n; b[1] = n >> 8; b[2] = 1; b[3] = 0; write(s[1], b, n + 4); } }
 		if (p[0].revents) { unsigned want = fn < 4 ? 4 : 4 + (f[0] | f[1] << 8); if ((n = read(s[1], f + fn, want - fn)) <= 0) _exit(0); fn += n; if (fn >= 4 && fn == 4u + (f[0] | f[1] << 8)) { if (!f[2]) write(t, f + 4, fn - 4); else { struct sockaddr_in w = { AF_INET }; memcpy(&w.sin_addr, f + 4, 4); w.sin_port = htons(f[8] | f[9] << 8); sendto(u, f + 10, fn - 10, 0, (void *)&w, sizeof w); } fn = 0; } } } }
 	close(s[1]); close(t); close(u); return s[0];
 }
