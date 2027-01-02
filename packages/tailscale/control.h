@@ -18,14 +18,15 @@ static int ctl_post(const char *where, const char *body)
 	if (ctl_say(h, n)) return -1; frame_head(h, l, 0, 1, ctl.stream); return ctl_say(h, 9) || ctl_say(body, l) ? -1 : (int)ctl.stream;
 }
 static int hostinfo(char *b, int n) { char k[65]; (void)k; return snprintf(b, n, "\"Hostinfo\":{\"IPNVersion\":\"1.80.0-picolinux\",\"OS\":\"linux\",\"OSVersion\":\"6.12\",\"Distro\":\"picolinux\",\"DeviceModel\":\"Raspberry Pi Pico 2 W\",\"GoArch\":\"arm\",\"Hostname\":\"%s\",\"NetInfo\":{\"PreferredDERP\":%d,\"WorkingUDP\":true}}", hostname, home); }
+static char *letter(void) { ROOM(char, b, 1400); return b; }
 static int ctl_register(void)
 {
-	ROOM(char, b, 1100); char k[65]; int n; hex(k, me_p, 32); n = snprintf(b, 1100, "{\"Version\":%d,\"NodeKey\":\"nodekey:%s\",", CAPVER, k); if (authkey[0]) n += snprintf(b + n, 1100 - n, "\"Auth\":{\"AuthKey\":\"%s\"},", authkey); if (url[0]) n += snprintf(b + n, 1100 - n, "\"Followup\":\"%s\",", url);
+	char *b = letter(), k[65]; int n; hex(k, me_p, 32); n = snprintf(b, 1100, "{\"Version\":%d,\"NodeKey\":\"nodekey:%s\",", CAPVER, k); if (authkey[0]) n += snprintf(b + n, 1100 - n, "\"Auth\":{\"AuthKey\":\"%s\"},", authkey); if (url[0]) n += snprintf(b + n, 1100 - n, "\"Followup\":\"%s\",", url);
 	n += hostinfo(b + n, 1100 - n); b[n++] = '}'; b[n] = 0; ctl.reg_ = ctl_post("/machine/register", b); ctl.bn = 0; ctl.ok = ctl.done = 0; return (int)ctl.reg_ < 0;
 }
 static int ctl_map(int stream)	/* stream: tell us everything, now and later; else: this is where we can be found */
 {
-	ROOM(char, b, 1400); char k[65], d[65]; int n, id; hex(k, me_p, 32); hex(d, disco_p, 32); n = snprintf(b, 1400, "{\"Version\":%d,\"KeepAlive\":true,\"NodeKey\":\"nodekey:%s\",\"DiscoKey\":\"discokey:%s\",\"Stream\":%s,\"OmitPeers\":%s,\"Compress\":\"\",", CAPVER, k, d, stream ? "true" : "false", stream ? "false" : "true");
+	char *b = letter(), k[65], d[65]; int n, id; hex(k, me_p, 32); hex(d, disco_p, 32); n = snprintf(b, 1400, "{\"Version\":%d,\"KeepAlive\":true,\"NodeKey\":\"nodekey:%s\",\"DiscoKey\":\"discokey:%s\",\"Stream\":%s,\"OmitPeers\":%s,\"Compress\":\"\",", CAPVER, k, d, stream ? "true" : "false", stream ? "false" : "true");
 	if (!stream) { u32 a = local_ip(); n += snprintf(b + n, 1400 - n, "\"Endpoints\":["); if (a) n += snprintf(b + n, 1400 - n, "\"%s:%d\"", ips(a), PORT); if (pub_ip && pub_ip != a) n += snprintf(b + n, 1400 - n, "%s\"%s:%d\"", a ? "," : "", ips(pub_ip), pub_port); n += snprintf(b + n, 1400 - n, "],\"EndpointTypes\":[%s],", a && pub_ip && pub_ip != a ? "1,2" : a ? "1" : pub_ip ? "2" : ""); }
 	n += hostinfo(b + n, 1400 - n); b[n++] = '}'; b[n] = 0; id = ctl_post("/machine/map", b); if (stream && id > 0) ctl.map = id, ctl.have = ctl.want = 0, json_start(&ctl.j); return id < 0;
 }
@@ -48,11 +49,11 @@ static int ctl_connect(void)
 }
 /* ---- what the server says about the tailnet ---- */
 static struct peer pn; static int pn_has; static struct region rn; static int listing, derp_new;
-static struct region regs_new[NREG]; static int nreg_new;
+static struct region *regs_new; static int nreg_new;
 static int key_of(u8 *k, const char *v) { const char *p = strchr(v, ':'); return p && strlen(p) >= 65 ? unhex(k, p + 1, 32) : -1; }
 static void rule(struct json *j, int base)	/* ..[i].SrcIPs[k], ..[i].DstPorts[k].IP, .Ports.First, .Last, IPProto */
 {
-	static char proto; struct row *w = &row_new[nrow_new]; const char *e; int i = j->index[base]; u32 a; ruled = 1; if (j->deep == base + 3 && at(j, base + 1, "SrcIPs") && j->text) {
+	static char proto; struct row *w; const char *e; int i = j->index[base]; u32 a; ruled = 1; if (!row_new && !(row_new = malloc(NRULE * sizeof *row_new))) { over = 1; return; } w = &row_new[nrow_new]; if (j->deep == base + 3 && at(j, base + 1, "SrcIPs") && j->text) {
 		if (nrow_new == NRULE) { over = 1; return; } memset(w, 0, sizeof *w); w->rule = i; if (!strcmp(j->v, "*")) { nrow_new++; return; } a = dotted(j->v, &e); if (!a && strncmp(j->v, "0.0.0.0", 7)) return; w->net = a; w->mask = ~0u; if (*e == '/') { int b = atoi(e + 1); u8 m[4]; be32(m, b ? ~0u << (32 - b) : 0); w->mask = get32(m); w->net &= w->mask; nrow_new++; }
 		else if (*e == '-') { u32 x, y, z, s; u8 t[4]; le32(t, a); x = getbe(t); le32(t, dotted(e + 1, NULL)); y = getbe(t); while (x <= y && nrow_new < NRULE) { for (z = 1; !(x & z) && x + (z * 2 - 1) <= y && z < 0x80000000; z *= 2) ; w = &row_new[nrow_new++]; memset(w, 0, sizeof *w); w->rule = i; be32(t, x); w->net = get32(t); s = ~(z - 1); be32(t, s); w->mask = get32(t); if (x + z < x) break; x += z; } if (x <= y) over = 1; } else nrow_new++; return; }
 	if (j->deep == base + 3 && at(j, base + 1, "IPProto")) { int p = atoi(j->v); (void)proto; if (nrow_new < NRULE) { memset(w, 0, sizeof *w); w->rule = i; w->dst = 2; w->proto = p; nrow_new++; } return; }	/* 2: a note about the whole rule, used by rules_done() */
@@ -64,7 +65,7 @@ static void rule(struct json *j, int base)	/* ..[i].SrcIPs[k], ..[i].DstPorts[k]
 static void rules_done(void)	/* all of them at once. Protocols of a rule go into its rows; with more rules than there is room, what did not fit is not allowed */
 {
 	int i, k, n = 0; for (i = 0; i < nrow_new; i++) { struct row *w = &row_new[i]; int any = 0; if (w->dst == 2) continue; if (!w->dst) { if (n < NRULE) row[n++] = *w; continue; } for (k = 0; k < nrow_new; k++) if (row_new[k].dst == 2 && row_new[k].rule == w->rule) { any = 1; if (n < NRULE) row[n] = *w, row[n++].proto = row_new[k].proto; } if (!any && n < NRULE) row[n++] = *w; }
-	nrow = n; if (over) note("there are more access rules than fit here; what is missing is not allowed"); note("%d lines of access rules", n); nrow_new = 0; ruled = over = 0;
+	nrow = n; if (over) note("there are more access rules than fit here; what is missing is not allowed"); note("%d lines of access rules", n); free(row_new); row_new = NULL; nrow_new = 0; ruled = over = 0;
 }
 static void node_value(struct json *j, int b)	/* a node; its fields are at level b */
 {
@@ -73,10 +74,12 @@ static void node_value(struct json *j, int b)	/* a node; its fields are at level
 		else if (!strcmp(k, "HomeDERP") || !strcmp(k, "DERPRegion")) pn.derp = atoi(j->v); else if (!strcmp(k, "DERP")) { const char *p = strrchr(j->v, ':'); if (p && !pn.derp) pn.derp = atoi(p + 1); } else if (!strcmp(k, "Online")) pn.online = j->v[0] == 't', pn.ask_at = 1; return; }
 	if (!strcmp(k, "Addresses") && !pn.ip) pn.ip = dotted(j->v, NULL); else if (!strcmp(k, "Endpoints") && j->v[0] != '[') { const char *e; u32 a = dotted(j->v, &e); int i; if (a && *e == ':') for (i = 0; i < 4; i++) if (!pn.cip[i]) { pn.cip[i] = a; pn.cport[i] = atoi(e + 1); break; } }
 }
+static int more_peers(void)	/* room for eight more */
+{ struct peer *q; if (npeer >= NPEER || !(q = calloc(npeer + 8, sizeof *q))) return -1; if (peer) { memcpy(q, peer, npeer * sizeof *q); crypto_wipe(peer, npeer * sizeof *q); free(peer); } peer = q; npeer += 8; return 0; }
 static void node_done(int patch)
 {
 	struct peer *p; int i; static const u8 z[32]; if (!pn_has) return; pn_has = 0; p = by_id(pn.id); if (!p && patch) goto out; if (p && memcmp(pn.key, z, 32) && memcmp(pn.key, p->key, 32)) { u32 id = pn.id; forget(p); p = NULL; if (patch) { (void)id; goto out; } }
-	if (!p) { if (!pn.ip || !memcmp(pn.key, z, 32)) goto out; for (i = 0; i < NPEER && peer[i].used; i++) ; if (i == NPEER) { note("no room for %s", pn.name); goto out; } p = &peer[i]; memset(p, 0, sizeof *p); p->id = pn.id; memcpy(p->key, pn.key, 32); p->used = 1; }
+	if (!p) { if (!pn.ip || !memcmp(pn.key, z, 32)) goto out; for (i = 0; i < npeer && peer[i].used; i++) ; if (i == npeer && more_peers()) { note("no room for %s", pn.name); goto out; } p = &peer[i]; memset(p, 0, sizeof *p); p->id = pn.id; memcpy(p->key, pn.key, 32); p->used = 1; }
 	if (pn.ip) p->ip = pn.ip; if (pn.name[0]) memcpy(p->name, pn.name, sizeof p->name); if (memcmp(pn.disco, z, 32) && memcmp(pn.disco, p->disco, 32)) memcpy(p->disco, pn.disco, 32), p->has_box = 0, p->dip = 0; if (pn.derp) p->derp = pn.derp; if (pn.ask_at) p->online = pn.online; for (i = 3; i >= 0; i--) candidate(p, pn.cip[i], pn.cport[i]);
 	p->used = listing && !patch ? 2 : p->used; changed = 1;
 out:	memset(&pn, 0, sizeof pn);
@@ -95,10 +98,10 @@ static void closed(struct json *j)
 {
 	int i; if (j->deep == 2 && (at(j, 0, "Peers") || at(j, 0, "PeersChanged"))) node_done(0); else if (j->deep == 2 && at(j, 0, "PeersChangedPatch")) node_done(1);
 	else if (j->deep == 1 && at(j, 0, "Node")) { if (pn.ip && pn.ip != my_ip) { my_ip = pn.ip; changed = 1; note("we are %s", ips(my_ip)); } memset(&pn, 0, sizeof pn); pn_has = 0; }
-	else if (j->deep == 1 && at(j, 0, "Peers")) { for (i = 0; i < NPEER; i++) if (peer[i].used == 2) peer[i].used = 1; else if (peer[i].used) forget(&peer[i]); listing = 0; }
+	else if (j->deep == 1 && at(j, 0, "Peers")) { for (i = 0; i < npeer; i++) if (peer[i].used == 2) peer[i].used = 1; else if (peer[i].used) forget(&peer[i]); listing = 0; }
 	else if (j->deep == 1 && (at(j, 0, "PacketFilter") || at(j, 0, "PacketFilters"))) rules_done();
-	else if (j->deep == 3 && at(j, 0, "DERPMap") && at(j, 1, "Regions")) { if (rn.host[0] && rn.id && nreg_new < NREG) { if (!rn.port) rn.port = 443; if (!rn.stun) rn.stun = 3478; if (rn.stun == 65535) rn.stun = 0; regs_new[nreg_new++] = rn; } memset(&rn, 0, sizeof rn); }
-	else if (j->deep == 1 && at(j, 0, "DERPMap")) { if (nreg_new) memcpy(reg, regs_new, sizeof reg), nreg = nreg_new, note("%d relays", nreg); nreg_new = 0; }
+	else if (j->deep == 3 && at(j, 0, "DERPMap") && at(j, 1, "Regions")) { if (rn.host[0] && rn.id && nreg_new < NREG && (regs_new || (regs_new = malloc(NREG * sizeof *regs_new)))) { if (!rn.port) rn.port = 443; if (!rn.stun) rn.stun = 3478; if (rn.stun == 65535) rn.stun = 0; regs_new[nreg_new++] = rn; } memset(&rn, 0, sizeof rn); }
+	else if (j->deep == 1 && at(j, 0, "DERPMap")) { struct region *q; if (nreg_new && (q = malloc(nreg_new * sizeof *q))) memcpy(q, regs_new, nreg_new * sizeof *q), free(reg), reg = q, nreg = nreg_new, note("%d relays", nreg); free(regs_new); regs_new = NULL; nreg_new = 0; }
 }
 /* ---- HTTP/2, as much of it as this needs ---- */
 static void registered(void)	/* the answer to /machine/register is complete */

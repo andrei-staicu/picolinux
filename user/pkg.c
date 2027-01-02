@@ -118,7 +118,7 @@ static char *entries(char *p, char **f, int k)	/* the first k fields of the next
 	}
 }
 static char *entry(char *p, char **f) { return entries(p, f, 7); }
-static void lists(void) { if (!idx && !(idx = whole(DIR "index"))) quit("no list of packages yet: pkg update"); }
+static void lists(void) { if (!idx && !(idx = whole(DIR "index"))) { struct stat64 is; quit(sys(NR_stat64, DIR "index", &is) < 0 ? "no list of packages yet: pkg update" : "not enough memory for the list of packages (see free); nothing is lost"); } }
 static int unpack(const char *file, const char *name, int force);
 #define ROOM 300			/* KB for a small update; a whole new version needs 1400 */
 static u32 space(void)			/* KB that are free in /data */

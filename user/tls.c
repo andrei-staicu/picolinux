@@ -14,7 +14,7 @@ struct dir { u8 key[32], iv[12], secret[32]; u32 seq; };
 struct tls {
 	int fd; char line[8]; u8 aes, plain, over, bad, ccs; const char *why;
 	struct dir in, out; struct hash log;
-	u8 *rec; u32 have; u8 *data; u32 left;	/* a record from the net; what of it has not been read */
+	u8 *rec; u32 room, have; u8 *data; u32 left;	/* a record from the net; what of it has not been read */
 	u8 *hs; u32 nhs, used;				/* handshake messages, put together; only until it is done */
 	u32 num[8][BIG], tmp[BIG + 2], pt[24][12];		/* numbers for the signatures */
 	u8 buf[1200], rk[176]; u32 hm[16][4];
@@ -353,9 +353,13 @@ static int send_(int type, const void *d, u32 n)
 /* The next record: its type with data and left set; 0 nothing yet, -1 the end or an error. */
 static int record(void)
 {
-	u8 *b = T->rec, nonce[12], tag[16]; u32 n, need; long r; int type; crypto_aead_ctx a;
+	u8 *b = T->rec, nonce[12], tag[16]; u32 n, need; long r; int type; crypto_aead_ctx a; if (!b) return -1;
 again:	for (;;) {
 		need = T->have < 5 ? 5 : 5 + (b[3] << 8 | b[4]); if (need > NREC) return T->why = "a record is too long", -1;
+		if (need > T->room) {	/* most servers send small ones, so room for the largest is there only when it comes */
+			u8 h[5]; long m; memcpy(h, b, 5); sys(NR_munmap, b, T->room); T->rec = NULL; T->room = (need + 4095) & ~4095u; m = sys(NR_mmap2, 0, T->room, 3, 0x22, -1, 0); if (BADPTR(m)) return T->over = 1, T->why = "not enough memory", -1;
+			T->rec = b = (u8 *)m; memcpy(b, h, 5);
+		}
 		if (T->have >= 5 && T->have == need) break;
 		if ((r = hear(T->fd, (char *)b + T->have, need - T->have, T->line)) <= 0) return r;
 		T->have += r;
@@ -443,12 +447,12 @@ static int handshake(const char *host, int check)
 int tls_open(int fd, const char *line, const char *host, int check)	/* 0, or -1 with tls_why() */
 {
 	long r = sys(NR_mmap2, 0, sizeof *T, 3, 0x22, -1, 0), a, b; if (BADPTR(r)) return why_ = "not enough memory", -1;	/* in three pieces, which are easier to find */
-	a = sys(NR_mmap2, 0, NREC, 3, 0x22, -1, 0); b = sys(NR_mmap2, 0, NHS, 3, 0x22, -1, 0);
-	T = (struct tls *)r; T->rec = BADPTR(a) ? NULL : (u8 *)a; T->hs = BADPTR(b) ? NULL : (u8 *)b; if (!T->rec || !T->hs) { T->plain = T->over = 1; tls_close(); return why_ = "not enough memory", -1; } T->fd = fd; memcpy(T->line, line, 8); r = handshake(host, check); if (r) { why_ = T->why ? T->why : "the connection ended"; tls_close(); } else sys(NR_munmap, T->hs, NHS), T->hs = NULL; return r;
+	a = sys(NR_mmap2, 0, 4096, 3, 0x22, -1, 0); b = sys(NR_mmap2, 0, NHS, 3, 0x22, -1, 0);
+	T = (struct tls *)r; T->room = 4096; T->rec = BADPTR(a) ? NULL : (u8 *)a; T->hs = BADPTR(b) ? NULL : (u8 *)b; if (!T->rec || !T->hs) { T->plain = T->over = 1; tls_close(); return why_ = "not enough memory", -1; } T->fd = fd; memcpy(T->line, line, 8); r = handshake(host, check); if (r) { why_ = T->why ? T->why : "the connection ended"; tls_close(); } else sys(NR_munmap, T->hs, NHS), T->hs = NULL; return r;
 }
 const char *tls_why(void) { return why_; }
 int tls_on(void) { return !!T; }
-void tls_close(void) { if (T) { if (!T->plain && !T->over) send_(21, "\1", 2); memset(&T->in, 0, 2 * sizeof T->in); if (T->rec) sys(NR_munmap, T->rec, NREC); if (T->hs) sys(NR_munmap, T->hs, NHS); sys(NR_munmap, T, sizeof *T); T = NULL; } }
+void tls_close(void) { if (T) { if (!T->plain && !T->over) send_(21, "\1", 2); memset(&T->in, 0, 2 * sizeof T->in); if (T->rec) sys(NR_munmap, T->rec, T->room); if (T->hs) sys(NR_munmap, T->hs, NHS); sys(NR_munmap, T, sizeof *T); T = NULL; } }
 int tls_say(const char *d, u32 n) { while (n) { u32 k = n < 1000 ? n : 1000; if (send_(23, d, k)) return -1; d += k; n -= k; } return 0; }
 long tls_hear(char *d, u32 n)
 {

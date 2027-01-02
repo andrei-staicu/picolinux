@@ -49,7 +49,7 @@ def wait(f, t=60):
 def state(): return on('tailscale status').split('\n')
 def far(cmd, ip=None, t=60): r = subprocess.run(['timeout', str(t)] + [x if x != 'root@10.7.0.57' else 'root@' + (ip or board) for x in SH] + [cmd], capture_output=True, text=True); return r.stdout + r.stderr
 def reached(port=22, t=8): return subprocess.run(['nc', '-z', '-w', str(t), board, str(port)], capture_output=True).returncode == 0
-subprocess.run(['gcc', '-DHOST', '-O1', '-w', '-o', W + '/tsh', D + '/packages/tailscale/tailscaled.c', D + '/boot/crypto/monocypher.c'], check=True)
+subprocess.run(['gcc', '-DHOST', '-O1', '-fsanitize=address,undefined', '-w', '-o', W + '/tsh', D + '/packages/tailscale/tailscaled.c', D + '/boot/crypto/monocypher.c'], check=True)
 # the account side goes over port 80, as with Tailscale's own server: what it says is encrypted without TLS
 class Port80(socketserver.BaseRequestHandler):
     def handle(s):

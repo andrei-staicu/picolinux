@@ -7,7 +7,7 @@
 struct shop {
 	char *at[SHELF];			/* where a line of the list begins */
 	u8 state[SHELF], show[SHELF];	/* 0 not here, 1 installed, 2 there is a newer one; those of this page */
-	int n, shown, sel, top, tab, W, H, wide, list, rows, left, dirty;
+	int n, shown, sel, top, tab, W, H, wide, list, rows, left, dirty, lack;	/* lack: KB that were not there for the list */
 	char find[24], msg[100]; int finding;
 	struct { short x, y, w; char what; } hot[20]; int hots;	/* what a click means */
 	struct termios calm, wild; u32 room;
@@ -42,7 +42,7 @@ static void choose(struct shop *s)	/* which of them this page shows */
 }
 static int stock(struct shop *s, int fresh)	/* what there is, and what of it is here; fresh: reads the list again */
 {
-	char *p, *q, *f[10], v[64]; int fd; u32 len; if (fresh) { if (idx) sys(NR_munmap, idx, s->room); idx = NULL; if ((fd = sys(NR_open, DIR "index", 0, 0)) >= 0) { idx = readall(fd, &len, &s->room); sys(NR_close, fd); } } s->n = 0; if (!idx) { choose(s); return -1; }
+	char *p, *q, *f[10], v[64]; int fd; u32 len; if (fresh) { if (idx) sys(NR_munmap, idx, s->room); idx = NULL; if ((fd = sys(NR_open, DIR "index", 0, 0)) >= 0) { struct stat64 is; idx = readall(fd, &len, &s->room); s->lack = !idx && sys(197, fd, &is) >= 0 ? ((u32)is.size / 4096 + 1) * 4 : 0; sys(NR_close, fd); } } s->n = 0; if (!idx) { choose(s); return -1; }
 	for (p = idx; s->n < SHELF && (q = p, p = entries(p, f, 10)); ) { if (!strncmp(f[0], "picolinux", 9)) continue; while (*q == '#') { while (*q && *q != '\n') q++; if (*q) q++; } s->at[s->n] = q; { char name[40], ver[40]; u32 l = strlen(f[1]); memcpy(name, f[0], strlen(f[0]) + 1); if (l > 39) l = 39; memcpy(ver, f[1], l); ver[l] = 0; s->state[s->n++] = !version(name, v) ? 0 : newer(ver, v) ? 2 : 1; } }
 	choose(s); return s->n;
 }
@@ -60,7 +60,7 @@ static void picture(struct shop *s)	/* the whole screen */
 	spot(0, 0); ps(BERRY "\033[1m"); cols("  Store", s->W, 1); { u32 r = room_(); sizes(r, b); x = s->W - strlen(b) - 7; spot(x, 0); pf("%s free" PLAIN, b); }
 	for (i = x = 0; i < TABS && x + 4 < s->W; i++) { int w = strlen(kind(2 * i + 1)) + 2; if (x + w > s->W) break; spot(x, 1); pf("%s %s " PLAIN, i == s->tab ? "\033[48;5;238m\033[38;5;231m\033[1m" : GREY, kind(2 * i + 1)); hot(s, x, 1, w, i + 1); x += w; }
 	if (s->finding || s->find[0]) { spot(x + 2, 1); pf(PINK "/%s%s" PLAIN, s->find, s->finding ? "_" : ""); }
-	if (!s->shown) { spot(2, 4); ps(s->tab == TABS - 1 ? "Nothing is installed yet." : "Nothing here."); }
+	if (!s->shown) { spot(2, 4); if (s->lack) { pf("The list needs %u KB of memory in one piece,", s->lack); spot(2, 5); ps("and there is less just now. Packages are still there."); spot(2, 7); ps("Close windows or programs, then u." ); spot(2, 8); ps("`tailscale down` gives back the most."); } else if (!s->n) ps("No list yet: u fetches it."); else ps(s->tab == TABS - 1 ? "Nothing is installed yet." : "Nothing here."); }
 	if (s->wide || !s->left) for (y = 3, i = s->top; i < s->shown && i < s->top + s->rows; i++, y += 2) {
 		int k = s->show[i], on = i == s->sel; const char *t; entries(s->at[k], f, 10); t = s->state[k] == 2 ? "update" : s->state[k] ? "installed" : ""; spot(1, y); if (on) ps("\033[48;5;236m"); pf("%s\033[1m %s", on ? PINK : "", ""); cols(f[0], s->list - 12, 1); pf("\033[22m%s%10s \033[39m", s->state[k] == 2 ? PINK : LEAF, t);
 		spot(1, y + 1); pf(GREY " "); cols(f[6], s->list - 2, 1); ps(" " PLAIN); hot(s, 1, y, -s->list, 64 + i - s->top);

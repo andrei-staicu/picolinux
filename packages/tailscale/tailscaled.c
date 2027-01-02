@@ -42,7 +42,7 @@ typedef unsigned short u16;
 static const char *dir = DIR_;		/* state, settings */
 struct peer { u32 id, ip, last, via_at, ok_at, ask_at, ping_at, tx_at, back_at; u32 cip[4], dip; u16 cport[4], dport, derp; u8 key[32], disco[32], box[32], tx[12], online, has_box, via, used; char name[28]; struct wg *w; };	/* c: where it says it can be reached, d: where it answered (ok_at: when) */
 struct region { u16 id, port, stun; u32 ip; char host[40]; };
-static struct peer *peer; static struct region reg[NREG]; static int nreg, home, want_home;
+static struct peer *peer; static int npeer; static struct region *reg; static int nreg, home, want_home;	/* both tables are as long as they have to be */
 static struct wg *wgs[NWG];
 static u8 disco_s[32], disco_p[32], mach_s[32], mach_p[32];
 static u32 my_ip, pub_ip; static u16 pub_port; static char my_name[64], why[120] = "starting", url[160], server[100] = "https://controlplane.tailscale.com", authkey[100], hostname[32];
@@ -59,14 +59,14 @@ static int keep(const char *name, const void *d, int n) { char a[110]; int fd; s
 static int fetch_(const char *name, void *d, int n) { int fd = open(path(name), O_RDONLY, 0); if (fd < 0) return -1; n = read(fd, d, n); close(fd); return n; }
 
 /* ---- who is there ---- */
-static struct peer *by_key(const u8 *k) { int i; for (i = 0; i < NPEER; i++) if (peer[i].used && !memcmp(peer[i].key, k, 32)) return &peer[i]; return NULL; }
-static struct peer *by_ip(u32 ip) { int i; for (i = 0; i < NPEER; i++) if (peer[i].used && peer[i].ip == ip) return &peer[i]; return NULL; }
-static struct peer *by_id(u32 id) { int i; for (i = 0; i < NPEER; i++) if (peer[i].used && peer[i].id == id) return &peer[i]; return NULL; }
-static struct peer *by_disco(const u8 *k) { int i; for (i = 0; i < NPEER; i++) if (peer[i].used && !memcmp(peer[i].disco, k, 32)) return &peer[i]; return NULL; }
-static struct peer *by_idx(u32 x, struct wg **w) { int i, j; for (i = 0; i < NPEER; i++) if (peer[i].used && (*w = peer[i].w)) { if ((*w)->asked && (*w)->idx == x) return &peer[i]; for (j = 0; j < 3; j++) if ((*w)->k[j].ok && (*w)->k[j].ours == x) return &peer[i]; } return NULL; }
+static struct peer *by_key(const u8 *k) { int i; for (i = 0; i < npeer; i++) if (peer[i].used && !memcmp(peer[i].key, k, 32)) return &peer[i]; return NULL; }
+static struct peer *by_ip(u32 ip) { int i; for (i = 0; i < npeer; i++) if (peer[i].used && peer[i].ip == ip) return &peer[i]; return NULL; }
+static struct peer *by_id(u32 id) { int i; for (i = 0; i < npeer; i++) if (peer[i].used && peer[i].id == id) return &peer[i]; return NULL; }
+static struct peer *by_disco(const u8 *k) { int i; for (i = 0; i < npeer; i++) if (peer[i].used && !memcmp(peer[i].disco, k, 32)) return &peer[i]; return NULL; }
+static struct peer *by_idx(u32 x, struct wg **w) { int i, j; for (i = 0; i < npeer; i++) if (peer[i].used && (*w = peer[i].w)) { if ((*w)->asked && (*w)->idx == x) return &peer[i]; for (j = 0; j < 3; j++) if ((*w)->k[j].ok && (*w)->k[j].ours == x) return &peer[i]; } return NULL; }
 static struct wg *room_for(struct peer *p)	/* keys and the like, for the ones that talk; who has been quiet for longest gives his away */
 {
-	int i, k = 0; struct peer *o = NULL; struct wg *w; if (p->w) return p->w; for (i = 0; i < NPEER; i++) if (peer[i].used && peer[i].w) { k++; if (!o || peer[i].last < o->last) o = &peer[i]; }
+	int i, k = 0; struct peer *o = NULL; struct wg *w; if (p->w) return p->w; for (i = 0; i < npeer; i++) if (peer[i].used && peer[i].w) { k++; if (!o || peer[i].last < o->last) o = &peer[i]; }
 	if (k < NWG) { if (!(w = calloc(1, sizeof *w))) return NULL; } else { if (now() - o->last < 120) return NULL; w = o->w; o->w = NULL; memset(w, 0, sizeof *w); }
 	p->last = now(); return p->w = w;
 }
@@ -75,7 +75,7 @@ static void forget(struct peer *p) { if (p->w) crypto_wipe(p->w, sizeof *p->w), 
 static const u8 *psk(struct peer *p) { static const u8 z[32]; (void)p; return z; }
 
 /* ---- what may come in: the access rules of the tailnet ---- */
-static struct row { u32 net, mask; u16 lo, hi; u8 rule, dst, proto; } row[NRULE], row_new[NRULE]; static int nrow, nrow_new, ruled, over;
+static struct row { u32 net, mask; u16 lo, hi; u8 rule, dst, proto; } row[NRULE], *row_new; static int nrow, nrow_new, ruled, over;
 static struct { u32 ip; u16 theirs, mine; u32 at; } asked[12];	/* datagrams that went out from here: answers to them are welcome */
 static int allowed(u32 src, int proto, u32 port)
 {
@@ -158,7 +158,7 @@ static void status(void)
 {
 	char b[500]; int n, i, fd; static u32 last; if (!changed || now() == last) return; changed = 0; last = now();
 	if ((fd = open(STATUS ".new", O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0) return; n = snprintf(b, 400, "%s\n%s\n%s\n%s\n", why, url[0] ? url : "-", my_ip ? ips(my_ip) : "-", my_name[0] ? my_name : "-"); write(fd, b, n);
-	for (i = 0; i < NPEER; i++) if (peer[i].used) { struct peer *p = &peer[i]; n = sprintf(b, "%-16s %-28s %-8s %s\n", ips(p->ip), p->name, p->online ? "online" : "offline", p->dip && now() - p->ok_at < 15 ? "direct" : p->last && now() - p->last < 180 ? "relay" : "-"); write(fd, b, n); }
+	for (i = 0; i < npeer; i++) if (peer[i].used) { struct peer *p = &peer[i]; n = sprintf(b, "%-16s %-28s %-8s %s\n", ips(p->ip), p->name, p->online ? "online" : "offline", p->dip && now() - p->ok_at < 15 ? "direct" : p->last && now() - p->last < 180 ? "relay" : "-"); write(fd, b, n); }
 	close(fd); rename(STATUS ".new", STATUS);
 }
 static void say_why(const char *f, ...) { char b[sizeof why]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); if (strcmp(b, why)) strcpy(why, b), changed = 1, note("%s", why); }
@@ -172,7 +172,7 @@ static void load_(void)
 }
 static void second(void)	/* once a second */
 {
-	int i; u32 t = now(); for (i = 0; i < NPEER; i++) { struct peer *p = &peer[i]; if (!p->used || !p->w) continue; wg_timer(p, p->w, p->key);
+	int i; u32 t = now(); for (i = 0; i < npeer; i++) { struct peer *p = &peer[i]; if (!p->used || !p->w) continue; wg_timer(p, p->w, p->key);
 		if (t - p->last > 300) { crypto_wipe(p->w, sizeof *p->w); free(p->w); p->w = NULL; p->dip = 0; changed = 1; continue; } if (p->dip && t - p->ok_at >= 15) p->dip = 0, changed = 1;
 		if (t - p->last < 60) { if (p->dip) { if (t - p->ping_at >= 4) ping(p, p->dip, p->dport); } else if (t - p->ask_at >= 12) p->ask_at = t, call_me(p); } }
 	if (nreg && !home) { static int tries; if (!want_home && (!stun_at || t - stun_at > 2) && tries < 4) tries++, stun_ask(1); else if (want_home || t - stun_at > 2) { home = want_home ? want_home : reg[0].id; approved &= ~2; note("relay: region %d", home); derp_call(0, home); } } else if (home && t - stun_at > 24) stun_ask(0);
@@ -180,7 +180,7 @@ static void second(void)	/* once a second */
 }
 static int serve(void)
 {
-	ROOM(u8, b, 2040); ROOM(u8, f, 1600); u32 fn = 0, tick = 0; signal(SIGPIPE, SIG_IGN); cert_(); ctl_ = later(sizeof *ctl_); derp[0].b = later(1700); load_(); if (!(peer = calloc(NPEER, sizeof *peer))) return 1; status();
+	ROOM(u8, b, 2040); ROOM(u8, f, 1600); u32 fn = 0, tick = 0; signal(SIGPIPE, SIG_IGN); cert_(); ctl_ = later(sizeof *ctl_); derp[0].b = later(1700); load_(); status();
 	while (!clock_set()) { say_why("waiting for the network and the time"); status(); sleep(2); } say_why("connecting"); status();
 	for (;;) {
 		struct pollfd p[4] = { { tun, POLLIN, 0 }, { ctl_fd, POLLIN, 0 }, { derp[0].in, POLLIN, 0 }, { derp[1].in, POLLIN, 0 } }; int n, i; if (my_ip && tun < 0) { tun = tun_open(my_ip, PORT); if (tun < 0) say_why("no network interface; is another tailscale running?"); changed = 1; }
