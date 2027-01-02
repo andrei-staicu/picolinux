@@ -22,10 +22,14 @@ def address(question, begin):
     if not (u.startswith("https://") or u.startswith("http://")): raise "an address begins with https://"
     return u
 
+def first(name):
+    write(notify.place() + "/first", name + "\n")
+    run("chmod 600 " + notify.place() + "/first")
+
 def keep(name, lines):
     run("umask 077; mkdir -p " + notify.place() + "; touch " + notify.place() + "/" + name)
     write(notify.place() + "/" + name, lines)
-    if not exists(notify.place() + "/first"): write(notify.place() + "/first", name + "\n")
+    if not exists(notify.place() + "/first"): first(name)
 
 def setup():
     k = kinds()
@@ -84,10 +88,8 @@ def words(i):
 
 def piped():
     t = ""
-    while len(t) < 4000:
-        z = input()
-        if eof(): break
-        t += z + "\n"
+    while len(t) < 4000 and not eof():
+        t += input() + "\n"
     return t
 
 try:
@@ -98,12 +100,12 @@ try:
     elif w == "remove" and args() == 2:
         n = arg(2)
         if not notify.good(n) or not (n in notify.names()): raise "there is no place '" + n + "'"
-        first = notify.names()[0] == n
+        was = notify.names()[0] == n
         run("rm " + notify.place() + "/" + n)
-        if first:
+        if was:
             run("rm " + notify.place() + "/first")
             left = output("ls " + notify.place()).splitlines()
-            if len(left) > 0: write(notify.place() + "/first", left[0] + "\n")
+            if len(left) > 0: first(left[0])
     elif w == "-t" and args() > 1: notify.to(arg(2), words(3) if args() > 2 else piped())
     elif w == "" : notify.message(piped())
     elif w[0] == "-": print "usage: notify [-t PLACE] [TEXT] | setup | list | remove PLACE"
