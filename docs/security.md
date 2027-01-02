@@ -42,6 +42,18 @@ The Cortex-M33 has no memory management unit, so this is Linux without one (`nom
 - A signed **older** version is accepted when it is given by hand. If it had a hole, the hole is back.
 - `pkg install FILE.tgz` checks nothing: it is for packages that you made.
 
+## Connections (1.16)
+- `tailscale`: an unofficial client. What may come in is decided by the access rules of your tailnet, checked on the board for each connection, and
+  then by `firewall` and the SSH password or key as always. The keys are in `/etc/tailscale`, readable for root only and not encrypted: whoever holds the board has them. Remove
+  a lost board from your tailnet.
+- `wireguard`: its key lies in `/etc`, readable for root only. With `AllowedIPs = 0.0.0.0/0` nothing goes around the tunnel while the other end is silent, except to the board's own network. Before the
+  tunnel is up after a start, and if the program itself ends, packets go out directly: it is no "kill switch".
+- `bluetooth`: `serial` and `terminal` ask for six digits that only the board shows (LE Secure Connections, passkey), and pass nothing before. The radio answers only while one of the commands runs.
+  What `scan`, `near` and `sensors` show is not protected by anything and can be forged.
+- `folder`: the other computer's key is checked as with `ssh`. The board's key opens an account there: give it one that may do little.
+- `mail`, `notify`: certificates are checked, and a password goes to no server without encryption. Passwords and tokens are in files of their owner, not in commands.
+- A small update is signed like a whole one, or its sum stands in the signed list; the finished system is checked in the flash before the board starts it.
+
 ## Between the users of a board
 Users that `adduser` makes cannot read passwords and files of others, change the system, or reach the memory of the kernel, of core 1 and of other
 programs: the memory protection unit sees to that. Pages run as `www`, or as the user in whose folder they lie; with `chmod u+s` as their owner.

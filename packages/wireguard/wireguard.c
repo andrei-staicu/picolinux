@@ -4,6 +4,7 @@
  * With "AllowedIPs = 0.0.0.0/0" everything from the board goes through it, apart from the network it is in, so that SSH from there still works.
  * Only IPv4; one tunnel at a time (also not together with the package tailscale). `wireguard run` is the program itself. */
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>

@@ -1,12 +1,15 @@
+= 1.16
+- From anywhere: `pkg install tailscale`, `tailscale up`. The board joins your tailnet; an unofficial client. `wireguard` is for other VPNs.
+- Bluetooth: who is near, thermometers, the board as a sensor for Home Assistant, a command line for your telephone: `pkg install bluetooth`.
+- notify "The oven is hot": Discord, Telegram, ntfy, e-mail, out of any script. `mail` sends letters.
+- folder ana@mac.local:Documents /root/mac: the files of another computer, over SSH.
+- From now on `update` fetches only what has changed.
+- Settings has a page Links. New for PicoLyne programs: stats, settings.
+- Fixed: "$(command)" in quotes fell apart at blanks. A long paste could stop a terminal. It builds with gcc 12.2, too.
 = 1.15
-- update: alone, it looks for a new version, tells what it brings, asks, and installs it. The board never looks by itself.
-- Calendar, Calculator and Notes on the desktop: F1, or a click on the clock.
-- New in the store: tetris, 2048, mines, chess, chip8, adventure; ask (AI), telegram, weather, rss, irc; for programs of your own, menu and table.
-- PicoLyne draws in the terminal and reads keys: draw, box, clear, key, width, height.
-- pkg new NAME begins a package of your own, pkg make NAME packs it: docs/your-app.md.
-- Fixed: a PicoLyne function that returns a number lost the memory of the texts it had needed; after a while: out of memory.
-- curl -K FILE and -y SECONDS. Fixed: sh -n ran the script; timeout left programs of its command running; killall did not find PicoLyne programs.
-- Fixed, for those who build PicoLinux themselves: a command whose function has an underscore in its name, such as my_app_main, was left out of the system.
+- update: one command for a new version. Calendar, Calculator and Notes on the desktop.
+- New in the store: games from tetris to chess; ask (AI), telegram, weather, rss, irc.
+- PicoLyne draws in the terminal and reads keys. pkg new NAME begins a package of your own.
 = 1.14.1
 - Fixed: when a program crashed, minicom 2.8 on the computer crashed with it. minicom 2.9 was not affected.
 = 1.14

@@ -9,6 +9,7 @@
  * through the relay that is nearest (DERP), and directly as soon as both sides have found a way (disco). Core 1 gives the network
  * interface and the UDP port (`tun`, boot/net.c). HOST: the same program on a computer, for the tests. */
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>

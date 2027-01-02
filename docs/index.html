@@ -42,8 +42,8 @@ h1{font-size:clamp(62px,9.4vw,122px);line-height:.86}.lead p{font-size:20px;line
 <header class="hero"><div class="in">
 <nav><a class="brand" href="#"><img src="logo/symbol.svg" alt="">PicoLinux</a><a href="#install">Install</a><a href="store.html">Store</a><a href="news.html">News</a><a href="#picolyne">PicoLyne</a><a href="https://github.com/andrei-staicu/picolinux#readme">Manual</a><a href="https://github.com/andrei-staicu/picolinux">Code</a></nav>
 <div class="lead"><h1>A real Linux in 520 KB of RAM</h1>
-<div><p>PicoLinux runs on a plain Raspberry Pi Pico 2 W. No added memory, no SD card: only the board and its USB cable.</p>
-<div class="get"><a class="btn" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.15/picolinux-desktop.zip">Download with desktop<small>the one in the picture, 1.3 MB</small></a><a class="btn two" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.15/picolinux.zip">Download PicoLinux<small>terminal only, 1.3 MB</small></a></div></div></div>
+<div><p>PicoLinux runs on a plain Raspberry Pi Pico 2 W. No added memory, no SD card: only the board and its USB cable. It is made for this board, not for the Raspberry Pi 3, 4 or 5.</p>
+<div class="get"><a class="btn" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.16/picolinux-desktop.zip">Download with desktop<small>the one in the picture, 1.3 MB</small></a><a class="btn two" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.16/picolinux.zip">Download PicoLinux<small>terminal only, 1.3 MB</small></a></div></div></div>
 <div class="stage"><img class="tux" src="logo/symbol.svg" alt=""><div class="screen"><img src="desktop.png" width="1200" height="680" alt="The PicoLinux desktop: a pixel raspberry above a dock with ten applications, drawn in a terminal"></div><img class="pico" src="pico-2-w.png" width="536" height="363" alt="A Raspberry Pi Pico 2 W, a green board of 51 by 21 millimetres"></div>
 </div></header>
 
@@ -55,7 +55,7 @@ h1{font-size:clamp(62px,9.4vw,122px);line-height:.86}.lead p{font-size:20px;line
 .key{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:18px;font-size:16px}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:2px;margin-right:9px;vertical-align:-1px;background:var(--c)}
 @media(max-width:820px){.mem .in{grid-template-columns:minmax(0,1fr)}}
 </style>
-<div class="beta"><div class="in"><p><b>Public beta, version <span class="ver">1.15</span>.</b> It works on real boards, the Raspberry Pi Pico 2 W and, a user reports, the Pimoroni Pico Plus 2 W. If yours behaves differently, please <a href="https://github.com/andrei-staicu/picolinux/issues">open an issue</a>.</p></div></div>
+<div class="beta"><div class="in"><p><b>Public beta, version <span class="ver">1.16</span>.</b> It works on real boards, the Raspberry Pi Pico 2 W and, a user reports, the Pimoroni Pico Plus 2 W. If yours behaves differently, please <a href="https://github.com/andrei-staicu/picolinux/issues">open an issue</a>.</p></div></div>
 <section class="mem"><div class="in"><div><h2>130 times the memory of Apollo 11’s computer</h2>
 <p>In 1969 a guidance computer with about 4 KB of working memory helped people land on the Moon. That is one square here. This little board has 130 of them, so a whole Linux should fit.</p>
 <p>It does, and 296 KB are still free after the start.</p></div>
@@ -83,7 +83,7 @@ figcaption{margin-top:16px;color:#ffdbe7;max-width:56ch}figcaption b{display:blo
 .shop .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:40px 64px;align-items:center}.shop p{margin-top:20px}.shop img{border-radius:10px;width:100%}
 .shop .btn{margin-top:30px;background:var(--berry);color:#fff}@media(max-width:820px){.shop .in{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="shop" id="store"><div class="in"><div><h2>A store, on the board</h2><p>Games from tetris to chess, a page to share files with your telephone, the weather, an MQTT broker, ROS 2, and a small language model that tells stories without a network. Choose one, press Enter, and it is there.</p><p>Type <code>store</code>, or open it on the desktop. It came with 1.14.</p>
+<section class="shop" id="store"><div class="in"><div><h2>A store, on the board</h2><p>Games from tetris to chess, a page to share files with your telephone, the weather, an MQTT broker, ROS 2, and a small language model that tells stories without a network. Choose one, press Enter, and it is there.</p><p>Type <code>store</code>, or open it on the desktop.</p><p>New with 1.16: SSH from anywhere through Tailscale, WireGuard, Bluetooth, and messages to your telephone. <a href="https://github.com/andrei-staicu/picolinux/blob/main/docs/connections.md">How it works</a></p>
 <a class="btn" href="store.html">See all packages</a></div><img src="store.png" width="1224" height="828" loading="lazy" alt="The store in a window of the desktop, with a list of packages and what the chosen one does"></div></section>
 
 <style>
@@ -98,7 +98,7 @@ figcaption{margin-top:16px;color:#ffdbe7;max-width:56ch}figcaption b{display:blo
 <section class="inst" id="install"><div class="in"><h2>Three steps, nothing to install on your computer</h2>
 <p>The board appears as a USB drive, and the whole system is one file.</p>
 <div class="os" id="os"><button data-o="mac" aria-pressed="true">macOS</button><button data-o="win" aria-pressed="false">Windows</button><button data-o="lin" aria-pressed="false">Linux</button></div>
-<ol class="steps"><li><h3>Download and unpack</h3><p>Take <a href="https://github.com/andrei-staicu/picolinux/releases/download/v1.15/picolinux-desktop.zip">the one with the desktop</a> or <a href="https://github.com/andrei-staicu/picolinux/releases/download/v1.15/picolinux.zip">the plain one</a>. Inside is a file that ends in <code>.uf2</code>.</p></li>
+<ol class="steps"><li><h3>Download and unpack</h3><p>Take <a href="https://github.com/andrei-staicu/picolinux/releases/download/v1.16/picolinux-desktop.zip">the one with the desktop</a> or <a href="https://github.com/andrei-staicu/picolinux/releases/download/v1.16/picolinux.zip">the plain one</a>. Inside is a file that ends in <code>.uf2</code>.</p></li>
 <li><h3>Copy it to the board</h3><p>Hold the BOOTSEL button, plug the board in, let go. <span id="copy">A drive called RP2350 appears on the desktop or in Finder.</span> Copy the file there; the board restarts by itself.</p></li>
 <li><h3>Say hello</h3><p id="open">Open Terminal, run this and press Enter.</p><div class="cmd" id="box"><code id="cmd">screen /dev/cu.usbmodem*</code><button id="cp">Copy</button></div></li></ol>
 <div class="then"><p><b>Connect it to your Wi-Fi.</b> After that no cable is needed: <code>ssh root@pico.local</code>. The <a href="https://github.com/andrei-staicu/picolinux#readme">manual</a> shows how, and what to do if the name is not found.</p><p><b>Tried from macOS and, a user reports, from Windows 11.</b> For Linux these are the usual steps for such a board. Tell us if one of them needs a better explanation.</p></div></div></section>
@@ -137,7 +137,7 @@ speed = <u>500</u>
 footer{background:var(--plum);color:var(--blush);padding-block:44px;font-size:15px}footer .in{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px 72px}footer p+p{margin-top:12px}footer p{max-width:72ch}
 footer ul{list-style:none;margin:0;padding:0}footer li a{display:inline-block;padding-block:7px}@media(max-width:760px){footer .in{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="end"><div class="in"><h2>Have a Pico 2 W in a drawer?</h2><div class="get"><a class="btn" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.15/picolinux-desktop.zip">Download with desktop</a><a class="btn two" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.15/picolinux.zip">Download PicoLinux</a></div></div></section>
+<section class="end"><div class="in"><h2>Have a Pico 2 W in a drawer?</h2><div class="get"><a class="btn" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.16/picolinux-desktop.zip">Download with desktop</a><a class="btn two" href="https://github.com/andrei-staicu/picolinux/releases/download/v1.16/picolinux.zip">Download PicoLinux</a></div></div></section>
 <footer><div class="in"><div><p>PicoLinux and PicoLyne are created by <a href="https://github.com/andrei-staicu">Andrei-Alexandru Staicu</a>. Free software, GPL-2.0.</p>
 <p>Built on the Linux kernel by Linus Torvalds and its many authors. Photo of the board: Raspberry Pi Ltd, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, margins cut off. PicoLinux is not made or endorsed by Raspberry Pi Ltd; Raspberry Pi is a trademark of theirs.</p></div>
 <ul><li><a href="https://github.com/andrei-staicu/picolinux">PicoLinux on GitHub</a></li><li><a href="https://github.com/andrei-staicu/picolyne">PicoLyne on GitHub</a></li><li><a href="https://github.com/andrei-staicu/picolinux/releases">All downloads and updates</a></li><li><a href="https://github.com/andrei-staicu/picolinux/issues">Report a problem</a></li></ul></div></footer>

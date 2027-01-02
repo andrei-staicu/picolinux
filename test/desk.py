@@ -63,6 +63,18 @@ p.key('unsaved words'); ok('the end keeps what was typed last', (p.quit(), 'unsa
 while sysrun('ls /data/notes').count('\n') and n: p.click('Delete'); p.click('Delete'); n -= 1
 ok('no note at all', 'No note yet' in p.text()); p.key('abc', '\x1b', DEL, '\x13'); p.key('\x0e', 'again', '\r', 'hi'); p.click('×', nth=0); p.quit(); ok('closed with the mouse, it is there', sysrun('cat /data/notes/again.txt'), 'hi\n')
 sysrun('for i in $(seq 70); do echo $i > /data/notes/n$i.txt; done; head -c 40000 /dev/urandom > /data/notes/aaa.txt'); p = Desk('notes'); ok('more than fifty, and one that is no text', 'aaa' in p.text()); p.key('\x1b', *[DOWN] * 12); p.click('New'); p.key('zz', '\r'); p.key('\x1b'); ok('the end', p.quit(), 0); ok('the one that is no text is as it was', sysrun('wc -c < /data/notes/aaa.txt').strip(), '40000')
+# ---- Settings, the page Links ----
+B or sysrun('mkdir -p /usr/local/bin /etc; rm -f /usr/local/bin/notify /usr/local/bin/tailscale /usr/local/bin/wireguard /usr/local/bin/bluetooth /root/.mail /root/.notify/first /tmp/.tailscale /tmp/.wireguard')
+p = Desk('settings'); row = lambda s: next((l for l in p.lines() if re.search(r'(^|\W)' + s + r'\s', l)), '?'); p.click('Links')
+ok('the links', [n for n in ('Wi-Fi', 'Folder', 'E-mail', 'Messages', 'Tailscale', 'WireGuard', 'Bluetooth', 'Back') if n not in p.text()], [])
+if not B:
+    ok('nothing is there yet', ['not installed' in row(s) and 'Install' in row(s) for s in ('Messages', 'Tailscale', 'WireGuard', 'Bluetooth')] + ['not set up' in row('E-mail'), 'none of another' in row('Folder')], [True] * 6)
+    p.key('\x1b'); ok('Esc goes back', 'Wallpaper' in p.text()); sysrun("for a in notify tailscale wireguard bluetooth; do printf '#!/bin/sh\necho this is $0 $*\n' > /usr/local/bin/$a; chmod 755 /usr/local/bin/$a; done; mkdir -p /root/.notify; echo x > /root/.notify/first; echo 'server x' > /root/.mail; echo '100.64.0.5 pico, 3 others' > /tmp/.tailscale")
+    p.key('n'); ok('all there, and how it stands', ['100.64.0.5 pico' in row('Tailscale'), 'State' in row('Tailscale'), 'set up' in row('Messages'), 'not set up' in row('E-mail'), 'off' in row('WireGuard'), 'Who is near' in row('Bluetooth')], [True, True, True, False, True, True])
+    p.click('Who is near'); p.read(1); ok('a button runs the command', 'this is /usr/local/bin/bluetooth scan' in p.text()); p.key('\r'); p.read(1); ok('Enter closes it', 'this is' in p.text(), False); p.key('4'); p.read(1); ok('and a number', 'notify setup' in p.text()); p.key('\r'); p.read(1)
+    p.click('Back'); ok('Back', 'Wallpaper' in p.text()); ok('the end', p.quit(), 0); p = Desk('settings', 80, 24); p.key('n'); ok('80 x 24: the last line', 'Bluetooth' in p.text() and 'Back' in p.text())
+    sysrun('rm -f /usr/local/bin/notify /usr/local/bin/tailscale /usr/local/bin/wireguard /usr/local/bin/bluetooth /root/.mail /root/.notify/first /tmp/.tailscale')
+ok('the end', p.quit(), 0)
 # ---- all of them ----
 sysrun('rm -rf /data/notes'); p = Desk('', 80, 24); p.key('\x1bOP'); ok('the menu on 80 x 24 has them', [n for n in ('Calendar', 'Calculator', 'Notes', 'Terminal', 'News') if n not in p.text()], []); p.click('Calculator', dy=-2); ok('opened from the menu', '÷' in p.text()); p.key('\x1bOP', 'notes', '\r'); p.key('\x1bOP', 'calen', '\r'); p.key('\x1bOP', 'monitor', '\r'); ok('four windows', 'Monitor' in p.text()); p.key('\x1b[18~'); p.size(120, 45); p.term.resize(45, 120); p.read(2); ok('side by side, and a larger terminal', [n for n in ('÷', 'Mo  Tu', 'What is') if n not in p.text()], []); ok('the end', p.quit(), 0)
 R = random.Random(1); p = Desk('notes'); p.key('\x1bOP', 'calc', '\r'); p.key('\x1bOP', 'calen', '\r')

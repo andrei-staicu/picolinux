@@ -6,6 +6,8 @@
 
 Linux 6.12 running natively on a stock Raspberry Pi Pico 2 W: 520 KB of RAM, 4 MB of flash, one USB cable. No PSRAM, no SD card, nothing soldered on, and no emulator on the board: the kernel is ordinary ARM code executed in place from flash on the RP2350's Cortex-M33.
 
+**Only for the Pico 2 W** (and boards built like it, with an RP2350 and the same radio), not for the Raspberry Pi 3, 4 or 5: those are computers with a Linux of their own, Raspberry Pi OS.
+
 It behaves like a small distribution: a shell with scripts, history, completion and job control, more than 200 of the usual commands with their usual options and manual pages, `nano`, `vi`, `awk` and `less`, `/etc` and `/root` that survive a restart, services, `crontab`, a package manager and a store for its packages, Wi-Fi, an SSH server with SFTP, `ssh`, `scp`, `ping` and MQTT to other computers, `wget` and `curl` with https, and a small web browser that shows pictures, too. It also compiles its own programs: there is a C compiler on the board, and a small language of our own, [PicoLyne](picolyne/README.md), that reads like Python and becomes native code. On top of that it has image processing, a small neural network that reads handwritten digits, an oscilloscope, and a web page to try them from a phone, which also has room for pages of your own. Of the 420 KB Linux manages, 300 KB are free once the shell is up. Programs are protected from each other, and the kernel from them.
 
 <p align="center"><img src="docs/pico-2-w.png" width="240" alt="A Raspberry Pi Pico 2 W, the board that PicoLinux runs on"><br><em>All the hardware it needs: a Raspberry Pi Pico 2 W, 51 by 21 mm, and its USB cable.</em></p>
@@ -18,17 +20,23 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
 
+## New in 1.16
+
+**From anywhere.** With the package [`tailscale`](docs/connections.md#from-anywhere-tailscale) the board joins your tailnet, and `ssh` works from every device of yours, without an open port. It is an unofficial, small client written for this board. [`wireguard`](docs/connections.md#a-vpn-wireguard) is for a VPN service, your router or a server of your own.
+
+**Bluetooth.** The package [`bluetooth`](docs/connections.md#bluetooth) shows who is near, reads thermometers, makes the board a sensor that Home Assistant finds, and gives a telephone a line to your program or to the command line.
+
+**Messages and folders.** `notify "The oven is hot"` goes to Discord, Telegram, ntfy or your mailbox, out of any script; `mail` sends letters, with a picture if you like. `folder` shows a directory of your computer on the board, over SSH. [How all of this works, and what has been tried where](docs/connections.md).
+
+**Small updates.** From 1.16 on, `update` fetches only what has changed: from 1.14.1 to 1.15 that would have been 113 KB instead of 1.3 MB.
+
 ## New in 1.15
 
-**One command for a new version.** `update` looks for one, tells what it brings, asks, and installs it. The board never looks by itself.
-
-**The board answers in Telegram.** With the package `telegram` it gets a bot of its own: write `temp` from the phone and the temperature comes back, `light on` switches its light. It does only what stands in your list, and only for you.
-
-**Games and more in the [store](https://andrei-staicu.github.io/picolinux/store.html).** `tetris`, `2048`, `mines`, `chess`, `chip8` with ten games, and `adventure`, which plays text adventures; `ask` for questions to an AI model, `weather`, `rss`, `irc`.
+**One command for a new version:** `update`. **The board answers in Telegram**, with the package `telegram`. **Games and more in the [store](https://andrei-staicu.github.io/picolinux/store.html).** **Calendar, Calculator and Notes** on the desktop. [What every version brought](https://andrei-staicu.github.io/picolinux/news.html).
 
 ![Four of the games](docs/games.png)
 
-**Calendar, Calculator and Notes** on the desktop. **PicoLyne fills the terminal**: `draw`, `box` and `key`, and modules from the store. **Packages of your own** begin with `pkg new` ([step by step](docs/your-app.md)). [What every version brought](https://andrei-staicu.github.io/picolinux/news.html).
+**PicoLyne fills the terminal**: `draw`, `box` and `key`, and modules from the store. **Packages of your own** begin with `pkg new` ([step by step](docs/your-app.md)).
 
 ## What it looks like
 

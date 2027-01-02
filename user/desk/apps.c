@@ -346,10 +346,10 @@ static void ldraw(int x, int y, int cw, int ch)
 }
 static void ldo(int i)
 {
-	static const char *const bin[] = { "notify", "tailscale", "wireguard", "bluetooth" }; char c[300], h[200]; const char *q = "; echo; echo 'Enter closes this'; read x";
-	if (i == 0) fmt(c, "wifi scan; echo; echo 'wifi join NAME connects'%s", q); else if (i == 1) fmt(c, "echo 'On the other computer SSH has to be on (Remote Login on a Mac).'; folder; printf 'USER@COMPUTER:DIRECTORY '; read a && mkdir -p ~/folder && folder \"$a\" ~/folder%s", q);
-	else if (i == 2) fmt(c, "mail setup%s", q); else if (!there(join(h, "/usr/local/bin", bin[i - 3]))) fmt(c, "pkg install %s%s", bin[i - 3], q);
-	else fmt(c, i == 3 ? "notify setup%s" : i == 4 ? "if [ -e /tmp/.tailscale ]; then tailscale; else tailscale up; fi%s" : i == 5 ? "wireguard; echo 'wireguard up FILE.conf starts one'%s" : "bluetooth scan%s", q);
+	static const char *const bin[] = { "notify", "tailscale", "wireguard", "bluetooth" }; char c[300], h[200];
+	if (i == 0) fmt(c, "wifi scan; echo; echo 'wifi join NAME connects'"); else if (i == 1) fmt(c, "echo 'On the other computer SSH has to be on (Remote Login on a Mac).'; folder; printf 'USER@COMPUTER:DIRECTORY '; read a && mkdir -p ~/folder && folder \"$a\" ~/folder");
+	else if (i == 2) fmt(c, "mail setup"); else if (!there(join(h, "/usr/local/bin", bin[i - 3]))) fmt(c, "pkg install %s", bin[i - 3]);
+	else fmt(c, "%s", i == 3 ? "notify setup" : i == 4 ? "if [ -e /tmp/.tailscale ]; then tailscale; else tailscale up; fi" : i == 5 ? "wireguard; echo 'wireguard up FILE.conf starts one'" : "bluetooth scan");
 	term_run(c, i == 0 ? "Wi-Fi" : i == 1 ? "Folder" : i == 2 ? "E-mail" : bin[i - 3]);
 }
 static void sdraw(struct win *w, int x, int y, int cw, int ch)
@@ -362,7 +362,7 @@ static void sdraw(struct win *w, int x, int y, int cw, int ch)
 	text(x + 2, Y, "Desktop", TEXT | B, -1, 13); fmt(b, "%d x %d, %d KB sent", W, H, sent >> 10); text(X, Y, b, TEXT, -1, cw - 18); Y++; text(X, Y, "F1 or Ctrl-] is where the keys begin", DIM, -1, cw - 18);
 }
 void relay(void);
-static void sdo(int h) { if (h == 11) { links = !links; redraw(focused()); return; } if (h >= 20) { ldo(h - 20); return; } if (h >= 8 && h <= 10) { static int found = -1; if (!blocks) found = mac; blocks = h - 8; mac = blocks ? blocks == 1 : found > 0; relay(); } if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 6) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects; press Enter to close'; read x", "Wi-Fi"); return; } if (h) keep_settings(); }
+static void sdo(int h) { if (h == 11) { links = !links; redraw(focused()); return; } if (h >= 20) { ldo(h - 20); return; } if (h >= 8 && h <= 10) { static int found = -1; if (!blocks) found = mac; blocks = h - 8; mac = blocks ? blocks == 1 : found > 0; relay(); } if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 6) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects'", "Wi-Fi"); return; } if (h) keep_settings(); }
 static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 3); else if (k == 's') sdo(7); else if (k == 'n' || (k == 27 && links)) sdo(11); else if (links && k > '0' && k < '8') ldo(k - '1'); else nokey(w, k); }
 static void smouse(struct win *w, int what, int x, int y) { if (what == DOWN) sdo(probe(w, x, y)); }
 const struct app app_set = { "Settings", 58, 19, NULL, sdraw, skey, smouse, redraw, NULL };
