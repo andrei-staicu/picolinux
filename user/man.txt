@@ -271,7 +271,7 @@ Gmail, Yahoo and iCloud want an app password, which their website makes; your us
 ~/.mail has it, and only its owner can read that file. No password goes to a server that does not encrypt.
 = folder
 folder ana@mac.local:Documents /root/mac     a directory of another computer, here, over SSH; folder   lists them
-folder off /root/mac                          ends it
+folder off /root/mac                          ends it             folder-setup  asks for everything
 It needs a key there (ssh-keygen, ssh-copy-id) and sftp, which every OpenSSH has; on a Mac: Remote Login. Programs start from
 there, too, but need it in RAM first. It takes 75 KB while it is in use. When the other computer is away, whoever reads gets an
 error after 10 s; it connects again by itself. Only root may begin it, and its files belong to root.

@@ -1,0 +1,21 @@
+#!/bin/sh
+# asks what `folder` needs, one thing after the other. Settings on the desktop starts it, too
+echo 'A directory of your computer, here on the board. Your computer has to allow it, once:'
+echo '  Mac      System Settings > General > Sharing: turn on Remote Login'
+echo '  Linux    install openssh-server'
+echo '  Windows  Settings > System > Optional features: OpenSSH Server, then start that service'
+echo
+while true; do
+	printf 'The name or address of your computer (Enter alone stops): '; read h; [ -n "$h" ] || exit 0
+	nc -z -w 5 "$h" 22 > /dev/null 2>&1 && break
+	echo "  $h does not let SSH in. Is it on, in the same network, and allowed as above?"
+	echo "  A Mac has a name such as MacBook.local: it stands under Sharing, too."
+done
+printf 'Your user name there (whoami tells it there): '; read u; [ -n "$u" ] || exit 0
+printf 'Which directory (Enter: Documents): '; read d; [ -n "$d" ] || d=Documents
+to="$HOME/$(basename "$d")"; [ -e "$HOME/.ssh/id_ed25519" ] || ssh-keygen > /dev/null
+if ! folder "$u@$h:$d" "$to"; then
+	folder "$u@$h:$d" "$to" 2>&1 | grep -q refused || exit 1
+	echo; echo "Now your password on $h, once, so that it knows this board."; ssh-copy-id "$u@$h" && folder "$u@$h:$d" "$to" || exit 1
+fi
+echo; echo "Done: your files are in $to, also in Files on the desktop. To end it: folder off $to"

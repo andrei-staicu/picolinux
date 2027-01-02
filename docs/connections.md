@@ -13,6 +13,8 @@ What came with 1.16. Every part below was tested against an independent partner,
 
 `tailscale` and `wireguard` exclude each other: one tunnel at a time.
 
+On the desktop all of them are in **Settings**, page **Connections**: each line says how it stands and has a button for the next step, such as Install, Turn on or Turn off.
+
 ## From anywhere: Tailscale
 For those who have [Tailscale](https://tailscale.com) on their computer or telephone:
 
@@ -67,14 +69,25 @@ And in PicoLyne:
 Addresses and tokens stay in `~/.notify`, which only you can read, and are never part of a command. `mail setup` is for e-mail alone: `echo "It is 31 C" | mail -s "The board" me@example.org`. Gmail, Yahoo and iCloud want an app password.
 
 ## A folder of another computer
+Files of your computer in a directory of the board: programs on the board read and write them there, and nothing is copied. Step by step:
+
+1. **On your computer, allow SSH, once.**
+   - Mac: System Settings > General > Sharing, turn on **Remote Login**. The same page shows the name of the Mac, such as `MacBook.local`.
+   - Linux: install `openssh-server`.
+   - Windows: Settings > System > Optional features, add **OpenSSH Server**, and start the service of that name.
+2. **On the board:** on the desktop open Settings, the page **Connections**, and press **Connect** beside Folder. In a terminal, type `folder-setup`.
+3. **Answer three questions:** the name or address of your computer, your user name there, and the directory (Enter takes Documents). The first time the board shows the fingerprint of your computer and asks whether you trust it, then it asks for your password there, once. It is not kept: from then on the board has a key of its own.
+4. **Use it.** The files are in `/root/Documents`, also in Files on the desktop.
+5. **End it** with the button **End** on the same page, or `folder off /root/Documents`.
+
+Without the questions:
 
     ssh-keygen                            # once: a key for the board; ssh-copy-id takes it to the other computer
     ssh-copy-id ana@mac.local
     folder ana@mac.local:Documents /root/mac
-    ls /root/mac; nano /root/mac/list.txt
     folder off /root/mac
 
-It goes over SSH, so the other side needs nothing new; on a Mac, turn on Remote Login. When that computer is away, a program that reads gets an error after ten seconds, and the folder comes back by itself.
+After a restart of the board it has to be connected again. When your computer is away, a program that reads gets an error after ten seconds, and the folder comes back by itself. To take the right away from the board, remove its line from `~/.ssh/authorized_keys` on your computer.
 
 ## For programs of your own
 Two libraries for PicoLyne: `stats` (mean, median, spread, slope, smoothing) and `settings` (a file that people can read and edit). In C, packages get a network interface with `/dev/pico`'s `tun` and the radio with `hci`: see `packages/tailscale/board.h` and `packages/bluetooth/hci.h`.

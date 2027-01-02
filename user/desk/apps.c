@@ -333,37 +333,48 @@ static int first_line(const char *path, char *b, int n) { int d = sys(NR_open, p
 static int there(const char *path) { int d = sys(NR_open, path, 0, 0); if (d >= 0) sys(NR_close, d); return d >= 0; }
 static int mounted(char *b, int n)	/* the first folder of another computer; how many there are */
 { char t[700]; int d = sys(NR_open, "/proc/mounts", 0, 0), r, k = 0; char *p, *e; *b = 0; if (d < 0) return 0; r = sys(NR_read, d, t, sizeof t - 1); sys(NR_close, d); t[r > 0 ? r : 0] = 0; for (p = t; *p; p = e) { char *q; for (e = p; *e && *e != '\n'; e++) ; if (*e) *e++ = 0; for (q = p; *q && strncmp(q, " folder ", 8); q++) ; if (!*q) continue; *q = 0; if (!k++) { for (r = 0; p[r] && p[r] != ' ' && r < n - 1; r++) b[r] = p[r]; b[r] = 0; } } return k; }
+static const char *const pkg_[] = { "notify", "tailscale", "wireguard", "bluetooth" }; static char shared[60];
+static int installed(int i) { char h[200]; return there(join(h, "/usr/local/bin", pkg_[i - 3])); }
 static void ldraw(int x, int y, int cw, int ch)
 {
-	static const char *const what[] = { "Wi-Fi", "Folder", "E-mail", "Messages", "Tailscale", "WireGuard", "Bluetooth" }; char b[90], h[200]; int i, X = x + 13; btn(11, x + 2, y + ch - 2, "Back", 0); text(x + 10, y + ch - 2, "What is missing comes from the Store", DIM, -1, cw - 11);
+	static const char *const what[] = { "Wi-Fi", "Folder", "E-mail", "Messages", "Tailscale", "WireGuard", "Bluetooth" }; char b[90], h[200]; int i, X = x + 13;
 	for (i = 0; i < 7; i++) {
-		int Y = y + 1 + 2 * i, have = 1; const char *go = "Set up"; *b = 0;
-		if (i == 0) fmt(b, "%s", f.net[0] ? f.net : "not connected"), go = "Look"; else if (i == 1) { int n = mounted(h, 60); fmt(b, n > 1 ? "%s and %d more" : "%s", n ? h : "none of another computer", n - 1); go = "Connect"; }
-		else if (i == 2) have = there(join(h, home_(), ".mail")), fmt(b, have ? "set up" : "not set up");
-		else { static const char *const bin[] = { "notify", "tailscale", "wireguard", "bluetooth" }, *const st[] = { NULL, "/tmp/.tailscale", "/tmp/.wireguard", NULL }; if (!there(join(h, "/usr/local/bin", bin[i - 3]))) fmt(b, "not installed"), go = "Install"; else if (i == 3) fmt(b, "%s", there(join(h, home_(), ".notify/first")) ? "set up" : "not set up"); else if (i == 6) fmt(b, "installed"), go = "Who is near"; else if (!first_line(st[i - 3], b, 40)) fmt(b, "off"), go = i == 4 ? "Connect" : "How"; else go = "State"; }
-		text(x + 2, Y, what[i], TEXT | B, -1, 11); text(X, Y, b, strncmp(b, "not ", 4) ? TEXT : DIM, -1, cw - 30); btn(20 + i, x + cw - 15, Y, go, 0);
+		int Y = y + 2 + 2 * i, r = x + cw - 2, off = 0; const char *go = "Set up", *go2 = NULL; *b = 0;	/* go2: a second button */
+		if (i > 2 && !installed(i)) fmt(b, "not installed"), off = 1, go = "Install";
+		else if (i == 0) fmt(b, "%s", f.net[0] ? f.net : "not connected"), go = "Networks";
+		else if (i == 1) { int n = mounted(shared, sizeof shared); fmt(b, n > 1 ? "%s, %d more" : "%s", n ? shared : "not connected", n - 1); off = !n; go = n ? "Open" : "Connect"; if (n) go2 = "End"; }
+		else if (i == 2 || i == 3) { off = !there(join(h, home_(), i == 2 ? ".mail" : ".notify/first")); fmt(b, off ? "not set up" : "ready"); if (!off) go = "Try it", go2 = "Set up"; }
+		else if (i == 6) go = "Who is near";
+		else if (!first_line(i == 4 ? "/tmp/.tailscale" : "/tmp/.wireguard", b, 40)) fmt(b, "off"), off = 1, go = i == 4 ? "Turn on" : "How"; else go = "State", go2 = "Turn off";
+		text(x + 2, Y, what[i], TEXT | B, -1, 11); if (go2) r -= strlen(go2) + 2, btn(40 + i, r, Y, go2, 0), r--; r -= strlen(go) + 2; btn(20 + i, r, Y, go, 0); text(X, Y, b, off ? DIM : TEXT, -1, r - X - 1);
 	}
+	text(x + 2, y + ch - 1, "What is missing comes from the Store", DIM, -1, cw - 4);
 }
-static void ldo(int i)
+static void ldo(int i, int second)
 {
-	static const char *const bin[] = { "notify", "tailscale", "wireguard", "bluetooth" }; char c[300], h[200];
-	if (i == 0) fmt(c, "wifi scan; echo; echo 'wifi join NAME connects'"); else if (i == 1) fmt(c, "echo 'On the other computer SSH has to be on (Remote Login on a Mac).'; folder; printf 'USER@COMPUTER:DIRECTORY '; read a && mkdir -p ~/folder && folder \"$a\" ~/folder");
-	else if (i == 2) fmt(c, "mail setup"); else if (!there(join(h, "/usr/local/bin", bin[i - 3]))) fmt(c, "pkg install %s", bin[i - 3]);
-	else fmt(c, "%s", i == 3 ? "notify setup" : i == 4 ? "if [ -e /tmp/.tailscale ]; then tailscale; else tailscale up; fi" : i == 5 ? "wireguard; echo 'wireguard up FILE.conf starts one'" : "bluetooth scan");
-	term_run(c, i == 0 ? "Wi-Fi" : i == 1 ? "Folder" : i == 2 ? "E-mail" : bin[i - 3]);
+	static const char *const title[] = { "Wi-Fi", "Folder", "E-mail", "Messages", "Tailscale", "WireGuard", "Bluetooth" }; char c[300], h[200]; *c = 0;
+	if (i > 2 && !installed(i)) fmt(c, "pkg install %s", pkg_[i - 3]);
+	else if (i == 0) fmt(c, "wifi scan; echo; echo 'wifi join NAME connects'");
+	else if (i == 1) { if (!mounted(shared, sizeof shared)) fmt(c, "folder-setup"); else if (!second) { launch(APP_FILES, shared); return; } else fmt(c, "folder off '%s' && echo 'It is a directory of the board again.'", shared); }
+	else if (i == 2) fmt(c, second || !there(join(h, home_(), ".mail")) ? "mail setup" : "printf 'To which address: '; read a && echo 'Hello from the board' | mail -s 'Hello' \"$a\" && echo Sent.");
+	else if (i == 3) fmt(c, second || !there(join(h, home_(), ".notify/first")) ? "notify setup" : "notify 'Hello from the board' && echo 'Sent: look at your telephone.'");
+	else if (i == 4) fmt(c, second ? "tailscale down && echo 'Tailscale is off. Its memory is free again.'" : "if [ -e /tmp/.tailscale ]; then tailscale; else tailscale up; fi");
+	else if (i == 5) fmt(c, second ? "wireguard down && echo 'WireGuard is off.'" : "wireguard; echo; echo 'wireguard up FILE.conf starts one'");
+	else fmt(c, "bluetooth scan");
+	term_run(c, title[i]);
 }
 static void sdraw(struct win *w, int x, int y, int cw, int ch)
 {
-	static const char *const wn[] = { "Raspberry", "Hills", "Plain" }; char b[80]; int i, X = x + 16, Y = y + 1; (void)w; back(x, y, cw, ch); if (links) { ldraw(x, y, cw, ch); return; }
+	static const char *const wn[] = { "Raspberry", "Hills", "Plain" }; char b[80]; int i, X = x + 16, Y = y + 2; (void)w; back(x, y, cw, ch); btn(11, x + 2 + btn(12, x + 2, y, "General", !links), y, "Connections", links); if (links) { ldraw(x, y, cw, ch); return; }
 	text(x + 2, Y, "Appearance", TEXT | B, -1, 13); i = X; i += btn(1, i, Y, "Dark", !theme); btn(2, i, Y, "Light", theme); Y += 2; text(x + 2, Y, "Wallpaper", TEXT | B, -1, 13); { int k; for (i = X, k = 0; k < 3; k++) i += btn(3 + k, i, Y, wn[k], wallpaper == k); } Y += 2;
 	text(x + 2, Y, "Pictures", TEXT | B, -1, 13); i = X; i += btn(8, i, Y, blocks ? "Find out" : mac ? "Found: macOS" : "Found: exact", !blocks); i += btn(9, i, Y, "macOS", blocks == 1); btn(10, i, Y, "Exact", blocks == 2); Y += 2;
-	text(x + 2, Y, "Wi-Fi", TEXT | B, -1, 13); text(X, Y, f.net[0] ? f.net : "not connected", TEXT, -1, cw - 18); Y++; text(X, Y, f.ip[0] ? f.ip : "no address", DIM, -1, cw - 18); Y++; i = X + btn(7, X, Y, "Look for networks", 0); btn(11, i, Y, "Links", 0); Y += 2;
+	text(x + 2, Y, "Wi-Fi", TEXT | B, -1, 13); text(X, Y, f.net[0] ? f.net : "not connected", TEXT, -1, cw - 18); Y++; text(X, Y, f.ip[0] ? f.ip : "no address", DIM, -1, cw - 18); Y++; btn(7, X, Y, "Look for networks", 0); Y += 2;
 	text(x + 2, Y, "Board", TEXT | B, -1, 13); fmt(b, "%d KB of %d KB in use", f.mem, f.total); text(X, Y, b, TEXT, -1, cw - 18); Y++; fmt(b, "%d \xc2\xb0""C, running for %d h %02d min", f.temp, f.up / 3600, f.up / 60 % 60); text(X, Y, b, DIM, -1, cw - 18); Y += 2;
 	text(x + 2, Y, "Desktop", TEXT | B, -1, 13); fmt(b, "%d x %d, %d KB sent", W, H, sent >> 10); text(X, Y, b, TEXT, -1, cw - 18); Y++; text(X, Y, "F1 or Ctrl-] is where the keys begin", DIM, -1, cw - 18);
 }
 void relay(void);
-static void sdo(int h) { if (h == 11) { links = !links; redraw(focused()); return; } if (h >= 20) { ldo(h - 20); return; } if (h >= 8 && h <= 10) { static int found = -1; if (!blocks) found = mac; blocks = h - 8; mac = blocks ? blocks == 1 : found > 0; relay(); } if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 6) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects'", "Wi-Fi"); return; } if (h) keep_settings(); }
-static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 3); else if (k == 's') sdo(7); else if (k == 'n' || (k == 27 && links)) sdo(11); else if (links && k > '0' && k < '8') ldo(k - '1'); else nokey(w, k); }
+static void sdo(int h) { if (h == 11 || h == 12) { links = h == 11; redraw(focused()); return; } if (h >= 20) { ldo(h % 20, h >= 40); return; } if (h >= 8 && h <= 10) { static int found = -1; if (!blocks) found = mac; blocks = h - 8; mac = blocks ? blocks == 1 : found > 0; relay(); } if (h == 1 || h == 2) set_theme(h - 1); else if (h >= 3 && h < 6) wallpaper = h - 3, all(); else if (h == 7) { term_run("wifi scan; echo; echo 'wifi join NAME connects'", "Wi-Fi"); return; } if (h) keep_settings(); }
+static void skey(struct win *w, int k) { if (k == 'd') sdo(1); else if (k == 'l') sdo(2); else if (k == 'w') sdo(3 + (wallpaper + 1) % 3); else if (k == 's') sdo(7); else if (k == '\t' || k == 'n' || (k == 27 && links)) sdo(links ? 12 : 11); else if (links && k > '0' && k < '8') ldo(k - '1', 0); else nokey(w, k); }
 static void smouse(struct win *w, int what, int x, int y) { if (what == DOWN) sdo(probe(w, x, y)); }
 const struct app app_set = { "Settings", 58, 19, NULL, sdraw, skey, smouse, redraw, NULL };
 #include "small.h"
