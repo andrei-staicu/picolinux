@@ -103,7 +103,7 @@ static void closed(struct json *j)
 /* ---- HTTP/2, as much of it as this needs ---- */
 static void registered(void)	/* the answer to /machine/register is complete */
 {
-	char *b = (char *)ctl.body, *p, *e; b[ctl.bn] = 0; if (!ctl.ok) { note("register: %s", b); if (authkey[0]) authkey[0] = 0, ctl_wait = 30; ctl_end(b[0] ? b : "the server refuses this board"); return; }
+	char *b = (char *)ctl.body, *p, *e; b[ctl.bn] = 0; if (!ctl.ok && b[0] != '{') { note("register: %s", b); if (authkey[0]) authkey[0] = 0, ctl_wait = 30; ctl_end(b[0] ? b : "the server refuses this board"); return; }
 	if ((p = strstr(b, "\"Error\":\"")) && p[9] != '"') { p[9 + strcspn(p + 9, "\"")] = 0; ctl_wait = 60; ctl_end(p + 9); return; }
 	if ((p = strstr(b, "\"AuthURL\":\"")) && p[11] != '"') { e = p + 11; e[strcspn(e, "\"")] = 0; if (strncmp(e, "https://", 8) && strncmp(e, "http://", 7)) { ctl_end("the server sends no address for the login"); return; } for (p = e; *p; p++) if (*p <= ' ' || *p > 126) *p = '?'; snprintf(url, sizeof url, "%s", e); say_why("waiting for the login"); ctl_register(); return; }	/* and ask again: the answer comes when somebody has opened it */
 	if (strstr(b, "\"NodeKeyExpired\":true")) { u8 k[96]; note("the key has expired, a new one"); noise(me_s, 32); crypto_x25519_public_key(me_p, me_s); memcpy(k, mach_s, 32); memcpy(k + 32, me_s, 32); memcpy(k + 64, disco_s, 32); keep("keys", k, 96); ctl_register(); return; }
@@ -111,9 +111,14 @@ static void registered(void)	/* the answer to /machine/register is complete */
 }
 static void ctl_body(const u8 *d, u32 n)
 {
-	if (ctl.sid == ctl.reg_ && !ctl.map) { if (ctl.bn + n < sizeof ctl.body) memcpy(ctl.body + ctl.bn, d, n), ctl.bn += n; return; } if (ctl.sid != ctl.map) return; if (!ctl.ok) { note("map: %.*s", (int)n, d); return; }
-	while (n) { u32 k; if (ctl.have < 4) { ctl.lh[ctl.have++] = *d++; n--; if (ctl.have == 4) ctl.want = get32(ctl.lh), json_start(&ctl.j); if (ctl.have == 4 && !ctl.want) ctl.have = 0; continue; }
+	if (ctl.sid == ctl.reg_ && !ctl.map) { if (ctl.bn + n < sizeof ctl.body) memcpy(ctl.body + ctl.bn, d, n), ctl.bn += n; return; } if (ctl.sid != ctl.map) return; 
+	while (n) { u32 k; if (ctl.have < 4) { ctl.lh[ctl.have++] = *d++; n--; if (ctl.have == 4) { if (ctl.lh[3]) { note("map: %.4s%.*s", ctl.lh, (int)n, d); ctl_end("the server refuses this board"); return; } ctl.want = get32(ctl.lh), json_start(&ctl.j); } if (ctl.have == 4 && !ctl.want) ctl.have = 0; continue; }
 		k = ctl.want < n ? ctl.want : n; json_add(&ctl.j, d, k); d += k; n -= k; ctl.want -= k; if (!ctl.want) { ctl.have = 0; ctl_wait = 2; if (my_ip && approved & 1) say_why("running"); } }
+}
+static int status_ok(const u8 *d, u32 n)	/* is it 200? First the sizes of the table of names, if the server sets one; Tailscale's own does */
+{
+	while (n && (*d & 0xe0) == 0x20) { int more = (*d & 31) == 31; d++; n--; while (more && n) more = *d++ & 128, n--; }
+	return n && (*d == 0x88 || ((*d == 0x08 || *d == 0x18 || *d == 0x48) && ((n > 4 && !memcmp(d + 1, "\3" "200", 4)) || (n > 3 && !memcmp(d + 1, "\x82\x10\1", 3)))));
 }
 static void ctl_plain(const u8 *d, u32 n)	/* what came out of Noise: first perhaps a greeting, then frames */
 {
@@ -123,7 +128,7 @@ static void ctl_plain(const u8 *d, u32 n)	/* what came out of Noise: first perha
 		if (ctl.hn < 9) { ctl.h[ctl.hn++] = *d++; n--; if (ctl.hn < 9) continue; }
 		if (ctl.hn == 9) { ctl.hn = 10; ctl.left = ctl.h[0] << 16 | ctl.h[1] << 8 | ctl.h[2]; ctl.type = ctl.h[3]; ctl.flags = ctl.h[4]; ctl.sid = getbe(ctl.h + 5) & 0x7fffffff; ctl.got = 0;
 			if (ctl.type == 0 && ctl.left) { u8 w[26]; frame_head(w, 4, 8, 0, 0); be32(w + 9, ctl.left); frame_head(w + 13, 4, 8, 0, ctl.sid); be32(w + 22, ctl.left); if (ctl_say(w, ctl.flags & 1 ? 13 : 26)) { ctl_end("the server ended the connection"); return; } } }
-		k = ctl.left < n ? ctl.left : n; if (ctl.type == 0) ctl_body(d, k); else if (ctl.type == 1 && !ctl.got && k) { int ok = d[0] == 0x88 || (ctl.flags & 8 && k > 1 && d[1] == 0x88); if (ctl.sid == ctl.reg_ || ctl.sid == ctl.map) ctl.ok = ok; } else if (ctl.type == 6 && k == 8 && !(ctl.flags & 1)) { u8 w[17]; frame_head(w, 8, 6, 1, 0); memcpy(w + 9, d, 8); ctl_say(w, 17); } else if (ctl.type == 7) { ctl_end("the server ended the connection"); return; }
+		k = ctl.left < n ? ctl.left : n; if (ctl.type == 0) ctl_body(d, k); else if (ctl.type == 1 && !ctl.got && k) { int ok = status_ok(d + !!(ctl.flags & 8), k - !!(ctl.flags & 8)); if (ctl.sid == ctl.reg_ || ctl.sid == ctl.map) ctl.ok = ok; } else if (ctl.type == 6 && k == 8 && !(ctl.flags & 1)) { u8 w[17]; frame_head(w, 8, 6, 1, 0); memcpy(w + 9, d, 8); ctl_say(w, 17); } else if (ctl.type == 7) { ctl_end("the server ended the connection"); return; }
 		if (ctl_fd < 0) return; ctl.got += k; ctl.left -= k; d += k; n -= k; if (ctl.left) continue; ctl.hn = 0;
 		if (ctl.type == 4 && !(ctl.flags & 1)) { u8 w[9]; frame_head(w, 0, 4, 1, 0); ctl_say(w, 9); }
 		if ((ctl.type < 2 && ctl.flags & 1) || ctl.type == 3) { if (ctl.sid == ctl.map) { ctl_end("the server ended the list"); return; } if (ctl.sid == ctl.reg_ && !ctl.map) registered(); }
