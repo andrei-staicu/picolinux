@@ -24,20 +24,21 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 <table>
 <tr>
-<td align="center" valign="top" width="25%"><img src="docs/icons/anywhere.svg" width="64" alt=""><br><b><a href="docs/connections.md#from-anywhere-tailscale">From anywhere</a></b><br><sub><code>tailscale up</code>, and <code>ssh</code> reaches the board from every device of yours, without an open port</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/icons/vpn.svg" width="64" alt=""><br><b><a href="docs/connections.md#a-vpn-wireguard">A VPN</a></b><br><sub><code>wireguard</code>, for a VPN service, your router or a server of your own</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/icons/bluetooth.svg" width="64" alt=""><br><b><a href="docs/connections.md#bluetooth">Bluetooth</a></b><br><sub>who is near, thermometers, a sensor for Home Assistant, a line to your telephone</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/icons/messages.svg" width="64" alt=""><br><b><a href="docs/connections.md#messages">Messages</a></b><br><sub><code>notify "The oven is hot"</code>: Discord, Telegram, ntfy, a webhook</sub></td>
+<td align="center" colspan="3"><br><img src="docs/icons/anywhere.svg" width="112" alt=""><h3><a href="docs/connections.md#from-anywhere-tailscale">Tailscale: your board, from anywhere</a></h3>Type <code>tailscale up</code>, open the address that it shows, and <code>ssh</code> reaches the board<br>from your laptop or your telephone, wherever you are. No open port, nothing to set in the router.<br><br><sub>An unofficial, small client written for this board, not made by Tailscale Inc.</sub><br><br></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="docs/icons/mail.svg" width="64" alt=""><br><b><a href="docs/connections.md#messages">E-mail</a></b><br><sub><code>mail</code> sends letters out of any script, with a picture if you like</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/icons/folder.svg" width="64" alt=""><br><b><a href="docs/connections.md#a-folder-of-another-computer">A folder of your computer</a></b><br><sub>on the board, over SSH; nothing is copied</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/icons/update.svg" width="64" alt=""><br><b>Small updates</b><br><sub>only what has changed: 113 KB instead of 1.3 MB, from 1.14.1 to 1.15</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/icons/connections.svg" width="64" alt=""><br><b>Connections</b><br><sub>a page in Settings with a button for each of them</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/icons/vpn.svg" width="64" alt=""><br><b><a href="docs/connections.md#a-vpn-wireguard">A VPN</a></b><br><sub><code>wireguard</code>, for a VPN service, your router or a server of your own</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/icons/bluetooth.svg" width="64" alt=""><br><b><a href="docs/connections.md#bluetooth">Bluetooth</a></b><br><sub>who is near, thermometers, a sensor for Home Assistant, a line to your telephone</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/icons/folder.svg" width="64" alt=""><br><b><a href="docs/connections.md#a-folder-of-another-computer">A folder of your computer</a></b><br><sub>on the board, over SSH; nothing is copied</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="33%"><img src="docs/icons/messages.svg" width="64" alt=""><br><b><a href="docs/connections.md#messages">Messages</a></b><br><sub><code>notify "The oven is hot"</code>: Discord, Telegram, ntfy, a webhook</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/icons/mail.svg" width="64" alt=""><br><b><a href="docs/connections.md#messages">E-mail</a></b><br><sub><code>mail</code> sends letters out of any script, with a picture if you like</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/icons/update.svg" width="64" alt=""><br><b>Small updates</b><br><sub>only what has changed: 113 KB instead of 1.3 MB, from 1.14.1 to 1.15</sub></td>
 </tr>
 </table>
 
-The Tailscale client is an unofficial, small one, written for this board. [How each part works, step by step, and what has been tried where](docs/connections.md).
+The connections have their buttons in Settings, under Connections. [How each part works, step by step, and what has been tried where](docs/connections.md).
 
 ## New in 1.15
 
