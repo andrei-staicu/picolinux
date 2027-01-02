@@ -25,7 +25,7 @@ For those who have [Tailscale](https://tailscale.com) on their computer or telep
 
 Then `ssh root@100.x.y.z` works from every device of your tailnet, wherever the board is. It starts again with the board. `--authkey KEY`, `--hostname NAME` and `--login-server URL`, for a server of your own such as Headscale, are known, too.
 
-**This is an unofficial client, written for this board from what Tailscale publishes. It is not made, checked or supported by Tailscale Inc.** If they change something, it may stop until it is repaired here. What it does: the board as one device of the tailnet, IPv4, the access rules for what comes in, direct connections where both sides find a way, and the relays where they do not. What it does not: exit nodes, subnet routes, MagicDNS, Tailscale SSH, Funnel, Taildrop. It needs more than half of the free memory, so close the desktop and the larger programs first.
+**This is an unofficial client, written for this board from what Tailscale publishes. It is not made, checked or supported by Tailscale Inc.** If they change something, it may stop until it is repaired here. What it does: the board as one device of the tailnet, IPv4, the access rules for what comes in, direct connections where both sides find a way, and the relays where they do not. What it does not: exit nodes, subnet routes, MagicDNS, Tailscale SSH, Funnel, Taildrop. It needs more than half of the free memory, so close the desktop and the larger programs first. The admin console shows a version such as 1.80.0-picolinux and offers an update for it: that number only tells which generation of the protocol this client speaks. Repairs for it come with `pkg upgrade`, not from Tailscale.
 
 ## A VPN: WireGuard
 Your VPN service, router or server gives you a `.conf` file:
@@ -82,10 +82,16 @@ Two libraries for PicoLyne: `stats` (mean, median, spread, slope, smoothing) and
 ## How each part was tested
 | | The other side in the test |
 |---|---|
-| `tailscale` | Headscale 0.26.1, a free server for the same protocol, and a second copy of this client on a PC. **Not yet with an official client or Tailscale's own servers** |
+| `tailscale` | Headscale 0.26.1, a free server for the same protocol, and a second copy of this client on a PC. On a real board also Tailscale's own servers and an official client, see below |
 | `wireguard` | a WireGuard written in Python for the test, with the cryptography of its library |
 | `bluetooth` | Google's Bumble, and the library with which Home Assistant reads BTHome |
 | `notify`, `mail` | servers that take what Discord, Telegram, ntfy and a mail server take. Not yet the real ones |
 | `folder` | OpenSSH |
 
-On a real board: nothing of this page yet.
+On a real Raspberry Pi Pico 2 W:
+- `tailscale`, with Tailscale's own servers and a Mac with the official client in the same network: joining, SSH both before and after the keys change, 36 KB/s, a restart of the board, `down`. Not yet: a connection that has to go through a relay.
+- `bluetooth`: `scan`, `send`, and Wi-Fi at the same time. Not yet: a thermometer, and pairing with a telephone.
+- `folder` with a Mac, reading at 73 KB/s, and writing.
+- `notify` with the real Telegram and ntfy.sh. Not yet: Discord and e-mail.
+- Small updates, forth and back.
+- `wireguard`: not yet on its own. It shares its encryption with `tailscale`.
