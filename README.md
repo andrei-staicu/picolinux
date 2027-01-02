@@ -449,13 +449,30 @@ When something breaks:
 - `tools/`: ELF to bFLT converter, UF2 writer, trainer for the digit network, `mkrepo.py` for package repositories (recipes in `packages/`), `storepage.py` for the page that shows them, letters of the small display (`mkfont.py`)
 - `test/`: emulator runner, simulated radio chip (`cyw43.ts`), network, power-cut and hostile-request tests, SSH fuzzer, digit accuracy test; `cases.txt`, 159 small scripts whose output is compared with bash and the GNU tools; random programs for both languages (`ccfuzz.py`, `picofuzz.py`), `fpu.c` for the floating-point registers, TLS servers and forged certificates (`tls.sh`), `pack.sh`, `awk.sh`, `pkg.sh` and `pkg-cut.sh` with power cuts, `keys.py` for the keyboard, `cron.sh` for the timetable, `users.py` with six people at once, `login.sh` for passwords, guessing and foreign pages, `protect.sh` for programs that try to reach the kernel, `versus.sh` for PicoLyne against gcc, `fill.sh` for terminals, `accounts.sh` for users and pages, `session.py` for sessions that stay, `daily.sh` for the commands of every day with backup and restore, `restore-cut.sh` for power cuts during a restore, `pages.py` for the packages with a page, in Chrome, `udp.sh` for datagrams, `update-sign.sh` for signed updates, `guard.sh` for logins and the firewall, `fuzz/` for the code that reads what others send (`test/fuzz/run.sh`), `crowd.py` for six who all send data, `web/` for the browser with keys, mouse and broken pages, `mcp_test.py` with the official MCP client and `mcp_fuzz.py`, `sftp_fuzz.py`
 
-## Build (Linux)
-Packages: gcc-arm-none-eabi, cmake, ninja-build, flex, bison, bc, device-tree-compiler, genromfs.
+## Build (Linux, or Windows with WSL)
+On Ubuntu 24.04, as an ordinary user:
 
-    git clone --depth 1 -b v6.12.123 https://github.com/gregkh/linux ../src/linux
-    git clone --depth 1 -b 2.3.1 https://github.com/raspberrypi/pico-sdk ../src/pico-sdk
-    (cd ../src/pico-sdk && git submodule update --init lib/tinyusb lib/cyw43-driver lib/lwip)
-    ./apply.sh ../src/linux && ./build.sh        # result: build/picolinux.uf2 and build/picolinux-desktop.uf2
+    sudo apt update && sudo apt install -y git make gcc g++ python3 gcc-arm-none-eabi libnewlib-arm-none-eabi cmake ninja-build flex bison bc device-tree-compiler genromfs
+
+Then the sources and the build, which takes a few minutes. Together with the tools it needs about 7 GB:
+
+    mkdir -p ~/pico/src && cd ~/pico &&
+    git clone --depth 1 https://github.com/andrei-staicu/picolinux &&
+    git clone --depth 1 -b v6.12.123 https://github.com/gregkh/linux src/linux &&
+    git clone --depth 1 -b 2.3.1 https://github.com/raspberrypi/pico-sdk src/pico-sdk &&
+    git -C src/pico-sdk submodule update --init --depth 1 lib/tinyusb lib/cyw43-driver lib/lwip &&
+    cd picolinux && ./apply.sh ../src/linux && ./build.sh
+
+The result is `build/picolinux.uf2` and `build/picolinux-desktop.uf2`. Warnings on the way are normal. After a change, `./build.sh` alone is enough.
+
+**On Windows 11** the same commands should work in Ubuntu under WSL (tried on a fresh Ubuntu 24.04, not yet on Windows itself):
+
+1. In a terminal opened as administrator: `wsl --install -d Ubuntu-24.04`, and restart Windows if it asks for it.
+2. Open "Ubuntu 24.04" from the Start menu and choose a user name and a password.
+3. Run the commands above in that window. Keep the sources in the home directory of Ubuntu, as they do, not under `/mnt/c`.
+4. `cd ~/pico/picolinux/build && explorer.exe .` opens the folder with the two files in the Explorer.
+
+For programs of your own nothing has to be rebuilt: the board has a C compiler and [PicoLyne](picolyne/README.md).
 
 A new Ubuntu machine is made ready with `test/dev/setup.sh`; `test/dev/dev` does the daily work: starts a simulated board and talks to it, runs the languages on the PC, makes a release, runs all tests.
 
