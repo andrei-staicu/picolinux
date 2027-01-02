@@ -17,6 +17,8 @@ def over(): [end(p) for p in procs]; subprocess.run(['ip', 'link', 'del', 'ts0']
 if N not in open('/etc/hosts').read(): open('/etc/hosts', 'a').write(f'{HOST} {N}\n')
 open(W + '/x', 'w').write(f'subjectAltName=DNS:{N}\n'); sh('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-subj', '/CN=Test', '-days', '9', '-addext', 'basicConstraints=critical,CA:TRUE')
 sh('openssl', 'req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', 's.key', '-out', 's.csr', '-subj', '/CN=' + N); sh('openssl', 'x509', '-req', '-in', 's.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '9', '-extfile', 'x', '-out', 's.pem'); sh(sys.executable, D + '/tools/mkroots.py', W + '/roots', W + '/ca.pem')
+# besides the real one a list as long as Tailscale's: 30 regions with three relays each, where nobody answers
+open(W + '/relays', 'w').write('regions:\n' + ''.join(f'  {r}:\n    regionid: {r}\n    regioncode: r{r}\n    regionname: "Far away {r}"\n    nodes:\n' + ''.join(f'      - {{name: {r}{k}, regionid: {r}, hostname: derp{r}{k}.example.net, ipv4: 192.0.2.{r * 3 + i}, ipv6: "2001:db8::{r}:{i}", stunport: 0, stunonly: false, derpport: 0}}\n' for i, k in enumerate('abc')) for r in range(1, 31)))
 open(C, 'w').write(f'''server_url: https://{N}
 listen_addr: {HOST}:{PORT}
 metrics_listen_addr: 127.0.0.1:9490
@@ -25,7 +27,7 @@ tls_cert_path: {W}/s.pem
 tls_key_path: {W}/s.key
 noise: {{ private_key_path: {W}/noise.key }}
 prefixes: {{ v4: 100.64.0.0/10, allocation: sequential }}
-derp: {{ server: {{ enabled: true, region_id: 999, region_code: test, region_name: Test, stun_listen_addr: "{HOST}:3478", private_key_path: {W}/derp.key, automatically_add_embedded_derp_region: true, ipv4: {HOST} }}, urls: [], paths: [], auto_update_enabled: false }}
+derp: {{ server: {{ enabled: true, region_id: 999, region_code: test, region_name: Test, stun_listen_addr: "{HOST}:3478", private_key_path: {W}/derp.key, automatically_add_embedded_derp_region: true, ipv4: {HOST} }}, urls: [], paths: [{W}/relays], auto_update_enabled: false }}
 disable_check_updates: true
 database: {{ type: sqlite, sqlite: {{ path: {W}/db }} }}
 policy: {{ mode: file, path: {W}/acl }}

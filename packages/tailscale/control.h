@@ -1,6 +1,6 @@
 /* The account side: who we are, who else is there, and what is allowed. The connection is Noise_IK with the key of the server ("Tailscale
  * Control Protocol"), and in it HTTP/2: /machine/register once, /machine/map for as long as we run, whose answer never ends. */
-static int ctl_fd = -1; static struct ctl { u8 tx[32], rx[32], r[4096]; u32 ntx, nrx, n, got, stream, map, reg_, began; int early; u8 h[9]; u32 hn, left, type, sid, flags; u8 body[900]; u32 bn; int ok, done; u32 want, have; u8 lh[4]; struct json j; } *ctl_;
+static int ctl_fd = -1; static struct ctl { u8 tx[32], rx[32], r[4096]; u32 ntx, nrx, n, got, stream, map, reg_, began; int early; u8 h[9]; u32 hn, left, type, sid, flags; u8 body[2048]; u32 bn; int ok, done; u32 want, have; u8 lh[4]; struct json j; } *ctl_;
 #define ctl (*ctl_)	/* early: bytes of the greeting that are still to come */
 static u32 ctl_try, ctl_heard, ctl_wait = 2; static char ctl_host[100]; static int ctl_port, ctl_tls, ctl_pid, ctl_out = -1;
 static void ctl_end(const char *reason) { if (ctl_fd >= 0) { close(ctl_fd); if (ctl_out != ctl_fd) close(ctl_out), stop_(ctl_pid); } ctl_fd = ctl_out = -1; ctl_try = now() + ctl_wait; ctl_wait = ctl_wait < 120 ? ctl_wait * 2 : 120; if (reason) say_why("%s", reason); }

@@ -4,10 +4,10 @@ What came with 1.16. Every part below was tested against an independent partner,
 
 | | What for | In flash | RAM while it runs |
 |---|---|---|---|
-| [`tailscale`](#from-anywhere-tailscale) | SSH to the board from anywhere, without an open port | @TS@ | about 180 KB |
-| [`wireguard`](#a-vpn-wireguard) | a VPN service, your router, a server of yours | @WG@ | @WGM@ |
-| [`bluetooth`](#bluetooth) | sensors, who is near, a line to your telephone | @BT@ | @BTM@ |
-| [`notify`](#messages) | a message to Discord, Telegram, ntfy, a mailbox or a webhook | @NO@ | nothing in between |
+| [`tailscale`](#from-anywhere-tailscale) | SSH to the board from anywhere, without an open port | 28 KB | about 180 KB |
+| [`wireguard`](#a-vpn-wireguard) | a VPN service, your router, a server of yours | 15 KB | @WGM@ |
+| [`bluetooth`](#bluetooth) | sensors, who is near, a line to your telephone | 16 KB | @BTM@ |
+| [`notify`](#messages) | a message to Discord, Telegram, ntfy, a mailbox or a webhook | 3 KB | nothing in between |
 | `folder`, part of the system | files of another computer, here | | 75 KB while in use |
 | `mail`, part of the system | e-mail out of any script | | nothing in between |
 
