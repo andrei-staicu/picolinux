@@ -31,7 +31,7 @@ static int ctl_map(int stream)	/* stream: tell us everything, now and later; els
 }
 /* ---- connecting ---- */
 static int server_key(u8 *k)	/* over https, so that it is the right one; from then on everything is encrypted with it */
-{ char b[400], *p; if (get_(server, "/key?v=113", b, sizeof b) < 10 || !(p = strstr(b, "\"publicKey\":\"mkey:"))) return -1; return unhex(k, p + 18, 32); }
+{ char b[600], *p; int n = get_(server, "/key?v=113", b, sizeof b); if (n < 10 || !(p = strstr(b, "\"publicKey\"")) || !(p = strstr(p, "mkey:"))) { note("the key of %s: %d bytes: %s", server, n, n > 0 ? b : "nothing"); return -1; } return unhex(k, p + 5, 32); }
 static void split_server(void) { const char *p = server; ctl_tls = !strncmp(p, "https://", 8); p = strstr(p, "://"); p = p ? p + 3 : server; snprintf(ctl_host, sizeof ctl_host, "%s", p); ctl_host[strcspn(ctl_host, "/")] = 0; }
 static int ctl_connect(void)
 {
