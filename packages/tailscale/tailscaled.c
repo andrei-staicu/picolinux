@@ -140,7 +140,12 @@ static void packet(u8 *d, u32 n, u32 ip, u32 port, struct peer *via)	/* somethin
 }
 /* STUN, RFC 8489: a relay says from which address it hears us. The first one that answers is the nearest. */
 static u8 stun_tx[12]; static u32 stun_at;
-static void stun_ask(int all) { int i; u8 m[20] = { 0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42 }; noise(stun_tx, 12); memcpy(m + 8, stun_tx, 12); stun_at = now(); for (i = 0; i < nreg; i++) if ((all || reg[i].id == home) && reg[i].stun) udp_to(reg[i].ip, reg[i].stun, m, 20); }
+/* These relays answer only a request that has the name of Tailscale's own program in it, and a CRC-32 */
+static void stun_ask(int all)
+{
+	static const u8 head[8] = { 0, 1, 0, 20, 0x21, 0x12, 0xa4, 0x42 }; int i, k; u32 c = ~0u; u8 m[40]; noise(stun_tx, 12); memcpy(m, head, 8); memcpy(m + 8, stun_tx, 12); memcpy(m + 20, "\x80\x22\0\10tailnode\x80\x28\0\4", 16);
+	for (i = 0; i < 32; i++) for (c ^= m[i], k = 0; k < 8; k++) c = c >> 1 ^ (c & 1 ? 0xedb88320 : 0); be32(m + 36, ~c ^ 0x5354554e); stun_at = now(); for (i = 0; i < nreg; i++) if ((all || reg[i].id == home) && reg[i].stun) udp_to(reg[i].ip, reg[i].stun, m, 40);
+}
 static void stun_came(const u8 *d, u32 n, u32 ip)
 {
 	u32 i, l, a = 0, q = 0; int r; if (memcmp(d + 8, stun_tx, 12)) return; for (i = 20; i + 4 <= n; i += 4 + ((l + 3) & ~3u)) { l = d[i + 2] << 8 | d[i + 3]; if (d[i] == 0 && d[i + 1] == 0x20 && l >= 8 && i + 12 <= n && d[i + 5] == 1) q = (d[i + 6] << 8 | d[i + 7]) ^ 0x2112, a = get32(d + i + 8) ^ 0x42a41221; }

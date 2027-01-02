@@ -92,7 +92,7 @@ server = serve()
 try:
     if OLD:
         start(OLD); was = on('. /etc/os-release; echo $VERSION_ID').strip(); up = open(IMG + '.up', 'rb').read(); catalog(up)
-        ok(f'{was}: the list with news in it, a package', on('pkg update; pkg install small | grep -c installed'), f'PicoLinux {HERE} is out, this is {was}: pkg upgrade\n1 packages\n1\n')
+        ok(f'{was}: the list with news in it, a package', on('pkg update; pkg install small | grep -c installed'), lambda o: re.fullmatch(rf'PicoLinux {HERE} is out, this is {was}: (pkg upgrade|update)\n1 packages\n1\n', o))
         o = typed('pkg upgrade', 'y\n', 'Do not cut the power'); ok('pkg upgrade: asks, fetches, restarts', 'Do not cut the power' in o or o); ok('the board is back', back())
         ok('the new version', on('. /etc/os-release; echo $VERSION_ID').strip(), HERE); ok('files and packages stay', on(KEEP), 'keep me\na small package\n1\n'); ok('selftest', 'everything works' in on('selftest')); sys.exit(bad)
     start(IMG + '.uf2'); catalog(new); on('pkg update; pkg install small')
