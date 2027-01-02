@@ -27,7 +27,7 @@ main{{padding-block:clamp(40px,6vw,72px)}}main h2{{font-size:clamp(36px,4vw,48px
 footer{{background:var(--plum);color:var(--blush);padding-block:36px;font-size:15px}}
 </style></head><body>
 <header><div class="in"><nav><a class="brand" href="./"><img src="logo/symbol.svg" alt="">PicoLinux</a><a href="./#install">Install</a><a href="news.html">News</a><a href="https://github.com/andrei-staicu/picolinux#readme">Manual</a><a href="https://github.com/andrei-staicu/picolinux">Code</a></nav>
-<div class="lead"><h1>The store</h1><p>{len(rows)} packages, most of them only a few KB. On the board, type <code>store</code> or open Store on the desktop: Enter installs a package and then opens it. It needs PicoLinux 1.14, for the newest packages 1.15, and Wi-Fi; nothing has to be set up.</p></div></div></header>
+<div class="lead"><h1>The store</h1><p>{len(rows)} packages, most of them only a few KB. On the board, type <code>store</code> or open Store on the desktop: Enter installs a package and then opens it. It needs PicoLinux 1.14, for the newest packages 1.16, and Wi-Fi; nothing has to be set up.</p></div></div></header>
 <main class="in">{groups}</main>
 <footer><div class="in"><p>The list of packages is signed; the board refuses one that somebody has changed. For a package of your own, see the <a href="https://github.com/andrei-staicu/picolinux#packages-and-a-store-for-them">manual</a>.</p></div></footer>
 </body></html>

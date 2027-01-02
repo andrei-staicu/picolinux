@@ -20,19 +20,38 @@ It behaves like a small distribution: a shell with scripts, history, completion 
 
 *A desktop of its own, in any terminal: these are screens of a real board, sent over SSH. [More about it](#a-desktop-in-the-terminal).*
 
-## New in 1.16
+## New in 1.16: the board and everything around it
 
-**From anywhere.** With the package [`tailscale`](docs/connections.md#from-anywhere-tailscale) the board joins your tailnet, and `ssh` works from every device of yours, without an open port. It is an unofficial, small client written for this board. [`wireguard`](docs/connections.md#a-vpn-wireguard) is for a VPN service, your router or a server of your own.
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/icons/anywhere.svg" width="64" alt=""><br><b><a href="docs/connections.md#from-anywhere-tailscale">From anywhere</a></b><br><sub><code>tailscale up</code>, and <code>ssh</code> reaches the board from every device of yours, without an open port</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/icons/vpn.svg" width="64" alt=""><br><b><a href="docs/connections.md#a-vpn-wireguard">A VPN</a></b><br><sub><code>wireguard</code>, for a VPN service, your router or a server of your own</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/icons/bluetooth.svg" width="64" alt=""><br><b><a href="docs/connections.md#bluetooth">Bluetooth</a></b><br><sub>who is near, thermometers, a sensor for Home Assistant, a line to your telephone</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/icons/messages.svg" width="64" alt=""><br><b><a href="docs/connections.md#messages">Messages</a></b><br><sub><code>notify "The oven is hot"</code>: Discord, Telegram, ntfy, a webhook</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/icons/mail.svg" width="64" alt=""><br><b><a href="docs/connections.md#messages">E-mail</a></b><br><sub><code>mail</code> sends letters out of any script, with a picture if you like</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/icons/folder.svg" width="64" alt=""><br><b><a href="docs/connections.md#a-folder-of-another-computer">A folder of your computer</a></b><br><sub>on the board, over SSH; nothing is copied</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/icons/update.svg" width="64" alt=""><br><b>Small updates</b><br><sub>only what has changed: 113 KB instead of 1.3 MB, from 1.14.1 to 1.15</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/icons/connections.svg" width="64" alt=""><br><b>Connections</b><br><sub>a page in Settings with a button for each of them</sub></td>
+</tr>
+</table>
 
-**Bluetooth.** The package [`bluetooth`](docs/connections.md#bluetooth) shows who is near, reads thermometers, makes the board a sensor that Home Assistant finds, and gives a telephone a line to your program or to the command line.
-
-**Messages and folders.** `notify "The oven is hot"` goes to Discord, Telegram, ntfy or your mailbox, out of any script; `mail` sends letters, with a picture if you like. `folder` shows a directory of your computer on the board, over SSH. [How all of this works, and what has been tried where](docs/connections.md).
-
-**Small updates.** From 1.16 on, `update` fetches only what has changed: from 1.14.1 to 1.15 that would have been 113 KB instead of 1.3 MB.
+The Tailscale client is an unofficial, small one, written for this board. [How each part works, step by step, and what has been tried where](docs/connections.md).
 
 ## New in 1.15
 
-**One command for a new version:** `update`. **The board answers in Telegram**, with the package `telegram`. **Games and more in the [store](https://andrei-staicu.github.io/picolinux/store.html).** **Calendar, Calculator and Notes** on the desktop. [What every version brought](https://andrei-staicu.github.io/picolinux/news.html).
+<table>
+<tr>
+<td align="center" valign="top" width="20%"><img src="docs/icons/pkg.svg" width="64" alt=""><br><b><code>update</code></b><br><sub>one command for a new version</sub></td>
+<td align="center" valign="top" width="20%"><img src="docs/icons/bot.svg" width="64" alt=""><br><b>Telegram</b><br><sub>the board answers in a chat</sub></td>
+<td align="center" valign="top" width="20%"><img src="docs/icons/games.svg" width="64" alt=""><br><b>Games</b><br><sub>from tetris to chess, in the <a href="https://andrei-staicu.github.io/picolinux/store.html">store</a></sub></td>
+<td align="center" valign="top" width="20%"><img src="docs/icons/weather.svg" width="64" alt=""><br><b>Weather</b><br><sub>now and the next six days, for your city</sub></td>
+<td align="center" valign="top" width="20%"><img src="docs/icons/calendar.svg" width="64" alt=""><br><b>Calendar</b><br><sub>Calculator and Notes, on the desktop</sub></td>
+</tr>
+</table>
+
+[What every version brought](https://andrei-staicu.github.io/picolinux/news.html)
 
 ![Four of the games](docs/games.png)
 
