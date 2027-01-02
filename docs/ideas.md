@@ -21,7 +21,7 @@ A Pico 2 W with PicoLinux is a computer that costs a few euros, takes its power 
 | [`ros-board`](../packages/ros-board) | the board as a node of ROS 2 with one command: temperature and free memory go out, the LED listens; brings `ros` with it | 1 KB | 20 KB |
 | [`notify`](../packages/notify) | a message to Discord, Telegram, ntfy, a mailbox or a webhook, out of any script | 3 KB | nothing in between |
 | [`bluetooth`](connections.md#bluetooth) | who is near, thermometers, the board as a sensor, a line to a telephone | 16 KB | 30 KB |
-| [`tailscale`](connections.md#from-anywhere-tailscale), [`wireguard`](connections.md#a-vpn-wireguard) | the board reached from anywhere, or behind a VPN | 28, 15 KB | 180, 30 KB |
+| [`tailscale`](connections.md#from-anywhere-tailscale), [`wireguard`](connections.md#a-vpn-wireguard) | the board reached from anywhere, or behind a VPN | 28, 15 KB | 150, 30 KB |
 | [`apollo`](../packages/apollo) | this board beside the computer that landed on the Moon | 1 KB | |
 | [`snake`](../packages/snake), [`life`](../packages/life), [`cowsay`](../packages/cowsay) | the usual ones | 1 to 3 KB | |
 

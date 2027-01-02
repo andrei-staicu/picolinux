@@ -465,6 +465,9 @@ The digit network has 11,274 weights of 8 bits. It gets 99.3% of the 10,000 MNIS
 ## Author
 PicoLinux and [PicoLyne](picolyne/README.md) are created by [Andrei-Alexandru Staicu](https://github.com/andrei-staicu). `about` says so on the board.
 
+## Made with PicoLinux
+- [sc6531e-linux](https://github.com/amorphousneon/sc6531e-linux) by amorphousneon: the shell and the desktop of PicoLinux on a phone with a keypad (Spreadtrum SC6531E, 4 MB of RAM), with Linux 6.12 and drivers of its own.
+
 ## Related work
 - [pi-pico2-linux](https://github.com/Mr-Bossman/pi-pico2-linux) by Jesse Taube: the first native Linux on the RP2350 (RISC-V cores, 2024), needs external PSRAM
 - [rp2350-native-linux](https://github.com/jvanderberg/rp2350-native-linux): Linux 6.12 on the Cortex-M33 with Wi-Fi, SSH, `fork`, swap and processes that are protected from each other; needs 8 MB of PSRAM and 16 MB of flash

@@ -4,7 +4,7 @@ What came with 1.16. Every part below was tested against an independent partner,
 
 | | What for | In flash | RAM while it runs |
 |---|---|---|---|
-| [`tailscale`](#from-anywhere-tailscale) | SSH to the board from anywhere, without an open port | 28 KB | about 180 KB |
+| [`tailscale`](#from-anywhere-tailscale) | SSH to the board from anywhere, without an open port | 28 KB | about 150 KB |
 | [`wireguard`](#a-vpn-wireguard) | a VPN service, your router, a server of yours | 15 KB | @WGM@ |
 | [`bluetooth`](#bluetooth) | sensors, who is near, a line to your telephone | 16 KB | @BTM@ |
 | [`notify`](#messages) | a message to Discord, Telegram, ntfy, a mailbox or a webhook | 3 KB | nothing in between |
@@ -25,7 +25,7 @@ For those who have [Tailscale](https://tailscale.com) on their computer or telep
 
 Then `ssh root@100.x.y.z` works from every device of your tailnet, wherever the board is. It starts again with the board. `--authkey KEY`, `--hostname NAME` and `--login-server URL`, for a server of your own such as Headscale, are known, too.
 
-**This is an unofficial client, written for this board from what Tailscale publishes. It is not made, checked or supported by Tailscale Inc.** If they change something, it may stop until it is repaired here. What it does: the board as one device of the tailnet, IPv4, the access rules for what comes in, direct connections where both sides find a way, and the relays where they do not. What it does not: exit nodes, subnet routes, MagicDNS, Tailscale SSH, Funnel, Taildrop. It needs more than half of the free memory, so close the desktop and the larger programs first. The admin console shows a version such as 1.80.0-picolinux and offers an update for it: that number only tells which generation of the protocol this client speaks. Repairs for it come with `pkg upgrade`, not from Tailscale.
+**This is an unofficial client, written for this board from what Tailscale publishes. It is not made, checked or supported by Tailscale Inc.** If they change something, it may stop until it is repaired here. What it does: the board as one device of the tailnet, IPv4, the access rules for what comes in, direct connections where both sides find a way, and the relays where they do not. What it does not: exit nodes, subnet routes, MagicDNS, Tailscale SSH, Funnel, Taildrop. It needs more than half of the free memory: the desktop still opens beside it, larger programs may not. The admin console shows a version such as 1.80.0-picolinux and offers an update for it: that number only tells which generation of the protocol this client speaks. Repairs for it come with `pkg upgrade`, not from Tailscale.
 
 ## A VPN: WireGuard
 Your VPN service, router or server gives you a `.conf` file:
@@ -89,7 +89,7 @@ Two libraries for PicoLyne: `stats` (mean, median, spread, slope, smoothing) and
 | `folder` | OpenSSH |
 
 On a real Raspberry Pi Pico 2 W:
-- `tailscale`, with Tailscale's own servers and a Mac with the official client in the same network: joining, SSH both before and after the keys change, 36 KB/s, a restart of the board, `down`. Not yet: a connection that has to go through a relay.
+- `tailscale`, with Tailscale's own servers and a Mac with the official client in the same network: joining, SSH both before and after the keys change, 36 KB/s, a restart of the board, `down`; and the web page of the board on a telephone over mobile data. Not yet: a connection that has to go through a relay.
 - `bluetooth`: `scan`, `send`, and Wi-Fi at the same time. Not yet: a thermometer, and pairing with a telephone.
 - `folder` with a Mac, reading at 73 KB/s, and writing.
 - `notify` with the real Telegram and ntfy.sh. Not yet: Discord and e-mail.
